@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -25,6 +26,14 @@ public:
     constexpr Bus() = default;
     constexpr Bus(const Bus &) = default;
     constexpr Bus &operator=(const Bus &) = default;
+
+    constexpr bool connect(IBusComponent &component) {
+        if (_nConnections == _components.size()) {
+            return false;
+        }
+        _components[_nConnections++] = &component;
+        return true;
+    }
 
     constexpr void write(uint16_t address, uint8_t value) {
         if (address < _ram.size() * 4) {

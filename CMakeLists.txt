@@ -4,11 +4,32 @@ project(matnes LANGUAGES CXX)
 option(MATNES_BUILD_GUI "Build the MatGui desktop frontend" ON)
 include(CTest)
 
-add_library(matnes_cpu STATIC src/cpu.cpp)
-target_include_directories(matnes_cpu PUBLIC src)
-target_compile_features(matnes_cpu PUBLIC cxx_std_20)
+add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp)
+target_include_directories(matnes_core PUBLIC src)
+target_compile_features(matnes_core PUBLIC cxx_std_20)
 
-if(MATNES_BUILD_GUI)
+if(EMSCRIPTEN)
+    set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
+    add_executable(matnes src/web_main.cpp)
+    set_target_properties(matnes PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${site_dir}"
+        SUFFIX ".js"
+    )
+    target_link_libraries(matnes PRIVATE matnes_core)
+    target_compile_options(matnes_core PUBLIC -fexceptions)
+    target_link_options(matnes PRIVATE
+        --no-entry
+        -fexceptions
+        -sMODULARIZE=1
+        -sEXPORT_NAME=createMatnes
+        -sEXPORTED_FUNCTIONS=_malloc,_free
+        -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString
+        -sALLOW_MEMORY_GROWTH=1
+    )
+    foreach(asset IN ITEMS index.html app.js examples/ram-smoke.nes)
+        configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
+    endforeach()
+elseif(MATNES_BUILD_GUI)
     find_package(SDL2_image CONFIG REQUIRED)
 
     function(matnes_add_matgui)
@@ -25,16 +46,19 @@ if(MATNES_BUILD_GUI)
         src/apu.cpp
         src/assembler.cpp
     )
-    target_link_libraries(matnes PRIVATE matnes_cpu MatGui SDL2_image::SDL2_image)
+    target_link_libraries(matnes PRIVATE matnes_core MatGui SDL2_image::SDL2_image)
 endif()
 
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matnes_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matnes_test_main PUBLIC cxx_std_20)
 
-    foreach(test_name IN ITEMS cpu_tick cpu_register instruction)
+    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom)
         add_executable(${test_name}_test test/${test_name}_test.cpp)
-        target_link_libraries(${test_name}_test PRIVATE matnes_cpu matnes_test_main)
+        target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
+    target_compile_definitions(nrom_test PRIVATE
+        MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
+    )
 endif()

@@ -64,14 +64,17 @@ struct InstructionInfo {
     }
 
     constexpr InstructionInfo(uint8_t opCode,
-                              Instruction instruction = NOP,
+                              Instruction instruction = Illegal,
                               MemoryMode mode = Implied)
-        : instruction(instruction), mode(mode),
-          extraPagingTime(getExecutionTime(instruction, mode) < 0),
-          opCode(opCode), executionTime(getExecutionTime(instruction, mode)),
-          instructionLength(getInstructionLength(mode)),
-          memoryFunction(getMemoryFunction(mode)),
-          instructionFunction(getInstructionFunction(instruction)) {
+        : instruction(instruction), mode(mode), opCode(opCode) {
+        if (instruction != Illegal) {
+            const int cycles = getExecutionTime(instruction, mode);
+            extraPagingTime = cycles < 0;
+            executionTime = cycles < 0 ? -cycles : cycles;
+            instructionLength = getInstructionLength(mode);
+            memoryFunction = getMemoryFunction(mode);
+            instructionFunction = getInstructionFunction(instruction);
+        }
     }
 
     constexpr InstructionInfo() = default;

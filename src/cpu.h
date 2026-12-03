@@ -51,12 +51,15 @@ public:
 
     constexpr Cpu() = default;
 
+    constexpr bool connect(IBusComponent &component) {
+        return _bus.connect(component);
+    }
+
     //! Setup the right registers and values
     constexpr void start() {
         disableInterupts(true);
         decimalFlag(false);
-        PCL(ramBig(0xfffc));
-        PCL(ramBig(0xfffd));
+        PC(merge(ramBig(0xfffc), ramBig(0xfffd)));
     }
 
     void tick();
@@ -113,16 +116,16 @@ public:
         return _programCounter;
     }
 
-    constexpr void PC(uint8_t value) {
+    constexpr void PC(uint16_t value) {
         _programCounter = value;
     }
 
     constexpr void PCH(uint8_t value) {
-        _programCounter = (_programCounter & 0xff) | value;
+        PC(merge(getLow(PC()), value));
     }
 
     constexpr void PCL(uint8_t value) {
-        _programCounter = (_programCounter & 0xff00) | (value << 8);
+        PC(merge(value, getHigh(PC())));
     }
 
     constexpr uint8_t pull() {

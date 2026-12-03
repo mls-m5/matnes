@@ -4,15 +4,15 @@
 
 ## 1. Kör ett CPU-test utan grafik
 
-- [ ] Lägg till ett regressionstest som kör `LDA #$42; STA $10` från RAM via `Cpu::tick()` och verifierar att `$0010` blir `$42`.
-- [ ] Rätta operandhämtningen i `src/cpu.cpp`, instruktionspekaren i `src/instruction-lookup.h` och opkod `$85` (`STA`, inte `STY`) i `src/instruction-mode.h`.
-- [ ] Lägg till ett bygg- och testmål för CPU-kärnan som inte kräver MatGui eller SDL.
+- [x] Lägg till ett regressionstest som kör `LDA #$42; STA $10` från RAM via `Cpu::tick()` och verifierar att `$0010` blir `$42`.
+- [x] Rätta operandhämtningen i `src/cpu.cpp`, instruktionspekaren i `src/instruction-lookup.h` och opkod `$85` (`STA`, inte `STY`) i `src/instruction-mode.h`.
+- [x] Lägg till ett bygg- och testmål för CPU-kärnan som inte kräver MatGui eller SDL.
 
 ## 2. Starta en minimal iNES-ROM
 
-- [ ] Rätta ROM-läsaren: läs hela 16-byte-headern, validera storlekarna och läs PRG- och CHR-data med rätt storleksenheter.
-- [ ] Koppla en mapper 0-kassett (NROM) till bussen. Rätta den 16-bitars programräknaren och läs resetvektorn från `$FFFC–$FFFD` i rätt byteordning.
-- [ ] Kör samma testprogram från en minimal ROM och kontrollera att den skriver `$42` till RAM efter reset.
+- [x] Rätta iNES 1.0-läsaren: läs hela 16-byte-headern, validera storlekarna och läs PRG- och CHR-data med rätt storleksenheter.
+- [x] Koppla en mapper 0-kassett (NROM) till bussen. Rätta den 16-bitars programräknaren och läs resetvektorn från `$FFFC–$FFFD` i rätt byteordning.
+- [x] Kör samma testprogram från en minimal ROM och kontrollera att den skriver `$42` till RAM efter reset.
 - [ ] Lägg till en testkörare för [`nestest`](https://www.nesdev.org/wiki/Emulator_tests): starta vid `$C000`, jämför CPU-tillståndet före varje instruktion med referensloggen och skriv ut första avvikelsen.
 - [ ] Lägg därefter till stöd för Blarggs [`instr_test-v5`](https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v5/readme.txt). Vänta tills ROM:en har initierat resultatfältet; läs sedan status på `$6000` och skriv ut diagnostexten från `$6004`. Använd en tidsgräns och returnera felkod vid underkänt test eller timeout.
 
@@ -27,6 +27,11 @@
 - [ ] Gör första banan i *Batman: Return of the Joker* (USA) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
 - [ ] Lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) och verifiera att japanska *Gimmick!* är spelbart och att musiken låter rätt.
 - [ ] Valfritt: lägg till PAL-timing för europeiska *Mr. Gimmick*, som inte använder 5B-ljudet.
+
+## Webbversion
+
+- [x] Bygg en statisk WebAssembly-demo med en medföljande test-ROM och lokal filväljare. Håll ROM-tolkning och emulering i C++; använd JavaScript bara för webbläsargränssnittet.
+- [ ] När kärnan kan visa bild och spela ljud: koppla webbens rendering, ljud och handkontroller till samma C++-kärna.
 
 ## 5. Mät på Pi och utvärdera ESP32-S3
 
