@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(matnes LANGUAGES CXX)
 
-option(MATNES_BUILD_GUI "Build the MatGui desktop frontend" ON)
+option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
+option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
 
 add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp)
@@ -10,7 +11,7 @@ target_compile_features(matnes_core PUBLIC cxx_std_20)
 
 if(EMSCRIPTEN)
     set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
-    add_executable(matnes src/web_main.cpp)
+    add_executable(matnes src/web_main.cpp src/screen_renderer.cpp)
     set_target_properties(matnes PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${site_dir}"
         SUFFIX ".js"
@@ -25,11 +26,22 @@ if(EMSCRIPTEN)
         -sEXPORTED_FUNCTIONS=_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString
         -sALLOW_MEMORY_GROWTH=1
+        -sMIN_WEBGL_VERSION=2
+        -sMAX_WEBGL_VERSION=2
     )
     foreach(asset IN ITEMS index.html app.js examples/ram-smoke.nes)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
 elseif(MATNES_BUILD_GUI)
+    find_package(SDL2 CONFIG REQUIRED)
+    find_path(MATNES_GLES_INCLUDE_DIR NAMES GLES3/gl3.h REQUIRED)
+    find_library(MATNES_GLES_LIBRARY NAMES GLESv2 REQUIRED)
+    add_executable(matnes src/desktop_main.cpp src/screen_renderer.cpp)
+    target_include_directories(matnes PRIVATE "${MATNES_GLES_INCLUDE_DIR}")
+    target_link_libraries(matnes PRIVATE matnes_core SDL2::SDL2main SDL2::SDL2 "${MATNES_GLES_LIBRARY}")
+endif()
+
+if(MATNES_BUILD_PPU_DEMO AND NOT EMSCRIPTEN)
     find_package(SDL2_image CONFIG REQUIRED)
 
     function(matnes_add_matgui)
@@ -40,13 +52,13 @@ elseif(MATNES_BUILD_GUI)
     endfunction()
     matnes_add_matgui()
 
-    add_executable(matnes
+    add_executable(matnes_ppu_demo
         src/main.cpp
         src/ppuview.cpp
         src/apu.cpp
         src/assembler.cpp
     )
-    target_link_libraries(matnes PRIVATE matnes_core MatGui SDL2_image::SDL2_image)
+    target_link_libraries(matnes_ppu_demo PRIVATE matnes_core MatGui SDL2_image::SDL2_image)
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)

@@ -28,6 +28,14 @@
 - [ ] Lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) och verifiera att japanska *Gimmick!* är spelbart och att musiken låter rätt.
 - [ ] Valfritt: lägg till PAL-timing för europeiska *Mr. Gimmick*, som inte använder 5B-ljudet.
 
+## Bildpresentation på desktop och webb
+
+Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföljd och hur varje steg verifieras.
+
+- [ ] Använd en gemensam OpenGL-renderare i C++ (WebGL 2 via Emscripten). Testa med ett rullande mönster som ritas rad för rad i en arbetsbuffert. Byt buffert vid emulerad vblank och visa bara kompletta bilder.
+- [ ] Standard: prioritera jämn bildrytm. Anpassa emuleringens fart marginellt till skärmens uppdateringstakt eller en heltalsdelare (t.ex. 60 NES-bilder/s vid 60 eller 120 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
+- [ ] Erbjud exakt NES-hastighet som alternativ. Om skärmens frekvens inte passar inom den tillåtna fartjusteringen, behåll NES-hastigheten i stället för att ändra spelfarten markant. Mät presentationsintervall och tappade bilder på både desktop och webb.
+
 ## Webbversion
 
 - [x] Bygg en statisk WebAssembly-demo med en medföljande test-ROM och lokal filväljare. Håll ROM-tolkning och emulering i C++; använd JavaScript bara för webbläsargränssnittet.

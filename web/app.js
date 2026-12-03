@@ -1,6 +1,7 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const screenCanvas = byId("screen");
 const example = byId("example");
 const fileInput = byId("rom");
 const step = byId("step");
@@ -117,6 +118,16 @@ run.addEventListener("click", () => {
     status.textContent = "Kör CPU (diagnostik, inte realtid)…";
 });
 
+function resizeScreen() {
+    const bounds = screenCanvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    const error = wasm._matnes_draw_screen(Math.round(bounds.width * ratio),
+                                          Math.round(bounds.height * ratio));
+    byId("screen-status").textContent = error
+        ? "Bildtestet kunde inte visas: " + wasm.UTF8ToString(error)
+        : "Testmönster – inte spelgrafik.";
+}
+
 async function init() {
     try {
         wasm = await createMatnes();
@@ -124,7 +135,10 @@ async function init() {
         updateControls();
     } catch (error) {
         status.textContent = "WebAssembly kunde inte starta: " + error.message;
+        return;
     }
+    new ResizeObserver(resizeScreen).observe(screenCanvas);
+    window.addEventListener("resize", resizeScreen);
 }
 
 init();

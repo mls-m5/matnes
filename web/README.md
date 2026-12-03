@@ -10,7 +10,9 @@ cmake --build build/wasm
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/site
 ```
 
-Öppna <http://127.0.0.1:8000/>. Klicka på **Kör exempel-ROM**. Ett godkänt test visar `RAM[$0010] = $42`. Du kan också öppna en egen `.nes`-fil och stega eller starta och pausa CPU:n. Filen läses lokalt och skickas inte till någon server.
+Öppna <http://127.0.0.1:8000/>. Canvasen visar ett statiskt testmönster med samma C++-renderare som på desktop. Den behöver WebGL 2, men ROM-testet kan köras även utan WebGL.
+
+Klicka på **Kör exempel-ROM**. Ett godkänt test visar `RAM[$0010] = $42`. Du kan också öppna en egen `.nes`-fil och stega eller starta och pausa CPU:n. Filen läses lokalt och skickas inte till någon server.
 
 Publicera hela innehållet i `build/wasm/site/` på en statisk webbserver, med filstrukturen intakt. Servera `.wasm` som `application/wasm`. Ingen backend behövs.
 

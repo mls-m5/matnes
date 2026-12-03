@@ -1,6 +1,9 @@
 #include "nrom.h"
+#include "screen_renderer.h"
 
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
+#include <emscripten/html5_webgl.h>
 #include <exception>
 #include <memory>
 #include <sstream>
@@ -9,13 +12,54 @@
 namespace {
 
 std::unique_ptr<matnes::NromMachine> machine;
+std::unique_ptr<matnes::ScreenRenderer> renderer;
+EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
 std::string error;
+std::string renderError;
+constexpr auto canvasSelector = "#screen";
 constexpr unsigned maxRomSize = 8 * 1024 * 1024;
 constexpr unsigned maxBatch = 30000;
 
 } // namespace
 
 extern "C" {
+
+EMSCRIPTEN_KEEPALIVE const char *matnes_draw_screen(int width, int height) {
+    if (width <= 0 || height <= 0) return nullptr;
+
+    if (!context) {
+        EmscriptenWebGLContextAttributes attributes;
+        emscripten_webgl_init_context_attributes(&attributes);
+        attributes.majorVersion = 2;
+        attributes.alpha = false;
+        attributes.antialias = false;
+        attributes.depth = false;
+        attributes.stencil = false;
+        const auto created = emscripten_webgl_create_context(canvasSelector, &attributes);
+        if (created <= 0) return "WebGL 2 is unavailable";
+        context = created;
+    }
+    if (emscripten_webgl_make_context_current(context) != EMSCRIPTEN_RESULT_SUCCESS) {
+        return "Could not activate the WebGL context";
+    }
+
+    int canvasWidth = 0, canvasHeight = 0;
+    emscripten_get_canvas_element_size(canvasSelector, &canvasWidth, &canvasHeight);
+    if ((width != canvasWidth || height != canvasHeight) &&
+        emscripten_set_canvas_element_size(canvasSelector, width, height) != EMSCRIPTEN_RESULT_SUCCESS) {
+        return "Could not resize the canvas";
+    }
+
+    try {
+        if (!renderer) renderer = std::make_unique<matnes::ScreenRenderer>();
+        renderer->draw(width, height);
+        return nullptr;
+    }
+    catch (const std::exception &e) {
+        renderError = e.what();
+        return renderError.c_str();
+    }
+}
 
 EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size) {
     machine.reset();

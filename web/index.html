@@ -3,13 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>matnes – CPU-demo</title>
+  <title>matnes – CPU- och bildtest</title>
+  <style>
+    #screen { display: block; width: min(100%, 768px); aspect-ratio: 16 / 15; background: #000; }
+  </style>
   <script defer src="matnes.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <main>
-    <h1>matnes – CPU-demo</h1>
+    <h1>matnes – CPU- och bildtest</h1>
+    <canvas id="screen" width="256" height="240" aria-label="Statiskt testmönster"></canvas>
+    <p id="screen-status" role="status">Testmönster – inte spelgrafik.</p>
     <p>Den här versionen kör CPU-kod från iNES 1.0-ROM:ar med mapper 0 (NROM).
       Den visar inte spelgrafik och har ännu inget ljud eller handkontrollstöd.</p>
 
