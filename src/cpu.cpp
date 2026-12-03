@@ -21,17 +21,20 @@ void Cpu::tick() {
             " at ram address " + std::to_string(_programCounter));
     }
     if (instruction.instructionLength > 1) {
-        src(ramBig(_programCounter + 1));
+        src(ramBig(wrapAddress(int{_programCounter} + 1)));
     }
     if (instruction.instructionLength > 2) {
-        src2(ramBig(_programCounter + 2));
+        src2(ramBig(wrapAddress(int{_programCounter} + 2)));
     }
-    _programCounter += instruction.instructionLength;
+    _programCounter = wrapAddress(int{_programCounter} + instruction.instructionLength);
 
-    _extraClockCycles +=
-        instruction.executionTime - 1; // This tick counts as one
+    // Official base costs are 2..7, and this tick counts as the first cycle.
+    _extraClockCycles = static_cast<uint8_t>(instruction.executionTime - 1u);
 
     auto memory = (this->*instruction.memoryFunction)();
+    if (instruction.extraPagingTime && pageCrossed()) {
+        ++_extraClockCycles;
+    }
     (this->*instruction.instructionFunction)(memory);
     ++_cycles;
 }

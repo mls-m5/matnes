@@ -282,7 +282,8 @@ TEST_CASE("PLP") {
         return cpu;
     };
 
-    static_assert(cpu(10).status() == 10, "PLP");
+    // Unused status bit reads one; B is not restored as a physical flag.
+    static_assert(cpu(10).status() == (10 | 0x20), "PLP");
 }
 
 TEST_CASE("ROL") {
@@ -339,7 +340,7 @@ TEST_CASE("RTI") {
     };
 
     static_assert(cpu(1048, 10).PC() == 1048, "RTI");
-    static_assert(cpu(1048, 10).status() == 10, "RTI");
+    static_assert(cpu(1048, 10).status() == (10 | 0x20), "RTI");
 }
 
 TEST_CASE("RTS") {
@@ -360,10 +361,11 @@ TEST_CASE("SBC") {
         cpu.SBC(value);
         return cpu;
     };
-    static_assert(cpu(10, 0, 0).A() == 10, "SBC");
-    static_assert(cpu(10, 0, 1).A() == 9, "SBC");
-    static_assert(cpu(10, 0, 6).A() == 4, "SBC");
-    static_assert(cpu(10, 1, 0).A() == 9, "SBC");
+    // SBC subtracts (1-C), not C.
+    static_assert(cpu(10, 0, 0).A() == 9, "SBC");
+    static_assert(cpu(10, 0, 1).A() == 8, "SBC");
+    static_assert(cpu(10, 0, 6).A() == 3, "SBC");
+    static_assert(cpu(10, 1, 0).A() == 10, "SBC");
 }
 
 TEST_CASE("SED") {

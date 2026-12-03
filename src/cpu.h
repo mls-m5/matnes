@@ -13,23 +13,56 @@ namespace cpu {
 //// Convert between 8 and 16 bit integers
 
 constexpr uint8_t getHigh(uint16_t value) {
-    return value >> 8;
+    return static_cast<uint8_t>(value >> 8);
 }
 
-constexpr uint8_t getLow(uint8_t value) {
-    return value;
+constexpr uint8_t getLow(uint16_t value) {
+    return static_cast<uint8_t>(value & 0xffu);
 }
 
 constexpr uint16_t merge(uint8_t a, uint8_t b) {
-    return (static_cast<uint16_t>(b) << 8) | a;
+    return static_cast<uint16_t>((unsigned{b} << 8) | a);
 }
 
 constexpr int8_t toSigned(uint8_t value) {
-    return (value & 0b0111'1111) * ((value & (1 << 7)) ? -1 : 1);
+    // Subtract in a signed wide type before narrowing to the representable range.
+    return static_cast<int8_t>(value < 0x80 ? int{value} : int{value} - 256);
 }
 
 constexpr bool isDifferentPage(uint16_t a, uint16_t b) {
     return (a >> 8) != (b >> 8);
+}
+
+constexpr uint8_t wrapByte(unsigned value) {
+    return static_cast<uint8_t>(value & 0xffu);
+}
+
+constexpr uint16_t wrapAddress(int value) {
+    return static_cast<uint16_t>(static_cast<unsigned>(value) & 0xffffu);
+}
+
+constexpr uint16_t stackAddress(uint8_t sp) { return uint16_t{0x0100} | sp; }
+
+constexpr uint16_t indirectHighAddress(uint16_t address) {
+    return static_cast<uint16_t>((address & 0xff00u) | wrapByte(unsigned{address} + 1u));
+}
+
+struct ArithmeticResult {
+    uint8_t value;
+    bool carry;
+    bool overflow;
+};
+
+constexpr ArithmeticResult addWithCarry(uint8_t a, uint8_t operand, bool carry) {
+    const uint16_t sum = static_cast<uint16_t>(unsigned{a} + operand + unsigned{carry});
+    const uint8_t value = wrapByte(sum);
+    return {value, sum > 0xffu, ((~(a ^ operand) & (a ^ value)) & 0x80) != 0};
+}
+
+constexpr ArithmeticResult subtractWithCarry(uint8_t a, uint8_t operand, bool carry) {
+    // Complement-and-add preserves the ninth bit: carry means no borrow.
+    const auto result = addWithCarry(a, static_cast<uint8_t>(operand ^ 0xffu), carry);
+    return {result.value, result.carry, (((a ^ operand) & (a ^ result.value)) & 0x80) != 0};
 }
 
 class NotImplementedError : public std::logic_error {
@@ -81,9 +114,7 @@ public:
             return std::nullopt;
         }
         return InstructionTrace{_cycles, _programCounter, peek(_programCounter),
-                                _accumulator, _xIndex, _yIndex, _status,
-                                // SP is an 8-bit register; omit any internal address bits.
-                                static_cast<uint8_t>(_stackPointer & 0xffu)};
+                                _accumulator, _xIndex, _yIndex, _status, _stackPointer};
     }
 
     [[nodiscard]] constexpr bool atInstructionBoundary() const {
@@ -102,8 +133,9 @@ public:
 
     //! Set a status flag to a spcific value
     constexpr void statusFlag(uint8_t index, bool value) {
-        uint8_t mask = ~(1 << index);
-        _status = (_status & mask) | value << index;
+        const auto mask = static_cast<uint8_t>(1u << index);
+        _status = static_cast<uint8_t>((_status & static_cast<uint8_t>(mask ^ 0xffu)) |
+                                      (value ? mask : 0u));
     }
 
     constexpr void A(uint8_t value) {
@@ -159,31 +191,28 @@ public:
     }
 
     constexpr uint8_t pull() {
-        // Todo check if order is correct;
-        ++_stackPointer;
-        auto value = ramBig(_stackPointer);
-        return value;
+        _stackPointer = wrapByte(unsigned{_stackPointer} + 1u);
+        return ramBig(stackAddress(_stackPointer));
     }
 
     constexpr uint16_t pullBig() {
-        uint8_t value = pull();
-        return value | (pull() << 8);
+        const uint8_t low = pull();
+        const uint8_t high = pull();
+        return merge(low, high);
     }
 
     constexpr void push(uint8_t value) {
-        // Todo: Check if order (decreesing and saving) is correct
-        store(_stackPointer, value);
-        //        ramBig(_stackPointer) = value;
-        --_stackPointer;
+        store(stackAddress(_stackPointer), value);
+        _stackPointer = wrapByte(unsigned{_stackPointer} + 0xffu);
     }
 
     constexpr void pushBig(uint16_t value) {
-        push(value >> 8);
-        push(value & 0xff);
+        push(getHigh(value));
+        push(getLow(value));
     }
 
     //! S is for stack
-    [[nodiscard]] constexpr uint8_t S() {
+    [[nodiscard]] constexpr uint8_t S() const {
         return _stackPointer;
     }
 
@@ -352,7 +381,7 @@ public:
 
     // Composite src
     constexpr uint16_t srcBig() const {
-        return (static_cast<uint16_t>(src2()) << 8) + src();
+        return merge(src(), src2());
     }
 
     // Set sign and zero bits
@@ -368,14 +397,14 @@ public:
     }
 
     //! Note that the argument is int8_t (signed)
-    constexpr uint16_t relativeAddress(int8_t value) {
-        return _programCounter + value;
+    constexpr uint16_t relativeAddress(int8_t value) const {
+        return wrapAddress(int{_programCounter} + value);
     }
 
     //! Function used by B.. functions
     constexpr void branch(uint8_t offset) {
         ++_extraClockCycles;
-        auto newAddress = relativeAddress(offset);
+        auto newAddress = relativeAddress(toSigned(offset));
         if (isDifferentPage(_programCounter, newAddress)) {
             ++_extraClockCycles;
         }
@@ -385,12 +414,10 @@ public:
     // ---------------------- Instructions -------------------------------------
 
     constexpr void ADC(uint8_t memory) {
-        uint8_t tmp = static_cast<uint8_t>(A()) + memory + carry();
-        A(updateSign(updateStatus(tmp)));
-
-        // Negative plus positive cannot overflow
-        overflowFlag(((tmp ^ A()) & 0x80) && ((tmp ^ memory) & 0x80));
-        carry(tmp > 0xff);
+        const auto result = addWithCarry(A(), memory, carry());
+        A(updateStatus(result.value));
+        overflowFlag(result.overflow);
+        carry(result.carry);
     }
 
     constexpr void AND(uint8_t memory) {
@@ -399,7 +426,7 @@ public:
 
     constexpr void ASL(uint8_t memory) {
         carry(memory & (1 << 7));
-        store(updateStatus(memory << 1));
+        store(updateStatus(wrapByte(unsigned{memory} << 1)));
     }
 
     constexpr void BCC(uint8_t memory) {
@@ -421,8 +448,9 @@ public:
     }
 
     constexpr void BIT(uint8_t memory) {
-        updateOverflow(memory);
-        updateStatus(memory);
+        zero((A() & memory) == 0);
+        signFlag((memory & 0x80u) != 0);
+        overflowFlag((memory & 0x40u) != 0);
     }
 
     constexpr void BMI(uint8_t memory) {
@@ -444,10 +472,9 @@ public:
     }
 
     constexpr void BRK(uint8_t) {
-        ++_programCounter;
+        _programCounter = wrapAddress(int{_programCounter} + 1);
         pushBig(_programCounter);
-        bFlag(true);
-        push(status());
+        push(static_cast<uint8_t>(status() | 0x30u));
         disableInterupts(true);
         _programCounter = merge(ramBig(0xFFFE), ramBig(0xFFFF));
     }
@@ -480,34 +507,25 @@ public:
         overflowFlag(false);
     }
 
-    constexpr void CMP(uint8_t memory) {
-        auto tmp = static_cast<uint16_t>(A()) - memory;
-        updateStatus(tmp);
-        carry(tmp > 0xff);
+    constexpr void compare(uint8_t reg, uint8_t memory) {
+        updateStatus(wrapByte(unsigned{reg} + 0x100u - memory));
+        carry(reg >= memory);
     }
 
-    constexpr void CPX(uint8_t memory) {
-        auto tmp = static_cast<uint16_t>(X()) - memory;
-        updateStatus(tmp);
-        carry(tmp > 0xff);
-    }
-
-    constexpr void CPY(uint8_t memory) {
-        auto tmp = static_cast<uint16_t>(Y()) - memory;
-        updateStatus(tmp);
-        carry(tmp > 0xff);
-    }
+    constexpr void CMP(uint8_t memory) { compare(A(), memory); }
+    constexpr void CPX(uint8_t memory) { compare(X(), memory); }
+    constexpr void CPY(uint8_t memory) { compare(Y(), memory); }
 
     constexpr void DEC(uint8_t memory) {
-        store(memory - 1);
+        store(updateStatus(wrapByte(unsigned{memory} + 0xffu)));
     }
 
     constexpr void DEX(uint8_t = 0) {
-        X(X() - 1);
+        X(updateStatus(wrapByte(unsigned{X()} + 0xffu)));
     }
 
     constexpr void DEY(uint8_t = 0) {
-        Y(Y() - 1);
+        Y(updateStatus(wrapByte(unsigned{Y()} + 0xffu)));
     }
 
     constexpr void EOR(uint8_t memory) {
@@ -515,15 +533,15 @@ public:
     }
 
     constexpr void INC(uint8_t memory) {
-        store(updateStatus((memory + 1)));
+        store(updateStatus(wrapByte(unsigned{memory} + 1u)));
     }
 
     constexpr void INX(uint8_t = 0) {
-        X(updateStatus(X() + 1));
+        X(updateStatus(wrapByte(unsigned{X()} + 1u)));
     }
 
     constexpr void INY(uint8_t = 0) {
-        Y(updateStatus(Y() + 1));
+        Y(updateStatus(wrapByte(unsigned{Y()} + 1u)));
     }
 
     constexpr void JMP(uint8_t = 0) {
@@ -531,7 +549,7 @@ public:
     }
 
     constexpr void JSR(uint8_t = 0) {
-        --_programCounter;
+        _programCounter = wrapAddress(int{_programCounter} - 1);
         pushBig(_programCounter);
         _programCounter = srcBig();
     }
@@ -549,7 +567,7 @@ public:
     }
 
     constexpr void LSR(uint8_t memory) {
-        carry(memory | 1);
+        carry((memory & 1u) != 0);
         store(updateStatus(memory >> 1));
     }
 
@@ -566,48 +584,48 @@ public:
     }
 
     constexpr void PHP(uint8_t = 0) {
-        bFlag(true);
-        push(status());
+        push(static_cast<uint8_t>(status() | 0x30u));
     }
 
     constexpr void PLA(uint8_t = 0) {
-        A(pull());
+        A(updateStatus(pull()));
+    }
+
+    constexpr void restoreStatus(uint8_t value) {
+        // B is a stack annotation, not a physical latch; unused bit 5 reads 1.
+        status(static_cast<uint8_t>((value & 0xefu) | 0x20u));
     }
 
     constexpr void PLP(uint8_t = 0) {
-        status(pull());
+        restoreStatus(pull());
     }
 
     constexpr void ROL(uint8_t memory) {
-        auto value = (memory << 1) + carry();
-        carry(value & 0x100);
-        value &= 0xff;
-        store(updateStatus(value));
+        const unsigned value = (unsigned{memory} << 1) | unsigned{carry()};
+        carry((value & 0x100u) != 0);
+        store(updateStatus(wrapByte(value)));
     }
 
     constexpr void ROR(uint8_t memory) {
-        auto value = memory + carry() * 0x100;
-        carry(value & 1);
-        value >>= 1;
-        store(updateStatus(value));
+        const unsigned value = unsigned{memory} | (unsigned{carry()} << 8);
+        carry((memory & 1u) != 0);
+        store(updateStatus(static_cast<uint8_t>(value >> 1)));
     }
 
     constexpr void RTI(uint8_t = 0) {
-        status(pull());
+        restoreStatus(pull());
         _programCounter = pullBig();
     }
 
     constexpr void RTS(uint8_t = 0) {
-        _programCounter = pullBig() + 1;
+        _programCounter = wrapAddress(int{pullBig()} + 1);
     }
 
     constexpr void SBC(uint8_t value) {
-        // Subtract with carry
-        auto tmp = static_cast<uint16_t>(A()) - value - carry();
-        updateStatus(tmp);
-        overflowFlag(((A() ^ tmp) & 0x80) && ((A() ^ tmp) & 0x80));
-        carry(!(tmp < 0x100)); // Todo: Check so that this is correct
-        A(tmp);
+        const auto result = subtractWithCarry(A(), value, carry());
+        A(updateStatus(result.value));
+        overflowFlag(result.overflow);
+        carry(result.carry);
     }
 
     // set flags
@@ -684,12 +702,14 @@ public:
 
     [[nodiscard]] constexpr uint8_t zeroPageX() {
         _saveTarget = MemorySaveTarget::Memory;
-        return ramBig(static_cast<uint16_t>(src()) + X());
+        _ramAddress = wrapByte(unsigned{src()} + X());
+        return ramBig(_ramAddress);
     }
 
     [[nodiscard]] constexpr uint8_t zeroPageY() {
         _saveTarget = MemorySaveTarget::Memory;
-        return ramBig(static_cast<uint16_t>(src()) + Y());
+        _ramAddress = wrapByte(unsigned{src()} + Y());
+        return ramBig(_ramAddress);
     }
 
     [[nodiscard]] constexpr uint8_t absolute() {
@@ -699,12 +719,12 @@ public:
 
     [[nodiscard]] constexpr uint8_t absoluteX() {
         _saveTarget = MemorySaveTarget::Memory;
-        return ramBig(_ramAddress = merge(src(), src2()) + X());
+        return indexed(srcBig(), X());
     }
 
     [[nodiscard]] constexpr uint8_t absoluteY() {
         _saveTarget = MemorySaveTarget::Memory;
-        return ramBig(_ramAddress = merge(src(), src2()) + Y());
+        return indexed(srcBig(), Y());
     }
 
     [[nodiscard]] constexpr uint8_t implied() {
@@ -712,35 +732,37 @@ public:
         return 0;
     }
 
-    // Difference from immediate is that the value is treated as a signed number
+    // Branch handlers receive the raw signed displacement, not target memory.
     [[nodiscard]] constexpr uint8_t relative() {
-        _saveTarget = MemorySaveTarget::Memory;
+        _saveTarget = MemorySaveTarget::Immediate;
+        return src();
+    }
 
-        auto relative = toSigned(src());
-        _ramAddress = _programCounter + relative;
+    constexpr uint16_t zeroPagePointer(uint8_t address) const {
+        const uint8_t low = ramBig(address);
+        const uint8_t high = ramBig(wrapByte(unsigned{address} + 1u));
+        return merge(low, high);
+    }
+
+    [[nodiscard]] constexpr uint8_t indexed(uint16_t base, uint8_t index) {
+        _ramAddress = wrapAddress(int{base} + index);
+        _pageCrossed = isDifferentPage(base, _ramAddress);
         return ramBig(_ramAddress);
     }
+
+    [[nodiscard]] constexpr bool pageCrossed() const { return _pageCrossed; }
 
     // Pre-calculated indirect
     [[nodiscard]] constexpr uint8_t indirectX() {
         _saveTarget = MemorySaveTarget::Memory;
-        auto tmpSrc = src() + X();
-        auto tmp1 = ramBig(tmpSrc);
-        auto tmp2 = ramBig(tmpSrc + 1);
-
-        return ram(_ramAddress = merge(tmp1, tmp2));
+        _ramAddress = zeroPagePointer(wrapByte(unsigned{src()} + X()));
+        return ramBig(_ramAddress);
     }
 
     // Post calculated indirect
     [[nodiscard]] constexpr uint8_t indirectY() {
         _saveTarget = MemorySaveTarget::Memory;
-        auto tmpSrc = src();
-        auto tmp1 = ramBig(tmpSrc);
-        auto tmp2 = ramBig(tmpSrc + 1);
-
-        _ramAddress = merge(tmp1, tmp2);
-
-        return ram(_ramAddress);
+        return indexed(zeroPagePointer(src()), Y());
     }
 
     // Only used for the JMP instruction
@@ -748,11 +770,12 @@ public:
     // Also known as absolute indirect
     [[nodiscard]] constexpr uint8_t absoluteIndirect() {
         _saveTarget = MemorySaveTarget::Memory;
-        auto tmpSrc = srcBig();
-        auto tmp1 = ramBig(tmpSrc);
-        auto tmp2 = ramBig(tmpSrc + 1);
-
-        return ram(tmp1, tmp2);
+        const uint16_t pointer = srcBig();
+        const uint8_t low = ramBig(pointer);
+        const uint8_t high = ramBig(indirectHighAddress(pointer));
+        _ramAddress = merge(low, high);
+        // JMP needs the target address only, not a read at its destination.
+        return 0;
     }
 
     // Not used for the nes
@@ -777,19 +800,19 @@ private:
     // https://wiki.nesdev.com/w/index.php/CPU_power_up_state#cite_note-reset-stack-push-3
 
     // Registers
-    uint8_t _dummy = 0; // When need to return a reference
     uint8_t _accumulator = 0;
     uint8_t _xIndex = 0;
     uint8_t _yIndex = 0;
     uint8_t _status = 1 << 5; // also called P
     uint16_t _programCounter = 0;
-    uint16_t _stackPointer = 0xfd;
+    uint8_t _stackPointer = 0xfd;
     uint8_t _src1 = 0;
     uint8_t _src2 = 0;
 
     uint64_t _cycles = 0;
     uint8_t _extraClockCycles = 0; // If instruction demands more time
 
+    bool _pageCrossed = false;
     uint16_t _ramAddress = 0;
     MemorySaveTarget _saveTarget = MemorySaveTarget::Memory;
 
