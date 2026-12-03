@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <istream>
+#include <map>
+#include <optional>
 #include <string>
 
 namespace matnes {
@@ -10,12 +12,36 @@ namespace matnes {
 using AssembledMemoryT = std::array<uint8_t, 1024 * 2>;
 
 //! Assemble one numeric instruction, returning raw bytes (including zeroes).
-//! Whitespace-only lines produce no bytes. Invalid syntax/mnemonic/mode/value
-//! throws std::invalid_argument; labels, comments and directives are not yet supported.
+//! Blank/comment-only lines produce no bytes. Invalid syntax/mnemonic/mode/value
+//! throws std::invalid_argument. Labels/directives require assembleProgram().
+//! This originless compatibility API keeps branch operands as raw bytes.
 std::string translateAssemblyLine(const std::string line);
 
-//! Assemble sequentially into zero-initialized 2 KiB RAM. Reports source line
-//! numbers for assembly errors and rejects overflow rather than truncating.
+// Sparse 16-bit CPU image: only explicitly emitted addresses are present.
+// Labels are case-insensitive and returned with uppercase names.
+struct AssemblyImage {
+    std::map<uint16_t, uint8_t> bytes;
+    std::map<std::string, uint16_t> labels;
+};
+
+// Branch operands in the two-pass API are target addresses. Compute the
+// displacement from the wrapped PC after the instruction, without truncation.
+constexpr std::optional<uint8_t> relativeBranchByte(uint16_t instructionAddress, uint16_t target) {
+    const auto next = (static_cast<unsigned>(instructionAddress) + 2u) & 0xffffu;
+    int displacement = static_cast<int>(target) - static_cast<int>(next);
+    if (displacement > 32767) displacement -= 65536;
+    if (displacement < -32768) displacement += 65536;
+    if (displacement < -128 || displacement > 127) return std::nullopt;
+    return static_cast<uint8_t>(static_cast<unsigned>(displacement) & 0xffu);
+}
+
+//! Two passes with labels, comments, .org, .byte, .word and target branches.
+//! No iNES format or file output is implied. Rejects overlap and address overflow.
+AssemblyImage assembleProgram(std::istream &stream, uint16_t origin = 0);
+
+//! Two-pass assembly into zero-initialized 2 KiB RAM, origin 0. Reports source
+//! lines and rejects output outside the array. Unlike the originless single-line
+//! API, branch operands here are target addresses, not raw displacement bytes.
 AssembledMemoryT assembleCode(std::istream &stream);
 
 } // namespace matnes

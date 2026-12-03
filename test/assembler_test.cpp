@@ -131,9 +131,10 @@ TEST_CASE("Byte bounds word bounds zero bytes whitespace and case are preserved"
         Example{"lda ( $20 , x )", {0xa1, 0x20}}, Example{"LDA ( $20 ) , y", {0xb1, 0x20}},
         Example{"LDA $0020", {0xad, 0x20, 0}}, Example{"LDA $20,Y", {0xb9, 0x20, 0}},
         Example{"JMP $20", {0x4c, 0x20, 0}}, Example{"BNE $FF", {0xd0, 0xff}},
-        Example{"BNE $00", {0xd0, 0}},
+        Example{"BNE $00", {0xd0, 0}}, Example{"nop ; LDA #$GG is ignored", {0xea}},
     }) expectCode(example);
     EXPECT_TRUE(matnes::translateAssemblyLine(" \t\r").empty());
+    EXPECT_TRUE(matnes::translateAssemblyLine(" ; comment-only").empty());
 }
 
 TEST_CASE("Unknown mnemonic illegal mode malformed text and invalid numbers are rejected") {
@@ -143,8 +144,8 @@ TEST_CASE("Unknown mnemonic illegal mode malformed text and invalid numbers are 
         "LDA ($1234,X)", "LDA ($1234),Y", "JMP #$1234", "BNE $100", "BNE $20,X",
         "LDA #$GG", "LDA $0G", "LDA $ABCDZ", "LDA #$100", "LDA $10000", "LDA $00000",
         "LDA $-1", "LDA #42", "LDA 0x20", "LDA #", "LDA $", "LDA ($", "LDA $AB CD",
-        "LDA #$42 NOP", "LDA #$42,$10", "LDA $20,Z", "NOP ; deferred comment",
-        "label:", ".org $C000", ".byte $42", "; deferred comment",
+        "LDA #$42 NOP", "LDA #$42,$10", "LDA $20,Z",
+        "label:", ".org $C000", ".byte $42",
     }) {
         bool caught = false;
         try { (void)matnes::translateAssemblyLine(source); }

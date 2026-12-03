@@ -1,37 +1,49 @@
-# Assembler – ASM1: numeriska instruktioner
+# Assembler – ASM1 och ASM2
 
-Den befintliga assemblern ingår nu i `matnes_core` och i det huvudlösa
-CMake/CTest-bygget. Detta är **ASM1**, inte en ROM-byggare eller en tvåpassassembler.
-Etiketter, kommentarer och direktiv hör till ASM2; ROM-format och ett CLI till
-ASM3. Dessa delar är ännu inte implementerade.
+Assemblern ingår i `matnes_core` och i det huvudlösa CMake/CTest-bygget.
+ASM1:s instruktioner kompletteras nu med ett tvåpassflöde för etiketter,
+kommentarer och datadirektiv. **iNES-skrivning och ett ROM-CLI hör till ASM3**
+och är inte implementerade här.
 
-## Befintligt C++-API
+## C++-API och utdata
 
 ```cpp
 std::string matnes::translateAssemblyLine(const std::string line);
+matnes::AssemblyImage matnes::assembleProgram(std::istream &stream,
+                                             uint16_t origin = 0);
 matnes::AssembledMemoryT matnes::assembleCode(std::istream &stream);
 ```
 
-Första funktionen ger **binära bytes**, inklusive eventuella nollbytes, inte en
-nollterminerad textsiffra. Andra funktionen packar instruktionerna sekventiellt
-från offset 0 i den befintliga nollfyllda 2048-byte-arrayen. Den skapar ingen
-CPU-origin, resetvektor, iNES-header eller ROM-fil.
+- `translateAssemblyLine` är det befintliga, originlösa enkelrads-API:t. Det
+  ger **binära bytes**, inklusive eventuella nollbytes. Kommentarer accepteras,
+  men etiketter och direktiv kräver ett programkontext via `assembleProgram`.
+  Dess branchoperand förblir en redan kodad **rå relativ byte**, för kompatibilitet.
+- `assembleProgram` returnerar en **gles 16-bitars CPU-adressbild**. `image.bytes`
+  är en `std::map<uint16_t,uint8_t>` med bara uttryckligen emitterade adresser,
+  inklusive uttryckliga nollor. Hål från `.org` finns inte i mappen. `image.labels`
+  innehåller etikettadresser under versalnamn. Ingen padding, ROM-profil,
+  resetvektor, iNES-header eller filskrivning impliceras.
+- `assembleCode` behåller sin befintliga nollfyllda 2048-byte-array och origin 0,
+  men använder nu samma tvåpassflöde. Alla emitterade adresser måste ligga
+  `$0000..07FF`; hål i arrayen är nollor. Branchoperander här är **måladresser**,
+  inte råa offsets, eftersom programkontexten känner instruktionsadressen.
 
-Fel i mnemonik, syntax, adressläge, tal eller utmatningsstorlek ger
-`std::invalid_argument`. `assembleCode` lägger till det verkliga radnumret,
-även när tomrader föregår felet. Källraden följer med diagnostiken. Läsliga
-parserfel anger också operandkolumn. I/O-fel ger `std::runtime_error`.
-Inget okänt namn eller ogiltigt instruktion/läge-par får bli NOP, BRK eller
-en tyst tom rad. Endast en verkligt tom/blank rad ger inga bytes.
+Fel i mnemonik, syntax, adressläge, tal, etiketter, branchräckvidd eller utdata
+kastar `std::invalid_argument`. Program-API:erna anger verkligt radnummer och
+ursprunglig källrad, även när felet upptäcks under andra passet. I/O-fel ger
+`std::runtime_error`. Ingen godtycklig halv bild returneras vid fel. Okänt
+mnemonik/läge får aldrig bli NOP, BRK eller en tyst tom rad; verkliga tomrader
+och kommentar-rader ger däremot inga bytes.
 
-## Syntax och lägesval
+## Grundsyntax
 
-Mnemonik, hexsiffror och X/Y/A kan skrivas med gemener eller versaler.
+Mnemonik, hexsiffror, register, direktiv och etiketter är case-insensitive.
 Mellanslag, tabbar och CRLF accepteras mellan grammatikdelar, men inte inuti
-ett tal. Instruktion och operand separeras av whitespace. Tal skrivs med `$`
-och **1–4 sammanhängande hexsiffror**; decimal-, binär- och negativa litteraler
-är inte del av denna första version. Byteoperander måste dessutom vara
-`$00..FF`; inga höga bitar trunkeras.
+ett tal. Instruktion och operand separeras av whitespace. Tal har `$` följt av
+**1–4 sammanhängande hexsiffror**. Decimal-, binär- och negativa litteraler,
+uttrycksaritmetik, strängar samt low/high-byte-operatorer stöds inte i denna
+version. Byteoperander måste dessutom rymmas i `$00..FF`; inga höga bitar
+trunkeras.
 
 | Form | Exempel | Bytes |
 |---|---|---|
@@ -47,62 +59,96 @@ och **1–4 sammanhängande hexsiffror**; decimal-, binär- och negativa littera
 | (Zero page,X) | `LDA ($20,X)` | `A1 20` |
 | (Zero page),Y | `LDA ($20),Y` | `B1 20` |
 | Indirekt absolut | `JMP ($1234)` | `6C 34 12` |
-| Relativ rå byte, se nedan | `BNE $FE` | `D0 FE` |
+| Relativ rå byte, bara enkelrads-API | `BNE $FE` | `D0 FE` |
 
-Wordoperander skrivs alltid **låg byte först**. En minnesoperand med 1–2
-hexsiffror väljer zero page om instruktionen har det läget. Om endast den
-motsvarande absoluta formen finns används den: `JMP $20` blir `4C 20 00`,
-`LDA $20,Y` blir `B9 20 00`. Med 3–4 siffror väljs absolut uttryckligt:
-`LDA $0020` blir `AD 20 00`, inte `A5 20`. Ett uttryckligt absolut läge som
-saknas får inte krympas tyst, t.ex. `STX $0020,Y` är ett fel. Immediate och
-zero-page-pekare bedöms efter värdegränsen även med inledande nollor.
+Numerisk minnesoperand med 1–2 siffror väljer zero page om instruktionen har
+det läget. Om endast motsvarande absoluta form finns används den: `JMP $20`
+blir `4C 20 00`, `LDA $20,Y` blir `B9 20 00`. Med 3–4 siffror väljs absolut
+uttryckligt: `LDA $0020` blir `AD 20 00`. Saknat absolut läge krymps inte tyst,
+så `STX $0020,Y` är ett fel. Immediate och zero-page-pekare bedöms efter
+värdegränsen även med inledande nollor. `ASL` utan explicit A avvisas.
 
-Eftersom ASM1-API:t saknar origin/instruktionsadress är en numerisk
-branchoperand här en **redan kodad relativ byte**: `$FE` betyder byte FE,
-vilken CPU:n tolkar som −2. Detta är inte en beräkning från en måladress.
-Etikett-/måladressberäkning med signed −128…127-gränskontroll lämnas till ASM2.
-Alla åtta officiella branchinstruktioner stöds som rå-byte-form i ASM1.
+`;` börjar en kommentar till radslut, även efter kod eller en etikett.
+Kommentartext parsas inte som instruktioner eller tal.
 
-Exempel på tydliga fel:
+## Etiketter och två pass
 
-```text
-STA #$42         ; STA har inget immediate-läge
-STY $20,Y        ; varken zp,Y eller abs,Y finns för STY
-LDA ($20),X      ; korrekt suffix är ),Y
-LDA ($1234,X)    ; pekaren måste rymmas i zero page
-LDA #$100        ; immediate måste rymmas i en byte
-LDA $10000       ; word får inte överstiga fyra hexsiffror
-LDA $AB CD       ; whitespace får inte sammanfoga två tal
+En etikett skrivs `namn:` före en instruktion eller ett direktiv, eller på en
+egen rad. En etikett per rad stöds. Namnet börjar med bokstav eller `_` och
+fortsätter med bokstäver, siffror eller `_`. Etiketten binds till den aktuella
+adressen **före** radens instruktion/direktiv. Olika namn kan peka på samma
+adress, men ett namn får inte definieras två gånger, oavsett skiftläge.
+
+En operand eller ett datavärde kan vara ett ensamt etikettnamn. Framåt- och
+bakåtreferenser stöds. Första passet buffrar raderna, definierar etiketter,
+låser opkod/adresseringsläge/längd och reserverar alla emitterade adresser.
+Andra passet löser bara värden; längden kan inte ändras. Ingen sökbar/omspolbar
+indataström krävs.
+
+**Alla symboliska minnesoperander väljer absolut läge**, också bakåtreferenser
+och etiketter som senare visar sig ligga i zero page. Ingen implicit relaxation
+eller explicit symbolisk zero-page-prefix finns ännu. Använd en numerisk
+`$xx`-operand när ett zero-page-only-läge behövs. Symboler i immediate och
+`(zp,X)`/`(zp),Y` behåller sina fasta byte-lägen och måste lösa till `$00..FF`;
+annars blir det fel, inte en bredare instruktion. `JMP (etikett)` har wordoperand.
+Explicit `A` är fortfarande accumulator för instruktioner som stöder det.
+
+Exempel som bevisar låsta längder:
+
+```asm
+LDA target       ; AD 06 00, inte A5 06
+BNE target       ; D0 01: target - PC efter branchen = 6 - 5
+.byte $AA
+target: NOP      ; adress $0006
+LDA target       ; AD 06 00 även som bakåtreferens
 ```
 
-Kommentarerna i detta dokument är förklarande text: `;` stöds **inte ännu**
-i själva ASM1-indatan. `.org`, `.byte`, `.word` och etiketter avvisas likaså
-uttryckligt tills ASM2 implementeras. `ASL` utan explicit A avvisas i ASM1.
+## Direktiven
 
-## Implementering och regression
+- `.org $xxxx` ändrar aktuell adress. Argumentet måste vara en numerisk
+  16-bitars hexliteral, känd redan i första passet; ingen symbolisk origin.
+  Det emitterar inga bytes. En origin som pekar in i redan reserverad utdata
+  avvisas direkt. Bakåtflyttning till ett fortfarande oskrivet hål är tillåten.
+- `.byte värde, värde, ...` emitterar minst ett bytevärde. Symboler kontrolleras
+  mot bytegränsen efter upplösning.
+- `.word värde, värde, ...` emitterar minst ett wordvärde i **little endian**.
+  Framåtreferenser som reset-/rutinadresser kan användas.
 
-Regexkedjan har ersatts med en liten parser med gränskontrollerad
-`from_chars`-avkodning och kontroll att hela operanden konsumerats. Lägesval
-slår upp giltiga instruktion/läge-par i den A2-granskade 6502-tabellen.
-De gemensamma lookup-funktionerna returnerar nu `Illegal` vid okänt namn/par,
-inte NOP, en prefixträff på tre bokstäver eller en falsk opcode 0.
-`getInstructionEnum(const char*)` har också ett definierat returvärde för
-alla vägar, inklusive tom sträng och nullpekare.
+Tomma listor, dubbla/trailing kommatecken, okända direktiv och överlappande
+utdata avvisas. Även en delvis korsande utmatningsrange upptäcks, oavsett om
+tidigare bytes är nollor. `$FFFF` är en giltig sista utmatningsadress, men en
+word/instruktion som skulle fortsätta på `$10000` får inte wrap eller trunkeras.
+Etiketter måste också rymmas i 16 bitar.
 
-`test/assembler_test.cpp` använder nu aktuellt `mls-unit-test`. Ett separat
-handskrivet facit med **151 unika officiella opkoder** testar exakta bytes;
-facit hämtas inte från CPU-tabellen eller assemblerns egna uppslag.
-Referens för faktauppgifterna:
-[Obelisk 6502 Instruction Reference](https://www.nesdev.org/obelisk-6502-guide/reference.html).
-Tidigare felaktigt big-endian-ADC-facit har rättats till `6D CD AB`.
+## Branch i program-API:erna
 
-Sju testfall täcker dessutom roadmapens fyra regressionsexempel, alla
-indexkonflikter, byte-/wordgränser, nollbytes, whitespace/case, ogiltiga värden,
-mnemonik/läge-fel, trailing garbage, radnummer, 2048-byte-gräns och I/O-fel.
-CPU-/buss-/referenstester använder fortfarande sina oberoende handskrivna
-bytes och test-ROM:ar, inte denna assembler som orakel.
+Alla åtta officiella branchinstruktioner tar en **måladress** i
+`assembleProgram` och `assembleCode`, antingen hexliteral eller etikett.
+Displacement beräknas från PC efter instruktionens två bytes och kontrolleras
+mot **−128…127** innan någon byte skrivs. CPU:ns 16-bitars PC-wrap respekteras
+vid adressgränsen. Utmatningsadresserna själva wrappar däremot aldrig.
 
-## Verifierat
+```asm
+.org $C000
+again: NOP       ; EA
+BNE later        ; D0 02
+BEQ again        ; F0 FB (-5 från $C005 till $C000)
+later: RTS       ; 60
+```
+
+`relativeBranchByte` är den rena `constexpr`-regel som den riktiga andra
+passeringen använder. Dess +127/−128-gränser, ogiltiga +128/−129 och PC-wrap
+testas också med `static_assert`.
+
+## Verifiering och avgränsning
+
+`test/assembler_test.cpp` behåller ASM1:s **151 unika officiella kodningar**
+mot separat handskrivet bytefacit, inte CPU-tabellen som orakel. Dess gamla
+förväntningar att kommentarer ännu avvisades har ersatts med att kommentarer
+accepteras. `test/assembler_program_test.cpp` har **13** nya fall med oberoende
+bytes och adresser för framåt/bakåt, båda branchgränserna och överskridanden,
+låsta ordlängder inne i zero page, direktiv, case/kommentarer, dubbletter,
+olösta etiketter, origin-/delöverlapp, radnummer, 16-bitars gräns och RAM-API.
 
 ```sh
 cmake -S . -B build/core -DMATNES_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Debug
@@ -110,13 +156,15 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure
 ```
 
-- Native CTest **12/12**, även strikt GCC 12.2 och SDK-native-Clang med
+- Native CTest **13/13**, även strikt GCC 12.2 och SDK-native-Clang med
   `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
-- Inga nya varningar från produktionsändringarna. Befintliga tabell/testvarningar och
+- Inga nya produktionsvarningar. Befintliga tabell/testvarningar och
   mls-testmakrots oanvända `this`-capture finns kvar; ingen global suppression.
-  Den gamla saknade-retur-varningen i mnemonic-uppslaget är borta.
-- Emscripten bygger hela webbfrontenden. Alla **11 C++-sviter** passerar som
-  WASM i Node, inklusive assemblerns 151 exakta kodningar. Utöka det tidigare
-  samlade WASM-testkommandot med `test/assembler_test.cpp` och `src/assembler.cpp`.
-- `clang-tidy` saknas. Inga GUI-, etikett-, direktiv- eller ROM-CLI-funktioner
-  har lagts till i ASM1.
+  `clang-tidy` saknas.
+- Emscripten bygger hela webbfrontenden. Alla **12 C++-sviter** passerar som
+  WASM i Node, inklusive båda assemblersviterna. Utöka tidigare samlade
+  WASM-testkommando med `test/assembler_program_test.cpp`.
+- CPU-/buss-/referenstester använder fortfarande sina oberoende bytes och
+  test-ROM:ar, inte denna assembler som orakel.
+
+ASM3:s iNES-profil, filskrivning, CLI och end-to-end-ROM-exempel är inte påbörjade.
