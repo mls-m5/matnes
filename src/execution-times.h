@@ -43,8 +43,8 @@ constexpr int executionTimeConstants[4][13][14] = {
 {  4,  4,  6,  0,  0,  0,  4,  0,  0,  0,  0,  0,  0,  0},
 { -4, -4,  7,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
 { -4, -4,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
-{  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  2},
-{  0,  0,  0, (-2),(-2),(-2), 0, (-2),(-2),(-2), 7, (-2),(-2), 0},
+{  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  7,  0,  0,  2},
+{  0,  0,  0, (-2),(-2),(-2), 0, (-2),(-2),(-2), 0, (-2),(-2), 0},
 {  6,  6,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
 { -5, -5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
 {  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
@@ -118,7 +118,10 @@ constexpr int executionTimeConstants[4][13][14] = {
 constexpr int getExecutionTime(Instruction instruction, MemoryMode mode) {
     auto subInstruction = instruction % 14;
     auto chunk = instruction / 14;
-    return executionTimeConstants[chunk][mode][subInstruction];
+    // Both names describe JMP (absolute); the legacy alias is outside the
+    // timing table's thirteen addressing-mode rows.
+    const auto timingMode = mode == AbsoluteIndirect ? Indirect : mode;
+    return executionTimeConstants[chunk][timingMode][subInstruction];
 }
 
 } // namespace cpu
