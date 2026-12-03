@@ -18,6 +18,10 @@
 - [ ] Lägg till en testkörare för [`nestest`](https://www.nesdev.org/wiki/Emulator_tests): starta vid `$C000`, jämför CPU-tillståndet före varje instruktion med referensloggen och skriv ut första avvikelsen.
 - [ ] Lägg därefter till stöd för Blarggs [`instr_test-v5`](https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v5/readme.txt). Vänta tills ROM:en har initierat resultatfältet; läs sedan status på `$6000` och skriv ut diagnostexten från `$6004`. Använd en tidsgräns och returnera felkod vid underkänt test eller timeout.
 
+## Verktyg: skriv egna ROM:ar
+
+- [ ] Få projektets assembler att generera korrekta 6502-bytes och bygg en komplett mapper 0-ROM från `.asm` med etiketter och resetvektor. Se [ASM1–ASM3 i spelroadmapen](docs/sunsoft-roadmap.md#verktygsspår-bygg-egna-nes-romar-med-projektets-assembler).
+
 ## 3. Få bild, kontroller och grundljud
 
 - [ ] Koppla ihop CPU och PPU med NTSC-timing. Implementera PPU-register, bakgrunder, sprites, OAM-DMA och vblank/NMI. Verifiera med en enkel grafiktest-ROM innan speltesterna.
