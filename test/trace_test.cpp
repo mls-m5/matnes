@@ -52,18 +52,18 @@ TEST_CASE("Trace observes pre-fetch state and repeats deterministically") {
             }
         }
         EXPECT_EQ(trace.size(), 3u);
-        EXPECT_EQ(trace[0].cycle, 0u);
+        EXPECT_EQ(trace[0].cycle, 7u);
         EXPECT_EQ(trace[0].pc, 0xc123);
         EXPECT_EQ(trace[0].opcode.value(), 0xa9);
         EXPECT_EQ(trace[0].a, 0);
-        EXPECT_EQ(trace[1].cycle, 2u);
+        EXPECT_EQ(trace[1].cycle, 9u);
         EXPECT_EQ(trace[1].pc, 0xc125);
         EXPECT_EQ(trace[1].opcode.value(), 0x85);
         EXPECT_EQ(trace[1].a, 0x42);
-        EXPECT_EQ(trace[2].cycle, 5u);
+        EXPECT_EQ(trace[2].cycle, 12u);
         EXPECT_EQ(trace[2].pc, 0xc127);
         EXPECT_EQ(trace[2].opcode.value(), 0x4c);
-        EXPECT_EQ(machine.cpu().cycles(), 8u);
+        EXPECT_EQ(machine.cpu().cycles(), 15u);
         if (run == 0) first = trace;
         else EXPECT_TRUE(first == trace);
     }

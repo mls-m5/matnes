@@ -82,7 +82,10 @@ Emscripten varnar för befintligt saknat slut-return i
 `instruction-lookup.h::getInstructionEnum(const char*)`; funktionen används
 inte av dessa tick-tester och ändras inte här.
 
-## Kvar till A4
+## Historisk avgränsning vid A3
+
+Följande beskrev läget vid A3. Detta arbete är nu utfört i
+[A4:s buss- och avbrottsmodell](cpu-bus-cycles.md).
 
 Korrekt **totalt** cykelantal bevisar inte busscykelplacering. CPU:n utför
 fortfarande instruktionens effekter på första tick och räknar sedan ned.

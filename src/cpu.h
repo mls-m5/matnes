@@ -88,15 +88,19 @@ public:
         return _bus.connect(component);
     }
 
-    //! Setup the right registers and values
-    constexpr void start() {
-        disableInterupts(true);
-        decimalFlag(false);
-        PC(merge(ramBig(0xfffc), ramBig(0xfffd)));
+    // Cold start executes the seven reset bus cycles synchronously. A warm
+    // reset can instead be requested and clocked with tick().
+    void start();
+    constexpr void requestReset() { _resetPending = true; }
+    constexpr void setIrqLine(bool level) { _irqLine = level; }
+    constexpr void setNmiLine(bool level) {
+        if (level && !_nmiLine) _nmiPending = true;
+        _nmiLine = level;
     }
+    constexpr void observeBus(IBusObserver *observer) { _bus.observe(observer); }
 
-    // State before opcode fetch. Cycle zero is the first tick; start() loads
-    // the reset vector without ticking (reset bus timing is not modeled yet).
+    // State before opcode fetch. Cold start consumes seven reset cycles,
+    // so the first instruction after start() has cycle 7.
     struct InstructionTrace {
         uint64_t cycle;
         uint16_t pc;
@@ -118,7 +122,8 @@ public:
     }
 
     [[nodiscard]] constexpr bool atInstructionBoundary() const {
-        return _extraClockCycles == 0;
+        return _step == 0 && _sequence == Sequence::None && !_resetPending &&
+               (_interruptInhibitOnce || (!_nmiAccepted && !_irqPending));
     }
 
     [[nodiscard]] constexpr std::optional<uint8_t> peek(uint16_t address) const {
@@ -402,13 +407,10 @@ public:
     }
 
     //! Function used by B.. functions
+    // Semantic helper for constexpr/direct instruction tests. tick() schedules
+    // branch bus accesses with its microstep state, never a delay countdown.
     constexpr void branch(uint8_t offset) {
-        ++_extraClockCycles;
-        auto newAddress = relativeAddress(toSigned(offset));
-        if (isDifferentPage(_programCounter, newAddress)) {
-            ++_extraClockCycles;
-        }
-        _programCounter = newAddress;
+        _programCounter = relativeAddress(toSigned(offset));
     }
 
     // ---------------------- Instructions -------------------------------------
@@ -791,11 +793,35 @@ public:
     //        return ram(_ramAddress);
     //    }
 
-    constexpr uint8_t extraClockCycles() const {
-        return _extraClockCycles;
-    }
-
 private:
+    enum class Sequence { None, Reset, Irq, Nmi };
+    void clockInstruction();
+    void clockSequence();
+    void finishInstruction();
+    void pollInterrupts(bool masked);
+    uint8_t fetchByte();
+
+    uint8_t _opcode = 0;
+    uint8_t _step = 0;
+    uint8_t _low = 0;
+    uint8_t _data = 0;
+    uint8_t _pointer = 0;
+    uint16_t _effective = 0;
+    uint16_t _dummyAddress = 0;
+    bool _crossed = false;
+    bool _irqLine = false;
+    bool _nmiLine = false;
+    bool _nmiPending = false;
+    bool _resetPending = false;
+    bool _irqSample = false;
+    bool _nmiSample = false;
+    bool _irqPending = false;
+    bool _nmiAccepted = false;
+    bool _interruptInhibitOnce = false;
+    bool _nmiVector = false;
+    bool _oldIrqMask = false;
+    Sequence _sequence = Sequence::None;
+
     // startup state:
     // https://wiki.nesdev.com/w/index.php/CPU_power_up_state#cite_note-reset-stack-push-3
 
@@ -810,7 +836,6 @@ private:
     uint8_t _src2 = 0;
 
     uint64_t _cycles = 0;
-    uint8_t _extraClockCycles = 0; // If instruction demands more time
 
     bool _pageCrossed = false;
     uint16_t _ramAddress = 0;

@@ -21,6 +21,15 @@ public:
     virtual std::optional<uint8_t> peek(uint16_t) const { return std::nullopt; }
 };
 
+// Optional instrumentation for physical CPU bus transactions. Debugger peek
+// is deliberately invisible. The observer must outlive its attachment.
+class IBusObserver {
+public:
+    virtual ~IBusObserver() = default;
+    virtual void onRead(uint16_t address, uint8_t value) = 0;
+    virtual void onWrite(uint16_t address, uint8_t value) = 0;
+};
+
 //! A bus from the cpu to memory etc.
 //! The 2k register is built in to make the raw buss constexpr
 //! for testing
@@ -29,6 +38,8 @@ public:
     constexpr Bus() = default;
     constexpr Bus(const Bus &) = default;
     constexpr Bus &operator=(const Bus &) = default;
+
+    constexpr void observe(IBusObserver *observer) { _observer = observer; }
 
     constexpr bool connect(IBusComponent &component) {
         if (_nConnections == _components.size()) {
@@ -39,6 +50,7 @@ public:
     }
 
     constexpr void write(uint16_t address, uint8_t value) {
+        if (_observer) _observer->onWrite(address, value);
         if (address < _ram.size() * 4) {
             // Ram is mirrored 4 times
             _ram.at(address % _ram.size()) = value;
@@ -53,19 +65,19 @@ public:
     }
 
     constexpr uint8_t read(uint16_t address) const {
+        uint8_t value = 0;
         if (address < _ram.size() * 4) {
-            // Ram is mirrored 4 times
-            return _ram.at(address % _ram.size());
-        }
-        else {
+            value = _ram.at(address % _ram.size());
+        } else {
             for (size_t i = 0; i < _nConnections; ++i) {
                 if (auto data = _components[i]->read(address)) {
-                    return *data;
+                    value = *data;
+                    break;
                 }
             }
         }
-
-        return 0;
+        if (_observer) _observer->onRead(address, value);
+        return value;
     }
 
     constexpr std::optional<uint8_t> peek(uint16_t address) const {
@@ -81,6 +93,7 @@ public:
     }
 
 private:
+    IBusObserver *_observer = nullptr;
     std::array<uint8_t, 1024 * 2> _ram = {};
     std::array<IBusComponent *, 16> _components = {};
     size_t _nConnections = 0;

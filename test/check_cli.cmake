@@ -10,7 +10,7 @@ foreach(run RANGE 1 2)
         message(FATAL_ERROR "Nondeterministic trace")
     endif()
 endforeach()
-if(NOT trace MATCHES "CYC:0 PC:\\$C123:A9 A:00 X:00 Y:00 P:24 SP:FD\nCYC:2 PC:\\$C125:85 A:42 X:00 Y:00 P:24 SP:FD\nCYC:5 PC:\\$C127:4C A:42 X:00 Y:00 P:24 SP:FD\n")
+if(NOT trace MATCHES "CYC:7 PC:\\$C123:A9 A:00 X:00 Y:00 P:24 SP:FD\nCYC:9 PC:\\$C125:85 A:42 X:00 Y:00 P:24 SP:FD\nCYC:12 PC:\\$C127:4C A:42 X:00 Y:00 P:24 SP:FD\n")
     message(FATAL_ERROR "Unexpected trace: ${trace}")
 endif()
 execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instructions 2

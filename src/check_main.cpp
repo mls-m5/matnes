@@ -62,14 +62,17 @@ int main(int argc, char **argv) {
         }
         matnes::NromMachine machine(matnes::cartrige::loadRom(std::string(romPath)));
         uint64_t completed = 0;
-        while (machine.cpu().cycles() < maxCycles) {
+        // The budget counts program cycles after the synchronous cold reset;
+        // trace timestamps remain absolute and include its seven bus cycles.
+        const uint64_t firstCycle = machine.cpu().cycles();
+        while (machine.cpu().cycles() - firstCycle < maxCycles) {
             if (const auto trace = machine.cpu().instructionTrace()) {
                 printTrace(*trace);
             }
             machine.tick();
             if (machine.cpu().atInstructionBoundary() && ++completed == instructions) {
                 std::cerr << "Completed " << std::dec << completed << " instructions in "
-                          << machine.cpu().cycles() << " cycles; $0010=$" << std::hex
+                          << (machine.cpu().cycles() - firstCycle) << " cycles; $0010=$" << std::hex
                           << std::uppercase << std::setfill('0') << std::setw(2)
                           << static_cast<unsigned>(*machine.cpu().peek(0x10)) << '\n';
                 return 0;

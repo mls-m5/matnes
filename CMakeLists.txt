@@ -70,7 +70,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matnes_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matnes_test_main PUBLIC cxx_std_20)
 
-    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics)
+    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics cpu_bus)
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
