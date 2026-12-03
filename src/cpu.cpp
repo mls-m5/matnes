@@ -19,8 +19,12 @@ void Cpu::tick() {
             "got invalid opcode " + std::to_string(opCode) +
             " at ram address " + std::to_string(_programCounter));
     }
-    src(_programCounter + 1);
-    src2(_programCounter + 2); // May be unused
+    if (instruction.instructionLength > 1) {
+        src(ramBig(_programCounter + 1));
+    }
+    if (instruction.instructionLength > 2) {
+        src2(ramBig(_programCounter + 2));
+    }
     _programCounter += instruction.instructionLength;
 
     _extraClockCycles +=

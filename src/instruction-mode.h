@@ -221,10 +221,10 @@ constexpr InstructionInfo instructionModes[] = {
     {0x81, STA, Absolute},
     {0x82, STA, _IndirectX_},
     {0x83}, // unused
-    {0x84}, // unused
-    {0x85, STY, ZeroPage},
-    {0x86, STA, ZeroPage},
-    {0x87, STX, ZeroPage},
+    {0x84, STY, ZeroPage},
+    {0x85, STA, ZeroPage},
+    {0x86, STX, ZeroPage},
+    {0x87}, // unused
     {0x88}, // unused
     {0x89, DEY},
     {0x8A}, // unused

@@ -3,6 +3,7 @@
 *.d
 *.so
 build
+/compile_commands.json
 .matnes.*
 test/*_test
 src/tmp.h

@@ -5,7 +5,7 @@
 
 using namespace matnes::cpu;
 
-TEST_SUIT_BEGIN
+TEST_SUIT_BEGIN(CpuRegister)
 
 TEST_CASE("disableInterrupts") {
     constexpr auto cpu = [](bool value) {

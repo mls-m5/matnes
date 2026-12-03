@@ -7,7 +7,7 @@ using namespace matnes::cpu;
 
 // Note that most of theese tests will fail at compile time and not at runtime
 
-TEST_SUIT_BEGIN
+TEST_SUIT_BEGIN(CpuInstruction)
 
 //    constexpr auto value = cpu(0b1).dummy();
 //    StaticMessage<value>();

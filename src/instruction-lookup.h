@@ -15,7 +15,7 @@ struct InstructionLookup {
 //! Conversion between Instruction enum and string
 //! in "ADC" will become {ADC, "ADC"}
 #define in(name)                                                               \
-    { name, #name, &Cpu::ADC }
+    { name, #name, &Cpu::name }
 
 constexpr InstructionLookup instructionNames[] = {
     in(ADC), // Add Memory to Accumulator with Carry
