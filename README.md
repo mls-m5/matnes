@@ -16,6 +16,10 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/site
 
 Publicera hela innehållet i `build/wasm/site/` på en statisk webbserver, med filstrukturen intakt. Servera `.wasm` som `application/wasm`. Ingen backend behövs.
 
+### GitHub Pages
+
+Välj **Settings → Pages → Build and deployment → Source → GitHub Actions** i GitHub-repot. [Arbetsflödet](.github/workflows/pages.yml) bygger och testar webbdemon och publicerar den automatiskt vid push till `master`. Det går också att starta manuellt från fliken **Actions** med `master` vald.
+
 ### Om ROM-filer och ansvarsfördelning
 
 - Webbdemon kör CPU-kod från iNES 1.0 med mapper 0 (NROM). Det är ett diagnostikläge, inte en spelbar emulator: CPU-stödet är ofullständigt och webben saknar PPU, ljud och handkontroller.

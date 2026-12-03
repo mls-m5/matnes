@@ -1,0 +1,92 @@
+name: Deploy web demo to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    env:
+      EMSDK_VERSION: '7.0.1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Install Emscripten
+        run: |
+          sdk="$RUNNER_TEMP/emsdk"
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$sdk"
+          "$sdk/emsdk" install "$EMSDK_VERSION"
+          "$sdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Build and verify the WebAssembly site
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build/wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build/wasm --parallel
+          test -s build/wasm/site/index.html
+          node --check build/wasm/site/app.js
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const site = './build/wasm/site/';
+          const createMatnes = require(site + 'matnes.js');
+
+          async function smokeTest() {
+            const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
+            const rom = fs.readFileSync(site + 'examples/ram-smoke.nes');
+            const ptr = wasm._malloc(rom.length);
+            assert(ptr);
+            try {
+              wasm.HEAPU8.set(rom, ptr);
+              assert.equal(wasm._matnes_load(ptr, rom.length), 1);
+            } finally {
+              wasm._free(ptr);
+            }
+            assert.equal(wasm._matnes_tick(5), 5);
+            assert.equal(wasm._matnes_read_ram(0x10), 0x42);
+          }
+
+          smokeTest().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          JS
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: build/wasm/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
