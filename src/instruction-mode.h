@@ -361,6 +361,7 @@ constexpr InstructionInfo instructionModes[] = {
 
 constexpr InstructionInfo getInfoFromInstructionAndMode(Instruction instruction,
                                                         MemoryMode mode) {
+    if (instruction == Illegal) return {};
     for (size_t index = 0; index < std::size(instructionModes); ++index) {
         auto &instructionInfo = instructionModes[index];
         if (instructionInfo.instruction == instruction &&
@@ -368,7 +369,7 @@ constexpr InstructionInfo getInfoFromInstructionAndMode(Instruction instruction,
             return instructionInfo;
         }
     }
-    return {0, {}};
+    return {};
 }
 
 } // namespace cpu

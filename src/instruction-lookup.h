@@ -2,6 +2,7 @@
 
 #include "cpu.h"
 #include "instructions.h"
+#include <string_view>
 
 namespace matnes {
 namespace cpu {
@@ -100,30 +101,19 @@ constexpr auto getInstructionFunction(Instruction instruction) {
     return instructionNames[instruction].function;
 }
 
-inline Instruction getInstructionEnum(const std::string &name) {
-    for (auto &pair : instructionNames) {
-        if (pair.name == name) {
-            return pair.instruction;
-        }
+constexpr Instruction getInstructionEnum(std::string_view name) {
+    for (const auto &entry : instructionNames) {
+        if (name == entry.name) return entry.instruction;
     }
-
-    return NOP;
+    return Illegal;
 }
 
-//! The question is then.. why would anybody want to lookup with a string in
-//! compile time... Good question, but it is possible
+inline Instruction getInstructionEnum(const std::string &name) {
+    return getInstructionEnum(std::string_view{name});
+}
+
 constexpr Instruction getInstructionEnum(const char *name) {
-    if (name[0] != 0 && name[1] != 0 && name[2] != 0) {
-        for (auto &pair : instructionNames) {
-            auto n = pair.name;
-            if (n[0] == name[0] && n[1] == name[1] && n[2] == name[2]) {
-                return pair.instruction;
-            }
-        }
-    }
-    else {
-        return NOP;
-    }
+    return name ? getInstructionEnum(std::string_view{name}) : Illegal;
 }
 
 } // namespace cpu
