@@ -1,0 +1,35 @@
+# TODO – matnes
+
+**Mål:** Spela *Batman: Return of the Joker* (USA) och *Gimmick!* (japansk Famicom-version) i full hastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+
+## 1. Kör ett CPU-test utan grafik
+
+- [ ] Lägg till ett regressionstest som kör `LDA #$42; STA $10` från RAM via `Cpu::tick()` och verifierar att `$0010` blir `$42`.
+- [ ] Rätta operandhämtningen i `src/cpu.cpp`, instruktionspekaren i `src/instruction-lookup.h` och opkod `$85` (`STA`, inte `STY`) i `src/instruction-mode.h`.
+- [ ] Lägg till ett bygg- och testmål för CPU-kärnan som inte kräver MatGui eller SDL.
+
+## 2. Starta en minimal iNES-ROM
+
+- [ ] Rätta ROM-läsaren: läs hela 16-byte-headern, validera storlekarna och läs PRG- och CHR-data med rätt storleksenheter.
+- [ ] Koppla en mapper 0-kassett (NROM) till bussen. Rätta den 16-bitars programräknaren och läs resetvektorn från `$FFFC–$FFFD` i rätt byteordning.
+- [ ] Kör samma testprogram från en minimal ROM och kontrollera att den skriver `$42` till RAM efter reset.
+- [ ] Lägg till en testkörare för [`nestest`](https://www.nesdev.org/wiki/Emulator_tests): starta vid `$C000`, jämför CPU-tillståndet före varje instruktion med referensloggen och skriv ut första avvikelsen.
+- [ ] Lägg därefter till stöd för Blarggs [`instr_test-v5`](https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v5/readme.txt). Vänta tills ROM:en har initierat resultatfältet; läs sedan status på `$6000` och skriv ut diagnostexten från `$6004`. Använd en tidsgräns och returnera felkod vid underkänt test eller timeout.
+
+## 3. Få bild, kontroller och grundljud
+
+- [ ] Koppla ihop CPU och PPU med NTSC-timing. Implementera PPU-register, bakgrunder, sprites, OAM-DMA och vblank/NMI. Verifiera med en enkel grafiktest-ROM innan speltesterna.
+- [ ] Lägg till handkontroll och ljud från NES:ens vanliga APU. Håll kärnan oberoende av fönster, skärm och ljudutgång.
+
+## 4. Spela Batman och Gimmick!
+
+- [ ] Implementera [mapper 69 (Sunsoft FME-7)](https://www.nesdev.org/wiki/Sunsoft_FME-7): PRG/CHR-bankväxling, styrbar nametable-spegling och IRQ-räknare baserad på CPU-cykler. Testa bankväxling och IRQ separat.
+- [ ] Gör första banan i *Batman: Return of the Joker* (USA) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
+- [ ] Lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) och verifiera att japanska *Gimmick!* är spelbart och att musiken låter rätt.
+- [ ] Valfritt: lägg till PAL-timing för europeiska *Mr. Gimmick*, som inte använder 5B-ljudet.
+
+## 5. Mät på Pi och utvärdera ESP32-S3
+
+- [ ] Mät emuleringstid och bildöverföring var för sig på Pi Zero 2 W. Sikta på stabil NTSC-hastighet (cirka 16,6 ms per bildruta) utan avbrott i ljudet. Mät även emulerade bildrutor per sekund utan bildutmatning eller fartbegränsning.
+- [ ] Återanvänd bildbuffert och textur i Pi-versionen i stället för att skapa dem vid varje omritning. Optimera sedan utifrån mätningarna.
+- [ ] Prova en separat ESP32-S3-frontend. Mät RAM, skärmens bandbredd och ljud på det faktiska kortet. Utvärdera RGB565 och radbuffertar om en hel bildbuffert tar för mycket RAM.
