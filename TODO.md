@@ -20,7 +20,7 @@
 
 ## Verktyg: skriv egna ROM:ar
 
-- [ ] Få projektets assembler att generera korrekta 6502-bytes och bygg en komplett mapper 0-ROM från `.asm` med etiketter och resetvektor. Se [ASM1–ASM3 i spelroadmapen](docs/sunsoft-roadmap.md#verktygsspår-bygg-egna-nes-romar-med-projektets-assembler).
+- [x] Få projektets assembler att generera korrekta 6502-bytes och bygg en komplett mapper 0-ROM från `.asm` med etiketter och resetvektor. Se [ASM1–ASM3 i spelroadmapen](docs/sunsoft-roadmap.md#verktygsspår-bygg-egna-nes-romar-med-projektets-assembler).
 
 ## 3. Få bild, kontroller och grundljud
 
