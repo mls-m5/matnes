@@ -3,7 +3,6 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <stdexcept>
 #include <string>
 
@@ -29,29 +28,8 @@ void main() {
 }
 )";
 
-using Pixel = std::array<std::uint8_t, 4>;
-
-constexpr auto makeTestPattern() {
-    constexpr int width = ScreenRenderer::width;
-    constexpr int height = ScreenRenderer::height;
-    std::array<Pixel, width * height> pixels{};
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            Pixel pixel = ((x / 8 + y / 8) % 2 == 0)
-                              ? Pixel{34, 41, 58, 255}
-                              : Pixel{58, 68, 90, 255};
-            if (y < 32 && x < 32) pixel = {244, 67, 54, 255};
-            if (y < 32 && x >= width - 32) pixel = {76, 195, 91, 255};
-            if (y >= height - 32 && x < 32) pixel = {66, 133, 255, 255};
-            if (y >= height - 32 && x >= width - 32) pixel = {255, 219, 59, 255};
-            pixels[y * width + x] = pixel;
-        }
-    }
-    return pixels;
-}
-
-// The first row in this data is the top of the test image.
-constexpr auto testPattern = makeTestPattern();
+constexpr int width = ScreenFrames::width;
+constexpr int height = ScreenFrames::height;
 
 void attachShader(GLuint program, GLenum kind, const char *source) {
     const auto shader = glCreateShader(kind);
@@ -94,7 +72,8 @@ GLuint createProgram() {
 
 } // namespace
 
-ScreenRenderer::ScreenRenderer() : _program(createProgram()) {
+ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
+    : _frames(frames), _program(createProgram()) {
     glGenVertexArrays(1, &_vao);
     glGenTextures(1, &_texture);
     glActiveTexture(GL_TEXTURE0);
@@ -103,8 +82,7 @@ ScreenRenderer::ScreenRenderer() : _program(createProgram()) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
-                 GL_UNSIGNED_BYTE, testPattern.data());
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
     glUseProgram(_program);
     glUniform1i(glGetUniformLocation(_program, "screenTexture"), 0);
     if (glGetError() != GL_NO_ERROR) {
@@ -121,7 +99,7 @@ ScreenRenderer::~ScreenRenderer() {
     glDeleteProgram(_program);
 }
 
-void ScreenRenderer::draw(int drawableWidth, int drawableHeight) const {
+void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     if (drawableWidth <= 0 || drawableHeight <= 0) return;
 
     const int scale = std::min(drawableWidth / width, drawableHeight / height);
@@ -138,6 +116,14 @@ void ScreenRenderer::draw(int drawableWidth, int drawableHeight) const {
     glBindVertexArray(_vao);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, _texture);
+    const auto number = _frames.number();
+    if (number == 0) return;
+    if (number != _uploadedFrame) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,
+                        GL_UNSIGNED_BYTE, _frames.completed().data());
+        _uploadedFrame = number;
+        ++_uploadCount;
+    }
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 

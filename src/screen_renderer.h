@@ -1,21 +1,24 @@
 #pragma once
 
+#include "screen_frames.h"
+
 namespace matnes {
 
 // Owns GL objects. Construct, draw and destroy with the context current.
 class ScreenRenderer {
 public:
-    static constexpr int width = 256;
-    static constexpr int height = 240;
-
-    ScreenRenderer();
+    explicit ScreenRenderer(const ScreenFrames &);
     ~ScreenRenderer();
     ScreenRenderer(const ScreenRenderer &) = delete;
     ScreenRenderer &operator=(const ScreenRenderer &) = delete;
 
-    void draw(int drawableWidth, int drawableHeight) const;
+    void draw(int drawableWidth, int drawableHeight);
+    std::uint64_t uploadCount() const { return _uploadCount; }
 
 private:
+    const ScreenFrames &_frames;
+    std::uint64_t _uploadedFrame = 0;
+    std::uint64_t _uploadCount = 0;
     unsigned _program = 0;
     unsigned _vao = 0;
     unsigned _texture = 0;

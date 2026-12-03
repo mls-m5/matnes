@@ -12,8 +12,18 @@
 namespace {
 
 std::unique_ptr<matnes::NromMachine> machine;
+matnes::ScreenTestPattern pattern;
 std::unique_ptr<matnes::ScreenRenderer> renderer;
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
+int screenWidth = 0;
+int screenHeight = 0;
+
+void animateScreen() {
+    if (screenWidth > 0 && screenHeight > 0 &&
+        pattern.advance(matnes::ScreenTestPattern::Clock::now())) {
+        renderer->draw(screenWidth, screenHeight);
+    }
+}
 std::string error;
 std::string renderError;
 constexpr auto canvasSelector = "#screen";
@@ -25,7 +35,10 @@ constexpr unsigned maxBatch = 30000;
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE const char *matnes_draw_screen(int width, int height) {
-    if (width <= 0 || height <= 0) return nullptr;
+    if (width <= 0 || height <= 0) {
+        screenWidth = screenHeight = 0;
+        return nullptr;
+    }
 
     if (!context) {
         EmscriptenWebGLContextAttributes attributes;
@@ -51,7 +64,13 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_draw_screen(int width, int height) {
     }
 
     try {
-        if (!renderer) renderer = std::make_unique<matnes::ScreenRenderer>();
+        if (!renderer) {
+            renderer = std::make_unique<matnes::ScreenRenderer>(pattern.frames());
+            pattern.advance(matnes::ScreenTestPattern::Clock::now());
+            emscripten_set_main_loop(animateScreen, 0, false);
+        }
+        screenWidth = width;
+        screenHeight = height;
         renderer->draw(width, height);
         return nullptr;
     }

@@ -20,9 +20,11 @@ Det tidigare MatGui/PPU-demot finns som målet `matnes_ppu_demo` med `-DMATNES_B
 
 ## 2. Rita rad för rad och publicera kompletta bilder
 
-- [ ] Rita ett rullande testmönster radvis i en CPU-arbetsbuffert. Varje ny bild flyttar mönstret exakt en pixel. Vid simulerad vblank, byt arbetsbuffert och färdig bildbuffert och tilldela den färdiga bilden ett bildnummer.
-- [ ] Uppdatera texturen med ett `glTexSubImage2D` per ny färdig bild. När samma bild visas igen ska texturen återanvändas utan ny uppladdning. Ingen överföring per rad och inga pixelkopior via JavaScript.
-- [ ] **Klart när:** renderaren aldrig läser en halv bild och vi kan kontrollera bildnummer och antal texturuppladdningar. Testa buffertbytet utan grafik i `mls-unit-test`.
+- [x] Rita det rullande testmönstret radvis i en CPU-arbetsbuffert. Varje ny bild flyttar mönstret exakt en pixel. Vid simulerad vblank byter buffertarna plats och den färdiga bilden får ett nytt bildnummer.
+- [x] Uppdatera texturen med ett `glTexSubImage2D` per ny färdig bild som visas. Vid omritning av samma bild återanvänds texturen. Ingen överföring per rad och inga pixelkopior via JavaScript.
+- [x] **Verifierat:** `mls-unit-test` täcker buffertbytet och förflyttningen. Ett SDL/OpenGL-test kontrollerade uppladdningsräknaren och att ofärdiga pixlar inte blir synliga. Mönstret rör sig i Chromium och exempel-ROM:en fungerar fortfarande.
+
+Testmönstret använder tills vidare en enkel klocka på ungefär 60 bilder/s. Bildrytmen synkas till skärmen i nästa steg.
 
 ## 3. Mät och ställ in bildrytmen
 
