@@ -1,6 +1,8 @@
 # TODO – matnes
 
-**Mål:** Spela *Batman: Return of the Joker* (USA) och *Gimmick!* (japansk Famicom-version) i full hastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (USA, NTSC) i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+
+**Implementeringsplan för Sol:** Följ [spelroadmapen](docs/sunsoft-roadmap.md) från A1. Varje etapp beskriver implementation, testfall och godkännandekrav.
 
 ## 1. Kör ett CPU-test utan grafik
 
@@ -25,8 +27,9 @@
 
 - [ ] Implementera [mapper 69 (Sunsoft FME-7)](https://www.nesdev.org/wiki/Sunsoft_FME-7): PRG/CHR-bankväxling, styrbar nametable-spegling och IRQ-räknare baserad på CPU-cykler. Testa bankväxling och IRQ separat.
 - [ ] Gör första banan i *Batman: Return of the Joker* (USA) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
-- [ ] Lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) och verifiera att japanska *Gimmick!* är spelbart och att musiken låter rätt.
-- [ ] Valfritt: lägg till PAL-timing för europeiska *Mr. Gimmick*, som inte använder 5B-ljudet.
+- [ ] Implementera PAL-klockning för CPU/PPU/APU. Verifiera *Mr. Gimmick* mot den skandinaviska utgåvan med korrekt bild, ljud och spelfart (cirka 50 Hz); inget expansionsljud krävs.
+- [ ] För båda spelen: genomför slutspels-, replay- och prestandagrindarna G/H i spelroadmapen.
+- [ ] Valfritt därefter: lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) för japanska *Gimmick!* (NTSC).
 
 ## Bildpresentation på desktop och webb
 
@@ -43,6 +46,6 @@ Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföl
 
 ## 5. Mät på Pi och utvärdera ESP32-S3
 
-- [ ] Mät emuleringstid och bildöverföring var för sig på Pi Zero 2 W. Sikta på stabil NTSC-hastighet (cirka 16,6 ms per bildruta) utan avbrott i ljudet. Mät även emulerade bildrutor per sekund utan bildutmatning eller fartbegränsning.
+- [ ] Mät emuleringstid och bildöverföring var för sig på Pi Zero 2 W. Sikta på stabil PAL- respektive NTSC-hastighet (cirka 20,0 respektive 16,6 ms per bildruta) utan avbrott i ljudet. Mät även emulerade bildrutor per sekund utan bildutmatning eller fartbegränsning.
 - [ ] Återanvänd bildbuffert och textur i Pi-versionen i stället för att skapa dem vid varje omritning. Optimera sedan utifrån mätningarna.
 - [ ] Prova en separat ESP32-S3-frontend. Mät RAM, skärmens bandbredd och ljud på det faktiska kortet. Utvärdera RGB565 och radbuffertar om en hel bildbuffert tar för mycket RAM.
