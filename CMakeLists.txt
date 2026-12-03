@@ -9,6 +9,11 @@ add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp src/scre
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
 
+if(NOT EMSCRIPTEN)
+    add_executable(matnes-check src/check_main.cpp)
+    target_link_libraries(matnes-check PRIVATE matnes_core)
+endif()
+
 if(EMSCRIPTEN)
     set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
     add_executable(matnes src/web_main.cpp src/screen_renderer.cpp)
@@ -65,12 +70,19 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matnes_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matnes_test_main PUBLIC cxx_std_20)
 
-    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames)
+    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace)
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
-    target_compile_definitions(nrom_test PRIVATE
-        MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
-    )
+    foreach(test_name IN ITEMS nrom trace)
+        target_compile_definitions(${test_name}_test PRIVATE
+            MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
+        )
+    endforeach()
+    add_test(NAME check_cli COMMAND ${CMAKE_COMMAND}
+        -DCHECK=$<TARGET_FILE:matnes-check>
+        -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/check_cli.cmake)
+    set_tests_properties(check_cli PROPERTIES TIMEOUT 10)
 endif()

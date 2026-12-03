@@ -62,7 +62,37 @@ public:
         PC(merge(ramBig(0xfffc), ramBig(0xfffd)));
     }
 
+    // State before opcode fetch. Cycle zero is the first tick; start() loads
+    // the reset vector without ticking (reset bus timing is not modeled yet).
+    struct InstructionTrace {
+        uint64_t cycle;
+        uint16_t pc;
+        std::optional<uint8_t> opcode;
+        uint8_t a, x, y, p, sp;
+        bool operator==(const InstructionTrace &) const = default;
+    };
+
     void tick();
+
+    [[nodiscard]] constexpr uint64_t cycles() const { return _cycles; }
+
+    [[nodiscard]] constexpr std::optional<InstructionTrace> instructionTrace() const {
+        if (!atInstructionBoundary()) {
+            return std::nullopt;
+        }
+        return InstructionTrace{_cycles, _programCounter, peek(_programCounter),
+                                _accumulator, _xIndex, _yIndex, _status,
+                                // SP is an 8-bit register; omit any internal address bits.
+                                static_cast<uint8_t>(_stackPointer & 0xffu)};
+    }
+
+    [[nodiscard]] constexpr bool atInstructionBoundary() const {
+        return _extraClockCycles == 0;
+    }
+
+    [[nodiscard]] constexpr std::optional<uint8_t> peek(uint16_t address) const {
+        return _bus.peek(address);
+    }
 
     // Internal data
 
@@ -162,7 +192,7 @@ public:
     }
 
     //! P is for processor status
-    [[nodiscard]] constexpr uint8_t status() {
+    [[nodiscard]] constexpr uint8_t status() const {
         return _status;
     }
 
@@ -757,6 +787,7 @@ private:
     uint8_t _src1 = 0;
     uint8_t _src2 = 0;
 
+    uint64_t _cycles = 0;
     uint8_t _extraClockCycles = 0; // If instruction demands more time
 
     uint16_t _ramAddress = 0;

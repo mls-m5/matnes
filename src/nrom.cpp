@@ -31,6 +31,10 @@ bool NromMachine::write(uint16_t address, uint8_t) {
 }
 
 std::optional<uint8_t> NromMachine::read(uint16_t address) {
+    return peek(address);
+}
+
+std::optional<uint8_t> NromMachine::peek(uint16_t address) const {
     if (address < 0x8000) {
         return std::nullopt;
     }

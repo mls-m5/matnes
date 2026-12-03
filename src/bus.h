@@ -16,6 +16,9 @@ public:
 
     // Try to read a byte return empty if not in range
     virtual std::optional<uint8_t> read(uint16_t address) = 0;
+
+    // Debugger read. Never fall back to read(), which may change hardware state.
+    virtual std::optional<uint8_t> peek(uint16_t) const { return std::nullopt; }
 };
 
 //! A bus from the cpu to memory etc.
@@ -63,6 +66,18 @@ public:
         }
 
         return 0;
+    }
+
+    constexpr std::optional<uint8_t> peek(uint16_t address) const {
+        if (address < _ram.size() * 4) {
+            return _ram.at(address % _ram.size());
+        }
+        for (std::size_t i = 0; i < _nConnections; ++i) {
+            if (auto data = _components[i]->peek(address)) {
+                return data;
+            }
+        }
+        return std::nullopt;
     }
 
 private:

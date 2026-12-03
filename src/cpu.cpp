@@ -8,6 +8,7 @@ using namespace matnes::cpu;
 void Cpu::tick() {
     if (_extraClockCycles > 0) {
         --_extraClockCycles;
+        ++_cycles;
         return;
     }
 
@@ -32,4 +33,5 @@ void Cpu::tick() {
 
     auto memory = (this->*instruction.memoryFunction)();
     (this->*instruction.instructionFunction)(memory);
+    ++_cycles;
 }

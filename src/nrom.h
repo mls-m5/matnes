@@ -18,6 +18,7 @@ public:
 private:
     bool write(uint16_t, uint8_t) override;
     std::optional<uint8_t> read(uint16_t) override;
+    std::optional<uint8_t> peek(uint16_t) const override;
 
     std::string _prg;
     cpu::Cpu _cpu;

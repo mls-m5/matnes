@@ -1,0 +1,84 @@
+#include "nrom.h"
+
+#include <charconv>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+uint64_t positiveNumber(std::string_view text) {
+    uint64_t value = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0) {
+        throw std::invalid_argument("expected a positive decimal integer");
+    }
+    return value;
+}
+
+void printTrace(const matnes::cpu::Cpu::InstructionTrace &trace) {
+    if (!trace.opcode) {
+        throw std::runtime_error("opcode is unavailable through side-effect-free peek");
+    }
+    std::cout << std::dec << "CYC:" << trace.cycle << std::hex << std::uppercase
+              << std::setfill('0') << " PC:$" << std::setw(4) << trace.pc
+              << ":" << std::setw(2) << static_cast<unsigned>(*trace.opcode)
+              << " A:" << std::setw(2) << static_cast<unsigned>(trace.a)
+              << " X:" << std::setw(2) << static_cast<unsigned>(trace.x)
+              << " Y:" << std::setw(2) << static_cast<unsigned>(trace.y)
+              << " P:" << std::setw(2) << static_cast<unsigned>(trace.p)
+              << " SP:" << std::setw(2) << static_cast<unsigned>(trace.sp) << '\n';
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    try {
+        if (argc < 2 || std::string_view(argv[1]) != "trace") {
+            throw std::invalid_argument("usage: matnes-check trace --rom PATH --max-cycles N [--instructions N]");
+        }
+        std::string_view romPath;
+        uint64_t maxCycles = 0;
+        uint64_t instructions = 3;
+        bool haveInstructions = false;
+        for (int i = 2; i < argc; i += 2) {
+            if (i + 1 == argc) {
+                throw std::invalid_argument("missing option value");
+            }
+            const std::string_view option(argv[i]);
+            const std::string_view value(argv[i + 1]);
+            if (option == "--rom" && romPath.empty()) {
+                romPath = value;
+            } else if (option == "--max-cycles" && maxCycles == 0) {
+                maxCycles = positiveNumber(value);
+            } else if (option == "--instructions" && !haveInstructions) {
+                instructions = positiveNumber(value);
+                haveInstructions = true;
+            } else {
+                throw std::invalid_argument("unknown or repeated option: " + std::string(option));
+            }
+        }
+        if (romPath.empty() || maxCycles == 0) {
+            throw std::invalid_argument("--rom and --max-cycles are required");
+        }
+        matnes::NromMachine machine(matnes::cartrige::loadRom(std::string(romPath)));
+        uint64_t completed = 0;
+        while (machine.cpu().cycles() < maxCycles) {
+            if (const auto trace = machine.cpu().instructionTrace()) {
+                printTrace(*trace);
+            }
+            machine.tick();
+            if (machine.cpu().atInstructionBoundary() && ++completed == instructions) {
+                std::cerr << "Completed " << std::dec << completed << " instructions in "
+                          << machine.cpu().cycles() << " cycles; $0010=$" << std::hex
+                          << std::uppercase << std::setfill('0') << std::setw(2)
+                          << static_cast<unsigned>(*machine.cpu().peek(0x10)) << '\n';
+                return 0;
+            }
+        }
+        std::cerr << "Cycle limit reached before requested instructions completed\n";
+        return 1;
+    } catch (const std::exception &error) {
+        std::cerr << "matnes-check: " << error.what() << '\n';
+        return 1;
+    }
+}
