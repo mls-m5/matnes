@@ -1,9 +1,22 @@
-# Assembler – ASM1 och ASM2
+# Assembler – ASM1, ASM2 och ASM3
 
 Assemblern ingår i `matnes_core` och i det huvudlösa CMake/CTest-bygget.
-ASM1:s instruktioner kompletteras nu med ett tvåpassflöde för etiketter,
-kommentarer och datadirektiv. **iNES-skrivning och ett ROM-CLI hör till ASM3**
-och är inte implementerade här.
+ASM1:s instruktioner kompletteras av ASM2:s tvåpassflöde för etiketter,
+kommentarer och datadirektiv samt ASM3:s fasta NROM-profil och filverktyg.
+
+## Bygg ett eget NROM-exempel
+
+```sh
+cmake -S . -B build/core -DMATNES_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/core --parallel
+build/core/matnes-asm examples/ram-smoke.asm -o build/core/ram-smoke.nes
+build/core/matnes-check trace --rom build/core/ram-smoke.nes \
+  --instructions 2 --max-cycles 5
+```
+
+Sista kommandot visar `$C123:A9`, `$C125:85` och `$0010=$42` efter fem
+programcykler. Exemplet är egen syntetisk kod, märkt CC0-1.0; inga spelassets
+ingår. Alla tre interruptvektorer anges i källan med `.org` och `.word`.
 
 ## C++-API och utdata
 
@@ -156,15 +169,76 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure
 ```
 
-- Native CTest **13/13**, även strikt GCC 12.2 och SDK-native-Clang med
+- Native CTest **15/15**, även strikt GCC 12.2 och SDK-native-Clang med
   `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
 - Inga nya produktionsvarningar. Befintliga tabell/testvarningar och
   mls-testmakrots oanvända `this`-capture finns kvar; ingen global suppression.
   `clang-tidy` saknas.
-- Emscripten bygger hela webbfrontenden. Alla **12 C++-sviter** passerar som
-  WASM i Node, inklusive båda assemblersviterna. Utöka tidigare samlade
-  WASM-testkommando med `test/assembler_program_test.cpp`.
+- Emscripten bygger hela webbfrontenden. Alla **13 C++-sviter** passerar som
+  WASM i Node, inklusive alla tre assemblersviterna och boot av CLI:ts eget
+  genererade exempel. CLI:t självt körs native, inte i browsern.
 - CPU-/buss-/referenstester använder fortfarande sina oberoende bytes och
   test-ROM:ar, inte denna assembler som orakel.
 
-ASM3:s iNES-profil, filskrivning, CLI och end-to-end-ROM-exempel är inte påbörjade.
+## ASM3:s fasta iNES-profil
+
+`matnes-asm INPUT.asm -o OUTPUT.nes` använder `assembleNrom` och
+`buildNromAssembly` från `assembler_rom.h`. Profilen är avsiktligt liten:
+
+- iNES 1.0, mapper **0**, **16 KiB PRG** vid `$C000..FFFF`.
+- **CHR-RAM**: noll CHR-ROM-banker och inga CHR-bytes i filen.
+- Inga trainer-, batteri- eller övriga mapperflaggor; exakt **16400 byte**
+  inklusive headern. Glesa PRG-hål fylls deterministiskt med `$FF`.
+- Utelämnad första `.org` betyder `$C000` i just denna profil. Den generella
+  `assembleProgram` behåller fortfarande default-origin 0.
+- Alla emitterade adresser måste ligga `$C000..FFFF`. PRG:s hårdvaruspegel
+  `$8000..BFFF` accepteras inte som alternativ utmatningsadress i denna profil.
+  Minnesoperander som `STA $10` påverkas inte av denna utmatningsregel.
+- Alla sex vektorbytes på `$FFFA..FFFF` måste vara **uttryckligen emitterade**.
+  NMI, reset och IRQ/BRK måste peka på en uttryckligen emitterad byte i
+  `$C000..FFF9`, inte på padding, RAM eller själva vektorfältet. Detta är
+  strukturell validering; det bevisar inte att byteföljden är meningsfull kod.
+
+Exemplets oberoende facit är kod `A9 42 85 10 4C 27 C1 40` på `$C123`,
+vektorer `2A C1 23 C1 2A C1` på `$FFFA` och följande 16-byte-header:
+
+```text
+4E 45 53 1A 01 00 00 00 00 00 00 00 00 00 00 00
+```
+
+## Filfel och befintlig utfil
+
+CLI:t ger exitkod **0** vid framgång och **1** för argument-, assembler-,
+profil- eller I/O-fel. Utdatans föräldrakatalog måste redan finnas. En
+befintlig icke-reguljär destination och en destination som är samma fil som
+indatan avvisas, även när `filesystem::equivalent` hittar ett filalias.
+
+Indata parsas och hela adressbilden/vektorerna valideras **före** utmatningen.
+En exklusivt skapad temporär syskonkatalog används för att skriva den kompletta
+ROM:en via **`saveRom(rom, stream)`**. Write/flush/close kontrolleras; först
+sedan byts filnamnet med filesystem rename på samma filsystem. En befintlig
+utfil tas aldrig bort i förväg. Om filsystemet inte tillåter namnbytet är det
+ett fel, inte anledning att först radera originalet. Normala felvägar städar
+temporärdata. Detta utlovar inte fsync-beständighet vid strömavbrott eller
+städning efter en dödad process.
+
+`test/assembler_cli.cmake` kör det **verkliga CLI:t** som CTest-fixture och
+kontrollerar header/storlek/maskinkod/vektorer mot fasta bytes. Det testar
+syntax, branchräckvidd, överlapp, saknade/ogiltiga vektorer, fel adressfönster,
+argument, saknad indata/föräldrakatalog, katalogdestination, indata=utdata,
+bevarande av befintlig fil vid fel, avsaknad av halv ROM, deterministisk
+ersättning, filnamn med mellanslag och städade temporärkataloger.
+`test/assembler_rom_test.cpp` testar dessutom profilen separat med
+handskrivna bilder och `constexpr/static_assert` på adressregeln. Den läser
+CLI:ts genererade ROM, jämför **varje byte**, laddar den via `loadRom`, bootar
+`NromMachine` från `$C123` och verifierar `$0010=$42` efter exakt fem tick.
+CTest-fixtureberoendet gör att CLI:t körs även vid `ctest -R assembler_rom`.
+
+För det samlade WASM-testet läggs `test/assembler_rom_test.cpp` och
+`src/assembler_rom.cpp` till. Definiera
+`MATNES_GENERATED_ROM=\"/assembled-smoke.nes\"` och bädda in den egna filen med
+`--embed-file build/core/asm-cli-fixture/ram-smoke.nes@/assembled-smoke.nes`.
+Det är bara vårt egna licensierade exempel, inte extern testdata eller spel.
+
+Bredare mapper-/ROM-format, makron och andra språkfunktioner ingår inte.
+B1 och spelmaskinen har inte påbörjats i denna leverans.

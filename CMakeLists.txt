@@ -5,13 +5,15 @@ option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
 
-add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp src/screen_frames.cpp src/diagnostics.cpp src/assembler.cpp)
+add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp src/screen_frames.cpp src/diagnostics.cpp src/assembler.cpp src/assembler_rom.cpp)
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
 
 if(NOT EMSCRIPTEN)
     add_executable(matnes-check src/check_main.cpp)
     target_link_libraries(matnes-check PRIVATE matnes_core)
+    add_executable(matnes-asm src/asm_main.cpp)
+    target_link_libraries(matnes-asm PRIVATE matnes_core)
 endif()
 
 if(EMSCRIPTEN)
@@ -69,7 +71,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matnes_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matnes_test_main PUBLIC cxx_std_20)
 
-    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics cpu_bus diagnostics assembler assembler_program)
+    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics cpu_bus diagnostics assembler assembler_program assembler_rom)
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
@@ -84,4 +86,16 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/check_cli.cmake)
     set_tests_properties(check_cli PROPERTIES TIMEOUT 10)
+
+    set(asm_test_work "${CMAKE_CURRENT_BINARY_DIR}/asm-cli-fixture")
+    set(asm_test_rom "${asm_test_work}/ram-smoke.nes")
+    target_compile_definitions(assembler_rom_test PRIVATE MATNES_GENERATED_ROM="${asm_test_rom}")
+    add_dependencies(assembler_rom_test matnes-asm)
+    add_test(NAME assembler_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/ram-smoke.asm
+        -DWORK=${asm_test_work} -DOUTPUT=${asm_test_rom}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/assembler_cli.cmake)
+    set_tests_properties(assembler_cli PROPERTIES FIXTURES_SETUP assembled_rom TIMEOUT 30)
+    set_tests_properties(assembler_rom PROPERTIES FIXTURES_REQUIRED assembled_rom)
 endif()
