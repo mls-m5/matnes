@@ -26,7 +26,11 @@ void NromMachine::tick() {
     _cpu.tick();
 }
 
-bool NromMachine::write(uint16_t address, uint8_t) {
+bool NromMachine::write(uint16_t address, uint8_t value) {
+    if (address >= 0x6000 && address < 0x8000) {
+        _prgRam[address - 0x6000] = value;
+        return true;
+    }
     return address >= 0x8000; // PRG ROM is read-only.
 }
 
@@ -35,6 +39,7 @@ std::optional<uint8_t> NromMachine::read(uint16_t address) {
 }
 
 std::optional<uint8_t> NromMachine::peek(uint16_t address) const {
+    if (address >= 0x6000 && address < 0x8000) return _prgRam[address - 0x6000];
     if (address < 0x8000) {
         return std::nullopt;
     }

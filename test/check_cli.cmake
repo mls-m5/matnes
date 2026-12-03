@@ -18,10 +18,20 @@ execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instruc
 if(NOT status EQUAL 0 OR NOT summary MATCHES "2 instructions in 5 cycles; \\$0010=\\$42")
     message(FATAL_ERROR "Five-cycle smoke failed: ${summary}")
 endif()
-foreach(args IN ITEMS "--max-cycles;5" "--instructions;2" "--max-cycles;0" "--max-cycles;-1" "--max-cycles;8;--instructions;0" "--max-cycles;8;--bogus;1")
+foreach(args IN ITEMS "--max-cycles;5" "--instructions;2" "--max-cycles;0" "--max-cycles;-1" "--max-cycles;8;--instructions;0" "--max-cycles;8;--bogus;1" "--max-cycles;8;--reference;missing.log" "--max-cycles;8;--test-mode;nestest" "--max-cycles;8;--reference;missing.log;--test-mode;other")
     execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" ${args}
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
     if(NOT status EQUAL 1)
         message(FATAL_ERROR "Expected failure for ${args}, got ${status}")
     endif()
 endforeach()
+execute_process(COMMAND "${CHECK}" blargg --rom "${ROM}" --max-cycles 100
+    RESULT_VARIABLE status ERROR_VARIABLE summary OUTPUT_QUIET TIMEOUT 5)
+if(NOT status EQUAL 1 OR NOT summary MATCHES "TIMEOUT:.*signature never observed")
+    message(FATAL_ERROR "Blargg must not approve unsigned zero RAM: ${status}: ${summary}")
+endif()
+execute_process(COMMAND "${CHECK}" blargg --rom "${ROM}" --max-cycles 100 --instructions 2
+    RESULT_VARIABLE status ERROR_QUIET OUTPUT_QUIET TIMEOUT 5)
+if(NOT status EQUAL 1)
+    message(FATAL_ERROR "Blargg accepted incompatible instruction-count option")
+endif()

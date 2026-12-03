@@ -28,3 +28,6 @@ har regressionstester för denna explicita reset-offset.
 CPU:n utför nu en fysisk bussåtkomst per tick, med separata operand-, dummy-,
 läs- och skrivcykler. Se [A4:s buss- och avbrottsmodell](cpu-bus-cycles.md).
 PPU/APU och fler mappertyper återstår enligt arbetsplanen.
+
+A5 lägger till `trace --reference PATH --test-mode nestest` och subkommandot
+`blargg`. Se [referensgrindens protokoll och körresultat](cpu-reference-checks.md).

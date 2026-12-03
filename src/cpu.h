@@ -113,6 +113,13 @@ public:
 
     [[nodiscard]] constexpr uint64_t cycles() const { return _cycles; }
 
+    // Explicit diagnostic initialization, never used by normal ROM loading.
+    void initializeTestState(const InstructionTrace &state) {
+        if (!atInstructionBoundary()) throw std::logic_error("test state requires instruction boundary");
+        PC(state.pc); A(state.a); X(state.x); Y(state.y);
+        status(state.p); S(state.sp); _cycles = state.cycle;
+    }
+
     [[nodiscard]] constexpr std::optional<InstructionTrace> instructionTrace() const {
         if (!atInstructionBoundary()) {
             return std::nullopt;
