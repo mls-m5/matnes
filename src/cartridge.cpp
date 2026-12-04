@@ -56,13 +56,17 @@ private:
 };
 }
 
-Cartridge::Cartridge(cartrige::RomData rom) : _rom(std::move(rom)) {
-    switch (_rom.header.mapper()) {
-    case 0: _mapper = std::make_unique<NromMapper>(_rom); break;
-    case 69: _mapper = std::make_unique<Fme7Mapper>(_rom); break; // FME-7 profile; 5B selection is B5.
-    default:
-        throw std::runtime_error("Unsupported mapper " + std::to_string(_rom.header.mapper()) +
-                                 "; only mappers 0 (NROM) and 69 (FME-7) are implemented");
+Cartridge::Cartridge(cartrige::RomData rom) : Cartridge(std::move(rom), std::optional<ExplicitProfile>{}) {}
+Cartridge::Cartridge(cartrige::RomData rom, const ExplicitProfile &profile)
+    : Cartridge(std::move(rom), std::optional<ExplicitProfile>{profile}) {}
+Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile)
+    : _rom(std::move(rom)), _profile(selectBoardProfile(_rom, profile)) {
+    switch (_profile->type) {
+    case BoardType::Nrom: _mapper = std::make_unique<NromMapper>(_rom); break;
+    case BoardType::Fme7: _mapper = std::make_unique<Fme7Mapper>(_rom, _profile->prgRamSize); break;
+    case BoardType::Sunsoft5b:
+        throw std::runtime_error("Sunsoft 5B expansion audio is not implemented (roadmap E3); "
+                                 "refusing to run a 5B board with silently missing sound");
     }
 }
 Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)

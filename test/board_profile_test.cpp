@@ -1,0 +1,188 @@
+#include "board_profile.h"
+#include "cartridge.h"
+#include "mls-unit-test/unittest.h"
+
+#include <array>
+#include <string>
+
+namespace {
+using namespace matnes;
+
+constexpr uint32_t batmanCrc = 0x03ec46afu;
+constexpr uint32_t gimmickCrc = 0xa713dd30u;
+
+std::array<uint32_t, 256> crcTable() {
+    std::array<uint32_t, 256> table{};
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint32_t value = i;
+        for (int bit = 0; bit < 8; ++bit) value = (value & 1u) ? (value >> 1) ^ 0xedb88320u : value >> 1;
+        table[i] = value;
+    }
+    return table;
+}
+
+// Overwrite the last four bytes of `data` so that crc32(data, previous) == target.
+// Standard CRC forcing: walk the register backwards through four table steps.
+void forceCrc(std::string &data, uint32_t previous, uint32_t target) {
+    const auto table = crcTable();
+    const uint32_t before = ~crc32(std::string_view(data).substr(0, data.size() - 4), previous);
+    uint32_t reg = ~target;
+    for (int step = 0; step < 4; ++step) {
+        uint32_t index = 0;
+        while ((table[index] >> 24) != (reg >> 24)) ++index;
+        reg = ((reg ^ table[index]) << 8) | index;
+    }
+    const uint32_t patch = reg ^ before;
+    for (int i = 0; i < 4; ++i) data[data.size() - 4 + i] = static_cast<char>((patch >> (8 * i)) & 0xffu);
+}
+
+// Synthetic, non-game data whose PRG+CHR CRC is forced to a reference value.
+cartrige::RomData syntheticDump(std::size_t prgKiB, std::size_t chrKiB, uint32_t targetCrc) {
+    cartrige::RomData rom;
+    rom.header.flags6 = 0x50;
+    rom.header.flags7 = 0x40; // Mapper 69
+    rom.header.romSize = static_cast<uint8_t>(prgKiB / 16);
+    rom.header.chRomSize = static_cast<uint8_t>(chrKiB / 8);
+    rom.progRomData.assign(prgKiB * 1024, '\0');
+    for (std::size_t i = 0; i < rom.progRomData.size(); ++i) rom.progRomData[i] = static_cast<char>(i / 8192);
+    rom.charRomData.assign(chrKiB * 1024, '\x5a');
+    forceCrc(rom.charRomData, crc32(rom.progRomData), targetCrc);
+    return rom;
+}
+
+bool contains(const std::string &text, const std::string &part) { return text.find(part) != std::string::npos; }
+} // namespace
+
+TEST_SUIT_BEGIN(BoardProfile)
+
+TEST_CASE("CRC32 matches zlib and chains PRG then CHR") {
+    EXPECT_EQ(crc32("123456789"), 0xcbf43926u);
+    EXPECT_EQ(crc32(""), 0u);
+    EXPECT_EQ(crc32("6789", crc32("12345")), 0xcbf43926u);
+    cartrige::RomData rom;
+    rom.progRomData = "12345";
+    rom.charRomData = "6789";
+    EXPECT_EQ(prgChrCrc32(rom), 0xcbf43926u);
+}
+
+TEST_CASE("Forced Batman hash selects FME-7 NTSC with 8 KiB work RAM") {
+    auto rom = syntheticDump(128, 256, batmanCrc);
+    EXPECT_EQ(prgChrCrc32(rom), batmanCrc);
+    const auto profile = selectBoardProfile(rom);
+    EXPECT_TRUE(profile.type == BoardType::Fme7);
+    EXPECT_TRUE(profile.region == Region::Ntsc);
+    EXPECT_EQ(profile.prgRamSize, 8192u);
+    EXPECT_TRUE(!profile.battery);
+    EXPECT_TRUE(profile.source == ProfileSource::KnownDump);
+    const auto line = describeBoard(profile, rom);
+    EXPECT_TRUE(contains(line, "board=fme7"));
+    EXPECT_TRUE(contains(line, "Batman"));
+    EXPECT_TRUE(contains(line, "region=ntsc"));
+    EXPECT_TRUE(contains(line, "prg-banks=16x8KiB chr-banks=256x1KiB"));
+    EXPECT_TRUE(contains(line, "prg-ram=8KiB battery=no crc32=03EC46AF"));
+
+    Cartridge cartridge(std::move(rom));
+    EXPECT_TRUE(cartridge.profile()->region == Region::Ntsc);
+    cartridge.write(0x8000, 0x8);
+    cartridge.write(0xa000, 0xc0);
+    cartridge.write(0x6123, 0x42);
+    EXPECT_EQ(cartridge.peek(0x6123).value(), 0x42);
+    EXPECT_EQ(cartridge.peek(0xe000).value(), 15); // Last 8 KiB PRG bank.
+}
+
+TEST_CASE("Forced Mr Gimmick hash selects FME-7 PAL without work RAM") {
+    auto rom = syntheticDump(256, 128, gimmickCrc);
+    EXPECT_EQ(prgChrCrc32(rom), gimmickCrc);
+    const auto profile = selectBoardProfile(rom);
+    EXPECT_TRUE(profile.type == BoardType::Fme7);
+    EXPECT_TRUE(profile.region == Region::Pal);
+    EXPECT_EQ(profile.prgRamSize, 0u);
+    EXPECT_TRUE(profile.source == ProfileSource::KnownDump);
+    const auto batman = *knownBoardProfile(batmanCrc);
+    EXPECT_TRUE(batman.region != profile.region);
+    EXPECT_NE(batman.prgRamSize, profile.prgRamSize);
+    const auto line = describeBoard(profile, rom);
+    EXPECT_TRUE(contains(line, "region=pal"));
+    EXPECT_TRUE(contains(line, "prg-banks=32x8KiB chr-banks=128x1KiB"));
+    EXPECT_TRUE(contains(line, "prg-ram=0KiB"));
+
+    Cartridge cartridge(std::move(rom));
+    cartridge.write(0x8000, 0x8);
+    cartridge.write(0xa000, 0xc0);
+    cartridge.write(0x6000, 0x42);
+    EXPECT_TRUE(!cartridge.peek(0x6000)); // No RAM on NES-JLROM: open bus.
+    EXPECT_EQ(cartridge.peek(0xffff).value(), 31);
+}
+
+TEST_CASE("Unknown mapper 69 dump requires an explicit profile, never a silent guess") {
+    auto rom = syntheticDump(128, 128, 0x12345678u);
+    bool caught = false;
+    try {
+        (void)selectBoardProfile(rom);
+    } catch (const UnknownBoardError &error) {
+        caught = true;
+        const std::string message = error.what();
+        EXPECT_TRUE(contains(message, "12345678"));
+        EXPECT_TRUE(contains(message, "fme7|5b"));
+        EXPECT_TRUE(contains(message, "ntsc|pal"));
+    }
+    EXPECT_TRUE(caught);
+    EXPECT_THROW(Cartridge{rom}, UnknownBoardError);
+
+    const ExplicitProfile manual{BoardType::Fme7, Region::Pal, 0, false};
+    const auto profile = selectBoardProfile(rom, manual);
+    EXPECT_TRUE(profile.source == ProfileSource::Explicit);
+    EXPECT_TRUE(profile.region == Region::Pal);
+    Cartridge cartridge(rom, manual);
+    EXPECT_TRUE(cartridge.profile()->type == BoardType::Fme7);
+    EXPECT_EQ(cartridge.profile()->prgRamSize, 0u);
+    EXPECT_TRUE(contains(describeBoard(*cartridge.profile(), cartridge.rom()), "explicit"));
+}
+
+TEST_CASE("Explicit 5B is a representable profile but refused until expansion audio exists") {
+    auto rom = syntheticDump(128, 128, 0x12345678u);
+    const ExplicitProfile manual{BoardType::Sunsoft5b, Region::Ntsc, 8192, false};
+    EXPECT_TRUE(selectBoardProfile(rom, manual).type == BoardType::Sunsoft5b);
+    bool caught = false;
+    try {
+        Cartridge cartridge(rom, manual);
+    } catch (const std::runtime_error &error) {
+        caught = true;
+        EXPECT_TRUE(contains(error.what(), "5B"));
+    }
+    EXPECT_TRUE(caught);
+}
+
+TEST_CASE("Known hash with a mismatched header split is an error, not a profile") {
+    auto rom = syntheticDump(256, 128, batmanCrc); // Batman's CRC, Gimmick's layout.
+    EXPECT_THROW(selectBoardProfile(rom), std::runtime_error);
+}
+
+TEST_CASE("NROM keeps its header profile and mismatched or unsupported mappers fail") {
+    cartrige::RomData nrom;
+    nrom.progRomData.assign(16384, 0);
+    const auto profile = selectBoardProfile(nrom);
+    EXPECT_TRUE(profile.type == BoardType::Nrom);
+    EXPECT_TRUE(profile.source == ProfileSource::Header);
+    EXPECT_EQ(profile.prgRamSize, 8192u);
+    EXPECT_THROW(selectBoardProfile(nrom, ExplicitProfile{BoardType::Fme7, Region::Ntsc}), std::runtime_error);
+    auto mapper69 = syntheticDump(128, 128, 0x1u);
+    EXPECT_THROW(selectBoardProfile(mapper69, ExplicitProfile{BoardType::Nrom, Region::Ntsc}), std::runtime_error);
+    auto mapper1 = nrom;
+    mapper1.header.flags6 = 0x10;
+    EXPECT_THROW(selectBoardProfile(mapper1), std::runtime_error);
+}
+
+TEST_CASE("Profile names parse for CLI and web selection") {
+    EXPECT_TRUE(parseBoardType("fme7") == BoardType::Fme7);
+    EXPECT_TRUE(parseBoardType("5b") == BoardType::Sunsoft5b);
+    EXPECT_TRUE(parseBoardType("nrom") == BoardType::Nrom);
+    EXPECT_TRUE(!parseBoardType("FME7"));
+    EXPECT_TRUE(parseRegion("pal") == Region::Pal);
+    EXPECT_TRUE(parseRegion("ntsc") == Region::Ntsc);
+    EXPECT_TRUE(!parseRegion("dendy"));
+    EXPECT_EQ(std::string(boardTypeName(BoardType::Sunsoft5b)), std::string("5b"));
+    EXPECT_EQ(std::string(regionName(Region::Pal)), std::string("pal"));
+}
+
+TEST_SUIT_END
