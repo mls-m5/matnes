@@ -2,6 +2,7 @@
 #include "mapper69.h"
 #include "mapper_discrete.h"
 #include "mapper_mmc1.h"
+#include "mapper_mmc3.h"
 
 #include <array>
 #include <stdexcept>
@@ -89,7 +90,7 @@ Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile>
     case BoardType::Uxrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Uxrom); break;
     case BoardType::Cnrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Cnrom); break;
     case BoardType::Axrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Axrom); break;
-    case BoardType::Mmc3: throw std::runtime_error("MMC3 (mapper 4) is not implemented yet");
+    case BoardType::Mmc3: _mapper = std::make_unique<Mmc3Mapper>(_rom, _profile->prgRamSize); break;
     case BoardType::Sunsoft5b:
         throw std::runtime_error("Sunsoft 5B expansion audio is not implemented (roadmap E3); "
                                  "refusing to run a 5B board with silently missing sound");
