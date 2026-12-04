@@ -27,6 +27,26 @@ inline float mix(unsigned pulse1, unsigned pulse2, unsigned triangle, unsigned n
 // final filtering/clipping; FME-7 boards have none, so it stays zero.
 float mixApu(const Apu2A03 &apu, float expansion = 0.0f);
 
+// mixApu with the result cached until the APU's outputVersion() changes:
+// identical output, but the five channel outputs are only re-read after a
+// sequencer step or register write. Reset it (= {}) when the APU changes.
+class ApuMixer {
+public:
+    float operator()(const Apu2A03 &apu) {
+        if (&apu != _apu || apu.outputVersion() != _version) {
+            _apu = &apu;
+            _version = apu.outputVersion();
+            _level = mixApu(apu);
+        }
+        return _level;
+    }
+
+private:
+    const Apu2A03 *_apu = nullptr;
+    uint32_t _version = 0;
+    float _level = 0.0f;
+};
+
 // Preallocated FIFO of mono float samples. Overflow drops the oldest samples,
 // underflow pads with the last value; both are counted.
 class SampleRing {

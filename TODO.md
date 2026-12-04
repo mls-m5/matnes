@@ -1,61 +1,61 @@
 # TODO – matnes
 
-**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (Europa, PAL) – bara de europeiska utgåvorna i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+**Goal:** Play *Mr. Gimmick* (Scandinavia, PAL) and *Batman: Return of the Joker* (Europe, PAL) – only the European releases, each at its original speed, with picture, sound and controller on a Raspberry Pi Zero 2 W. Evaluate the ESP32-S3 once the core works.
 
-**Implementeringsplan för Sol:** Följ [spelroadmapen](docs/sunsoft-roadmap.md) från A1. Varje etapp beskriver implementation, testfall och godkännandekrav.
+**Implementation plan for Sol:** Follow the [game roadmap](docs/sunsoft-roadmap.md) from A1. Each stage describes the implementation, test cases and acceptance criteria.
 
-## 1. Kör ett CPU-test utan grafik
+## 1. Run a CPU test without graphics
 
-- [x] Lägg till ett regressionstest som kör `LDA #$42; STA $10` från RAM via `Cpu::tick()` och verifierar att `$0010` blir `$42`.
-- [x] Rätta operandhämtningen i `src/cpu.cpp`, instruktionspekaren i `src/instruction-lookup.h` och opkod `$85` (`STA`, inte `STY`) i `src/instruction-mode.h`.
-- [x] Lägg till ett bygg- och testmål för CPU-kärnan som inte kräver MatGui eller SDL.
+- [x] Add a regression test that runs `LDA #$42; STA $10` from RAM via `Cpu::tick()` and verifies that `$0010` becomes `$42`.
+- [x] Fix operand fetching in `src/cpu.cpp`, the instruction pointer in `src/instruction-lookup.h` and opcode `$85` (`STA`, not `STY`) in `src/instruction-mode.h`.
+- [x] Add a build and test target for the CPU core that does not require MatGui or SDL.
 
-## 2. Starta en minimal iNES-ROM
+## 2. Boot a minimal iNES ROM
 
-- [x] Rätta iNES 1.0-läsaren: läs hela 16-byte-headern, validera storlekarna och läs PRG- och CHR-data med rätt storleksenheter.
-- [x] Koppla en mapper 0-kassett (NROM) till bussen. Rätta den 16-bitars programräknaren och läs resetvektorn från `$FFFC–$FFFD` i rätt byteordning.
-- [x] Kör samma testprogram från en minimal ROM och kontrollera att den skriver `$42` till RAM efter reset.
-- [ ] Lägg till en testkörare för [`nestest`](https://www.nesdev.org/wiki/Emulator_tests): starta vid `$C000`, jämför CPU-tillståndet före varje instruktion med referensloggen och skriv ut första avvikelsen.
-- [ ] Lägg därefter till stöd för Blarggs [`instr_test-v5`](https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v5/readme.txt). Vänta tills ROM:en har initierat resultatfältet; läs sedan status på `$6000` och skriv ut diagnostexten från `$6004`. Använd en tidsgräns och returnera felkod vid underkänt test eller timeout.
+- [x] Fix the iNES 1.0 reader: read the full 16-byte header, validate the sizes and read PRG and CHR data with the correct size units.
+- [x] Connect a mapper 0 cartridge (NROM) to the bus. Fix the 16-bit program counter and read the reset vector from `$FFFC–$FFFD` in the correct byte order.
+- [x] Run the same test program from a minimal ROM and check that it writes `$42` to RAM after reset.
+- [ ] Add a test runner for [`nestest`](https://www.nesdev.org/wiki/Emulator_tests): start at `$C000`, compare the CPU state before each instruction with the reference log and print the first mismatch.
+- [ ] Then add support for Blargg's [`instr_test-v5`](https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v5/readme.txt). Wait until the ROM has initialized the result field; then read the status at `$6000` and print the diagnostic text from `$6004`. Use a time limit and return an error code on a failed test or timeout.
 
-## Verktyg: skriv egna ROM:ar
+## Tooling: write our own ROMs
 
-- [x] Få projektets assembler att generera korrekta 6502-bytes och bygg en komplett mapper 0-ROM från `.asm` med etiketter och resetvektor. Se [ASM1–ASM3 i spelroadmapen](docs/sunsoft-roadmap.md#verktygsspår-bygg-egna-nes-romar-med-projektets-assembler).
-- [ ] Bygg ut assemblern (uttryck, konstanter, include/incbin, CHR-grafik) och skriv ett eget plattformsspel, [Rostbit](docs/game-design.md), som körs på emulatorn. Se ASM4, ASM5 och SPEL1–SPEL3 i spelroadmapen.
-- [ ] Felsökning: debugutskrifter till terminalen, symbolfil, brytpunkter och minnesdump huvudlöst (DBG1), sedan en felsökningsvy med minne, PPU och mapper i native och webb (DBG2).
-- [ ] Spara och ladda hela maskinens tillstånd, spela in och spela upp input per bild, minnesdumpar, snabbspar, spola tillbaka och RAM-sökning (ST1–ST3).
-- [ ] Egna små test-ROM:ar per funktion (TROM) och en förladdad demo i webbversionen (WEBBDEMO).
+- [x] Make the project's assembler generate correct 6502 bytes and build a complete mapper 0 ROM from `.asm` with labels and a reset vector. See [ASM1–ASM3 in the game roadmap](docs/sunsoft-roadmap.md#tooling-track-build-your-own-nes-roms-with-the-projects-assembler).
+- [ ] Extend the assembler (expressions, constants, include/incbin, CHR graphics) and write our own platform game, [Rostbit](docs/game-design.md), that runs on the emulator. See ASM4, ASM5 and SPEL1–SPEL3 in the game roadmap.
+- [ ] Debugging: debug output to the terminal, symbol file, breakpoints and memory dump headless (DBG1), then a debugger view with memory, PPU and mapper in native and web (DBG2).
+- [ ] Save and load the entire machine state, record and play back input per frame, memory dumps, quick saves, rewind and RAM search (ST1–ST3).
+- [ ] Our own small test ROMs per feature (TROM) and a preloaded demo in the web version (WEBBDEMO).
 
-## 3. Få bild, kontroller och grundljud
+## 3. Get picture, controllers and basic sound
 
-- [ ] Koppla ihop CPU och PPU med NTSC-timing. Implementera PPU-register, bakgrunder, sprites, OAM-DMA och vblank/NMI. Verifiera med en enkel grafiktest-ROM innan speltesterna.
-- [ ] Lägg till handkontroll och ljud från NES:ens vanliga APU. Håll kärnan oberoende av fönster, skärm och ljudutgång.
+- [ ] Connect the CPU and PPU with NTSC timing. Implement PPU registers, backgrounds, sprites, OAM DMA and vblank/NMI. Verify with a simple graphics test ROM before the game tests.
+- [ ] Add controller input and sound from the NES's standard APU. Keep the core independent of window, display and audio output.
 
-## 4. Spela Batman och Gimmick!
+## 4. Play Batman and Gimmick!
 
-- [ ] Implementera [mapper 69 (Sunsoft FME-7)](https://www.nesdev.org/wiki/Sunsoft_FME-7): PRG/CHR-bankväxling, styrbar nametable-spegling och IRQ-räknare baserad på CPU-cykler. Testa bankväxling och IRQ separat.
-- [ ] Gör första banan i *Batman: Return of the Joker* (Europa) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
-- [ ] Implementera PAL-klockning för CPU/PPU/APU. Verifiera *Mr. Gimmick* mot den skandinaviska utgåvan med korrekt bild, ljud och spelfart (cirka 50 Hz); inget expansionsljud krävs.
-- [ ] För båda spelen: genomför slutspels-, replay- och prestandagrindarna G/H i spelroadmapen.
-- [ ] Valfritt därefter: lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) för japanska *Gimmick!* (NTSC).
+- [ ] Implement [mapper 69 (Sunsoft FME-7)](https://www.nesdev.org/wiki/Sunsoft_FME-7): PRG/CHR bank switching, controllable nametable mirroring and an IRQ counter based on CPU cycles. Test bank switching and IRQ separately.
+- [ ] Make the first level of *Batman: Return of the Joker* (Europe) playable with correct picture, sound and controller. Use an established emulator for comparison when results differ.
+- [ ] Implement PAL clocking for CPU/PPU/APU. Verify *Mr. Gimmick* against the Scandinavian release with correct picture, sound and game speed (about 50 Hz); no expansion audio required.
+- [ ] For both games: pass the endgame, replay and performance gates G/H in the game roadmap.
+- [ ] Optional afterwards: add [Sunsoft 5B expansion audio](https://www.nesdev.org/wiki/Sunsoft_5B_audio) for the Japanese *Gimmick!* (NTSC).
 
-## Bildpresentation på desktop och webb
+## Display presentation on desktop and web
 
-Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföljd och hur varje steg verifieras.
+See the [roadmap for picture and frame pacing](docs/rendering-roadmap.md) for the order of work and how each step is verified.
 
-- [ ] Använd en gemensam OpenGL-renderare i C++ (WebGL 2 via Emscripten). Testa med ett rullande mönster som ritas rad för rad i en arbetsbuffert. Byt buffert vid emulerad vblank och visa bara kompletta bilder.
-- [ ] Standard: ingen jitter. De europeiska spelen körs i 60 Hz på en NTSC-maskin (som de amerikanska versionerna) med presentationen låst till skärmen; PAL 50 Hz finns som val. Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
-- [ ] Erbjud exakt NES-hastighet som alternativ. Om skärmens frekvens inte passar inom den tillåtna fartjusteringen, behåll NES-hastigheten i stället för att ändra spelfarten markant. Mät presentationsintervall och tappade bilder på både desktop och webb.
+- [ ] Use a shared OpenGL renderer in C++ (WebGL 2 via Emscripten). Test with a scrolling pattern drawn line by line into a work buffer. Swap buffers at emulated vblank and show only complete frames.
+- [ ] Default: no jitter. The European games run at 60 Hz on an NTSC machine (like the American versions) with presentation locked to the display; PAL 50 Hz is available as an option. Keep the number of CPU/PPU cycles per emulated frame and adapt the audio output with resampling.
+- [ ] Offer exact NES speed as an alternative. If the display's refresh rate does not fit within the allowed speed adjustment, keep NES speed rather than changing the game speed noticeably. Measure presentation intervals and dropped frames on both desktop and web.
 
-## Webbversion
+## Web version
 
-- [x] Bygg en statisk WebAssembly-demo med en medföljande test-ROM och lokal filväljare. Håll ROM-tolkning och emulering i C++; använd JavaScript bara för webbläsargränssnittet.
-- [ ] När kärnan kan visa bild och spela ljud: koppla webbens rendering, ljud och handkontroller till samma C++-kärna.
+- [x] Build a static WebAssembly demo with a bundled test ROM and a local file picker. Keep ROM parsing and emulation in C++; use JavaScript only for the browser interface.
+- [ ] Once the core can show a picture and play sound: connect the web's rendering, audio and controllers to the same C++ core.
 
-## 5. Mät på Pi och utvärdera ESP32-S3
+## 5. Measure on the Pi and evaluate the ESP32-S3
 
-Se PI1–PI4 i [spelroadmapen](docs/sunsoft-roadmap.md): aarch64-bygge, GLES 2.0 för Pi Zero 2 W, prestanda och Pi som spelkonsol.
+See PI1–PI4 in the [game roadmap](docs/sunsoft-roadmap.md): aarch64 build, GLES 2.0 for the Pi Zero 2 W, performance and the Pi as a game console.
 
-- [ ] Mät emuleringstid och bildöverföring var för sig på Pi Zero 2 W. Sikta på stabil PAL- respektive NTSC-hastighet (cirka 20,0 respektive 16,6 ms per bildruta) utan avbrott i ljudet. Mät även emulerade bildrutor per sekund utan bildutmatning eller fartbegränsning.
-- [ ] Återanvänd bildbuffert och textur i Pi-versionen i stället för att skapa dem vid varje omritning. Optimera sedan utifrån mätningarna.
-- [ ] Prova en separat ESP32-S3-frontend. Mät RAM, skärmens bandbredd och ljud på det faktiska kortet. Utvärdera RGB565 och radbuffertar om en hel bildbuffert tar för mycket RAM.
+- [ ] Measure emulation time and frame transfer separately on the Pi Zero 2 W. Aim for stable PAL and NTSC speed respectively (about 20.0 and 16.6 ms per frame) without audio dropouts. Also measure emulated frames per second without video output or speed limiting.
+- [ ] Reuse the frame buffer and texture in the Pi version instead of creating them on every redraw. Then optimize based on the measurements.
+- [ ] Try a separate ESP32-S3 frontend. Measure RAM, display bandwidth and audio on the actual board. Evaluate RGB565 and line buffers if a full frame buffer takes too much RAM.
