@@ -1,6 +1,20 @@
 cmake_minimum_required(VERSION 3.25)
 project(matnes LANGUAGES CXX)
 
+# H: link-time optimisation inlines the small per-cycle calls across files
+# (APU outputs, PPU/bus seams): about 17 % faster per emulated picture on x86
+# with identical replay hashes (docs/performance.md). Release builds only.
+option(MATNES_LTO "Use link-time optimisation for Release builds" ON)
+include(CheckIPOSupported)
+if(MATNES_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    check_ipo_supported(RESULT matnes_ipo_supported OUTPUT matnes_ipo_message LANGUAGES CXX)
+    if(matnes_ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    else()
+        message(STATUS "LTO not supported: ${matnes_ipo_message}")
+    endif()
+endif()
+
 option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
@@ -44,7 +58,13 @@ target_include_directories(matnes_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/gener
 target_compile_features(matnes_core PUBLIC cxx_std_20)
 
 if(NOT EMSCRIPTEN)
-    add_executable(matnes-check src/check_main.cpp)
+    add_executable(matnes-check src/check_main.cpp src/bench.cpp)
+    # Build identity for `matnes-check bench` reports (single-config generators).
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" matnes_build_type_upper)
+    target_compile_definitions(matnes-check PRIVATE
+        MATNES_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+        MATNES_CXX_FLAGS="${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${matnes_build_type_upper}}"
+        MATNES_LTO_ENABLED=$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>)
     target_link_libraries(matnes-check PRIVATE matnes_core)
     add_executable(matnes-asm src/asm_main.cpp)
     target_link_libraries(matnes-asm PRIVATE matnes_core)
