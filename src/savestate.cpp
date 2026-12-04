@@ -1,5 +1,7 @@
 #include "savestate.h"
 
+#include "matnes_version.h"
+
 #include "nes_ppu.h"
 
 namespace matnes {
@@ -29,6 +31,11 @@ StateReader header(std::string_view state, SavestateInfo &info) {
     const auto region = in.u8();
     if (region > 1) throw StateError("savestate has an unknown region");
     info.region = static_cast<Region>(region);
+    // Optional informational section with the writing matnes version.
+    if (in.remaining() >= 4 && state.substr(state.size() - in.remaining(), 4) == "INFO") {
+        auto section = in.section("INFO");
+        info.writer = std::string(section.raw(section.remaining()));
+    }
     return in;
 }
 } // namespace
@@ -39,6 +46,9 @@ std::string saveMachineState(const Machine &machine) {
     out.u16(savestateVersion);
     out.u32(romCrc(machine));
     out.u8(static_cast<uint8_t>(machine.timing().region));
+    out.beginSection("INFO");
+    out.raw(std::string("matnes ") + version);
+    out.endSection();
     machine.saveState(out);
     return out.data();
 }

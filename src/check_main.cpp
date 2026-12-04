@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "matnes_version.h"
 #include "state_tools.h"
 #include "nes_ppu.h"
 #include "apu2a03.h"
@@ -255,6 +256,10 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::cout << "matnes-check " << matnes::version << '\n';
+        return 0;
+    }
     try {
         if (argc >= 2 && std::string_view(argv[1]) == "state") {
             return matnes::statetools::run(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);

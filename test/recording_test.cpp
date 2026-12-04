@@ -45,8 +45,8 @@ TEST_CASE("Recordings format and parse back with only the changes") {
     recording.frames = 50;
     recording.changes = recorder.changes();
     const auto text = formatRecording(recording);
-    EXPECT_EQ(text, std::string("MATNES-RECORDING 1\nrom-crc 03EC46AF\nregion pal\nemulator matnes-dev\nstart cold\n"
-                                "frames 50\n# frame pad1 pad2\n10 81 00\n15 81 08\n16 81 00\n20 00 00\n"));
+    EXPECT_EQ(text, std::string("MATNES-RECORDING 1\nrom-crc 03EC46AF\nregion pal\nemulator ") + version + "\nstart cold\n"
+                                "frames 50\n# frame pad1 pad2\n10 81 00\n15 81 08\n16 81 00\n20 00 00\n");
     const auto back = parse(text);
     EXPECT_EQ(back.romCrc, 0x03ec46afu);
     EXPECT_TRUE(back.region == Region::Pal);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "board_profile.h"
+#include "matnes_version.h"
 #include <array>
 #include <cstdint>
 #include <iosfwd>
@@ -25,7 +26,8 @@ class Machine;
 //
 // One line per picture where a mask changes; blank lines and `#` comments are
 // ignored. Masks use the button::* bits (A=$01 ... Right=$80 as shifted out).
-inline constexpr const char *emulatorVersion = "matnes-dev";
+// Informational only: the matnes version that wrote the file (never checked).
+inline constexpr const char *emulatorVersion = version;
 
 struct InputChange {
     uint64_t frame = 0;

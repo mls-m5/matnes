@@ -21,6 +21,7 @@ struct SavestateInfo {
     uint16_t version = 0;
     uint32_t romCrc = 0;
     Region region = Region::Ntsc;
+    std::string writer;                                    // Informational "INFO" section: matnes version.
     std::vector<std::pair<std::string, uint32_t>> sections; // Tag and byte length.
 };
 SavestateInfo inspectSavestate(std::string_view state);

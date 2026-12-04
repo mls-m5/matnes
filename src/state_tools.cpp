@@ -195,6 +195,7 @@ int run(const std::vector<std::string> &raw, std::ostream &out, std::ostream &er
         const auto info = inspectSavestate(readFile(a.states[0]));
         out << "version " << info.version << "\nrom-crc " << hex(info.romCrc, 8) << "\nregion "
             << regionName(info.region) << '\n';
+        if (!info.writer.empty()) out << "written-by " << info.writer << '\n';
         for (const auto &[tag, length] : info.sections) out << "section '" << tag << "' " << length << " bytes\n";
         return 0;
     }
