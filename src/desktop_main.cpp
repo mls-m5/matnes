@@ -2,6 +2,7 @@
 #include "emulator_session.h"
 #include "frontend_menu.h"
 #include "input_config.h"
+#include "battery_saver.h"
 #include "launcher.h"
 #include "rom_file.h"
 #include "matnes_version.h"
@@ -512,6 +513,22 @@ int run(const Options &options) {
     matnes::RegionMode mode = matnes::RegionMode::Auto; // Board profile's presentation hint.
     std::string romPath;
     std::optional<matnes::ExplicitProfile> gameProfile; // Chosen board of an unknown mapper 69 dump.
+    // Battery saves (.sav next to the ROM): read after each load, written when
+    // the game changed its RAM - on unload, quit, the ROM list, and every 10 s.
+    matnes::BatterySaver battery(session);
+    const auto report = [](const std::string &message) {
+        if (!message.empty()) std::fprintf(stderr, "matnes: %s\n", message.c_str());
+    };
+    struct FlushOnExit {
+        std::function<void()> flush;
+        ~FlushOnExit() {
+            try {
+                flush();
+            } catch (...) {
+                // Never throw from a destructor; the message was printed already.
+            }
+        }
+    } flushOnExit{[&] { report(battery.flush()); }};
     // Loads a game; command-line choices (--region, --sprite-limit, --play)
     // apply to the first game only, later ones use what is saved per game.
     const auto loadGame = [&](const std::string &path, bool useFlags,
@@ -519,6 +536,8 @@ int run(const Options &options) {
         // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes: always the unpacked .nes,
         // so per-game choices and savestates use the same CRC either way.
         const std::string bytes = matnes::romfile::read(path);
+        report(battery.flush()); // The game that was running keeps its save.
+        battery.detach();
         romBytes.assign(bytes.begin(), bytes.end());
         crc = romCrc(romBytes);
         // FME-7 or Sunsoft 5B, NTSC or PAL: chosen by the player for unknown
@@ -573,6 +592,7 @@ int run(const Options &options) {
         session.setSpriteLimit(hardwareLimit);
         mode = session.mode();
         romPath = matnes::romfile::sideFileBase(path); // Slots and recordings go next to the ROM or zip.
+        report(battery.attach(romPath, seconds()));
         if (useFlags && options.play) {
             std::ifstream in(*options.play);
             if (!in) throw std::runtime_error("cannot open " + *options.play);
@@ -721,6 +741,7 @@ int run(const Options &options) {
     const auto cycleMode = [&] {
         if (!session.loaded() || romBytes.empty()) return;
         // NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz; restarts, remembered per game.
+        report(battery.flush()); // The restart below starts a new machine.
         if (gameProfile) {
             // A chosen board: M switches its machine between NTSC and PAL (remembered).
             gameProfile->region = gameProfile->region == matnes::Region::Pal ? matnes::Region::Ntsc : matnes::Region::Pal;
@@ -733,6 +754,7 @@ int run(const Options &options) {
                                                            : matnes::RegionMode::Hz60;
             if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
         }
+        report(battery.attach(romPath, seconds()));
         session.setAudioRate(AudioOut::rate);
         session.setDebugging(debugWindow != nullptr);
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
@@ -904,6 +926,8 @@ int run(const Options &options) {
     };
     backToLauncher = [&] {
         menu.hide();
+        report(battery.flush());
+        battery.detach();
         session.unload();
         romPath.clear();
         audioOut.clear();
@@ -1289,6 +1313,7 @@ int run(const Options &options) {
         }
         lastSwap = swapEnd;
         if (session.loaded()) log.present(session.pictureNumber());
+        report(battery.tick(swapEnd)); // Only writes when the game changed its RAM.
         if (swapEnd - lastInfo >= 1.0 && session.loaded()) {
             // Speed factor: new pictures per second against the machine's own rate.
             const double rate = static_cast<double>(log.stats().newPictures - infoPictures) / (swapEnd - lastInfo);

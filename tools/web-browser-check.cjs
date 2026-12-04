@@ -2,7 +2,8 @@
 // drawer, an unsupported-mapper message, a dropped ROM, "Your ROMs" kept over a
 // reload (IndexedDB) and removed again, zipped ROMs (single game, and the
 // chooser for several), the board chooser for an unknown mapper 69 dump
-// (remembered), and the phone layout. Screenshots go to
+// (remembered), battery saves (export, kept over a reload, import), and the
+// phone layout. Screenshots go to
 // OUT_DIR. No game ROM is needed: SMOKE is the CC0 web/examples/ram-smoke.nes and
 // the mapper-5 file is a generated empty header.
 //
@@ -110,12 +111,47 @@ const server = http.createServer((q, r) => {
   await page.click('#board-choice-start'); await page.waitForTimeout(800);
   console.log('status after board choice:', await page.textContent('#status'), '|', await page.textContent('#rom-info'));
   if (!/Playing Own Sunsoft/.test(await page.textContent('#status')) || !/5b/i.test(await page.textContent('#rom-info'))) fail('chosen board did not start');
+  // Battery save: a generated MMC1 board with battery RAM whose program does
+  // INC $6000 at every power-on. Export, reload, import.
+  const counter = Buffer.alloc(16 + 32768); Buffer.from('NES\x1a').copy(counter); counter[4] = 2; counter[6] = 0x12;
+  Buffer.from([0xee, 0x00, 0x60, 0x4c, 0x03, 0xc0]).copy(counter, 16 + 16384);      // $C000: INC $6000 / JMP $C003
+  Buffer.from([0x00, 0xc0, 0x00, 0xc0, 0x00, 0xc0]).copy(counter, 16 + 32768 - 6);  // NMI, RESET, IRQ = $C000
+  const exportSav = async () => {
+    await page.$eval('#drawer', (d) => { d.hidden = false; });
+    await page.$eval('details:has(#export-sav)', (d) => { d.open = true; });
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export-sav')]);
+    const bytes = fs.readFileSync(await file.path());
+    await page.$eval('#drawer', (d) => { d.hidden = true; });
+    return bytes;
+  };
+  await page.setInputFiles('#rom', {name: 'Counter.nes', mimeType: 'application/octet-stream', buffer: counter});
+  await page.waitForTimeout(800);
+  let sav = await exportSav();
+  console.log('battery save after the first start:', sav.length, sav[0]);
+  if (sav.length !== 8192 || sav[0] !== 1) fail('battery save not exported after the first start');
   // Persistence over a reload
   await page.reload(); await page.waitForTimeout(3000);
   const names = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('stored after reload:', names);
   // Smoke (the dropped .nes and Smoke.zip share one CRC: kept once, newest name), Two.zip: Second, Mapper Five.
-  if (names.length !== 4 || !names.includes('Two.zip: Second')) fail('expected 4 stored ROMs');
+  if (names.length !== 5 || !names.includes('Two.zip: Second')) fail('expected 5 stored ROMs');
+  await page.click('#rom-list li:has-text("Counter") .play'); await page.waitForTimeout(800);
+  sav = await exportSav();
+  console.log('battery save after a reload and a new start:', sav[0]);
+  if (sav[0] !== 2) fail('the battery save was not restored after a reload');
+  const imported = Buffer.alloc(8192); imported[0] = 40;
+  await page.$eval('#drawer', (d) => { d.hidden = false; });
+  await page.setInputFiles('#import-sav', {name: 'Counter.sav', mimeType: 'application/octet-stream', buffer: imported});
+  await page.waitForTimeout(500);
+  console.log('import:', await page.textContent('#status'));
+  await page.$eval('#drawer', (d) => { d.hidden = true; });
+  sav = await exportSav();
+  if (sav[0] !== 41) fail('the imported .sav was not used (expected 41, got ' + sav[0] + ')');
+  await page.$eval('#drawer', (d) => { d.hidden = false; });
+  await page.setInputFiles('#import-sav', {name: 'Wrong.sav', mimeType: 'application/octet-stream', buffer: Buffer.alloc(100)});
+  await page.waitForTimeout(300);
+  if (!/has 100 bytes/.test(await page.textContent('#status'))) fail('a wrong-size .sav was not refused');
+  await page.$eval('#drawer', (d) => { d.hidden = true; });
   await page.click('#rom-list li:has-text("Own Sunsoft") .play'); await page.waitForTimeout(800);
   console.log('stored unknown dump:', await page.textContent('#status'), '| chooser shown:', await page.isVisible('#board-choice'));
   if (await page.isVisible('#board-choice') || !/Playing Own Sunsoft/.test(await page.textContent('#status'))) fail('the chosen board was not remembered');
@@ -126,7 +162,7 @@ const server = http.createServer((q, r) => {
   await page.click('#rom-list li:has-text("Mapper Five") .remove'); await page.waitForTimeout(500);
   const after = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('after remove:', after);
-  if (after.length !== 3) fail('remove did not work');
+  if (after.length !== 4) fail('remove did not work');
   // Phone
   const phone = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
   const p2 = await phone.newPage();

@@ -252,6 +252,19 @@ EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
     }
 }
 
+// Battery saves (docs/save-ram.md): the page keeps the bytes in IndexedDB keyed
+// by the PRG+CHR CRC, loads them right after matnes_load*, and writes them back
+// when matnes_battery_dirty() says the game changed its RAM.
+EMSCRIPTEN_KEEPALIVE int matnes_has_battery() { return session.hasBatteryRam() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int matnes_battery_dirty() { return session.batteryRamDirty() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE const uint8_t *matnes_battery_ram() { return session.batteryRam().data(); }
+EMSCRIPTEN_KEEPALIVE unsigned matnes_battery_size() { return static_cast<unsigned>(session.batteryRam().size()); }
+EMSCRIPTEN_KEEPALIVE void matnes_battery_saved() { session.markBatteryRamSaved(); }
+// 1 when the bytes fit the board's battery RAM and were copied in.
+EMSCRIPTEN_KEEPALIVE int matnes_load_battery(const uint8_t *data, unsigned size) {
+    return data && session.loadBatteryRam(std::span<const uint8_t>(data, size)) ? 1 : 0;
+}
+
 // 1 when the .nes is a mapper 69 dump the profile table does not know: the page
 // asks for the board and region and loads with matnes_load_explicit.
 EMSCRIPTEN_KEEPALIVE int matnes_needs_board_choice(const char *data, unsigned size) {
