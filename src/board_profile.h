@@ -26,11 +26,13 @@ struct BoardProfile {
 };
 
 // A manual choice for dumps that cannot be identified (CLI/web selection).
+// Unset fields come from an NES 2.0 header (timing byte 12, RAM shifts in
+// byte 10); without one, region must be given and RAM defaults to 8 KiB.
 struct ExplicitProfile {
     BoardType type = BoardType::Fme7;
-    Region region = Region::Ntsc;
-    std::size_t prgRamSize = 8 * 1024;
-    bool battery = false;
+    std::optional<Region> region;
+    std::optional<std::size_t> prgRamSize;
+    std::optional<bool> battery;
 };
 
 // Thrown when a mapper 69 dump is not a known reference board and no explicit
@@ -46,6 +48,8 @@ uint32_t crc32(std::string_view bytes, uint32_t previous = 0);
 uint32_t prgChrCrc32(const cartrige::RomData &rom);
 
 std::optional<BoardProfile> knownBoardProfile(uint32_t prgChrCrc);
+// NES 2.0 timing NTSC/PAL as a region hint; none for iNES 1.0, multi or Dendy.
+std::optional<Region> headerRegion(const cartrige::RomData &rom);
 BoardProfile selectBoardProfile(const cartrige::RomData &rom,
                                 const std::optional<ExplicitProfile> &chosen = std::nullopt);
 
