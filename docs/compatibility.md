@@ -6,7 +6,8 @@ it into `.tmp/compat-roms` (outside git), and `tools/compat-run` runs it.
 
 ```sh
 python3 -I tools/compat-fetch                 # nes-test-roms + homebrew releases
-python3 -I tools/compat-run --out build/compat # about 80 s with 16 jobs
+python3 -I tools/compat-run --out build/compat # about 90 s with 16 jobs
+python3 -I tools/compat-run --sprite-limit off --out build/compat-nolimit
 ```
 
 `compat-run` writes `build/compat/results.json`, `matrix.md` and
@@ -107,8 +108,23 @@ Investigated, not emulator bugs:
 
 Cartridge loader: mapper 28 (Action 53), NROM-368 and AxROM with one
 mirrored 16 KiB bank now load. `other/test28.nes` stops at test 2 ("This
-mapper has a bus conflict"; see [mappers](mappers.md)); `other/LINUSMUS.NES`
+mapper has a bus conflict"); neither a no-conflict nor an AND-with-ROM model
+passes it, see [mappers](mappers.md); `other/LINUSMUS.NES`
 is not an iNES file (expected).
+
+Older blargg ROMs (2005) only show their result on screen, so the matrix
+calls them "static"; they keep the result code at `$F8` (1 = passed, 2 or
+more = the failing test). After 1200 pictures: `sprite_hit_tests` 1-11,
+`vbl_nmi_timing` 1-7, `branch_timing_tests` 1-3, `sprite_overflow_tests`
+1, 2, 4, 5 and `mmc3_irq_tests` 1-4 and 6 give 1. Open:
+`sprite_overflow_tests/3.Timing` gives 5 (overflow flag timing, PPU), and
+`pal_apu_tests/08.irq_timing` gives 2 when run with `--region pal` (the
+harness runs them as NTSC, where 04-11 fail as expected).
+`mmc3_irq_tests/5.MMC3_rev_A` gives 3, as expected for a revision B MMC3.
+
+With `--sprite-limit off` (all sprites drawn) only `other/S0.NES`,
+`other/SPRITE.NES` and `spritecans-2011` give different pictures, all of
+them sprite-heavy by design; no draw-order artefacts were found.
 
 No frontend issues were found headlessly; the web build runs the same core.
 
