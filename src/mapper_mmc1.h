@@ -33,6 +33,7 @@ public:
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
+    std::span<uint8_t> workRam() override { return _prgRam; }
     const uint8_t *chrWindow(uint16_t address) const override {
         return chrData() + _chrOffset[(address >> 12) & 1u] + (address & 0x0c00u);
     }

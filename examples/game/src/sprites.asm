@@ -31,9 +31,9 @@ draw_all:
     JSR draw_player
     JSR draw_boss
     JSR draw_shots
-    JSR draw_actors
-    JSR draw_bullets
-    ; Hide the remaining sprites.
+    JSR draw_actors   ; Also draws the bullets, before the explosions.
+; Hides the shadow-OAM sprites after oam_ptr.
+oam_finish:
     LDA oam_full
     BNE @done
     LDY oam_ptr

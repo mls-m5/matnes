@@ -54,7 +54,7 @@ oam_ptr = $0F         ; Next free byte in shadow OAM.
 
 frame = $10
 nmi_ready = $11
-state = $12           ; 0 title, 1 playing, 2 end screen (victory, game over)
+state = $12           ; 0 title, 1 playing, 2 end screen, 3 password
 buttons = $13
 prev_buttons = $14
 pressed = $15
@@ -116,6 +116,11 @@ boss_room = $9A       ; 2 bytes: camera x the boss fight locks to.
 draw_pass = $9C       ; draw_actors: pass, first slot, slots left.
 draw_rot = $9D
 draw_count = $9E
+end_score = $9F       ; End screen shows the score (1) or not (0).
+pw_letters = $A0      ; Password screen: four letters 0-25 ...
+pw_cursor = $A4       ; ... and the one being changed.
+ovf_frames = $A5      ; Play frames with more than 8 sprites on a line
+                      ; (PPU sprite overflow flag), for tests.
 
 cam_lo = $30
 cam_hi = $31
@@ -258,8 +263,13 @@ main_loop:
     JMP @frame_done
 @play:
     CMP #2
-    BNE @game
+    BNE @password
     JSR victory_update
+    JMP @frame_done
+@password:
+    CMP #3
+    BNE @game
+    JSR password_update
     JMP @frame_done
 @game:
     JSR game_update
@@ -279,6 +289,14 @@ nmi:
     PHA
     TYA
     PHA
+    LDA state         ; Count play frames with a sprite overflow.
+    CMP #1
+    BNE @no_count
+    LDA PPUSTATUS     ; Bit 5: overflow in the frame just drawn.
+    AND #$20
+    BEQ @no_count
+    INC ovf_frames
+@no_count:
     LDA nmi_ready
     BNE @ready
     LDA state
@@ -316,6 +334,7 @@ irq:
 
 .include "src/video.asm"
 .include "src/title.asm"
+.include "src/password.asm"
 .include "src/input.asm"
 .include "src/level.asm"
 .include "src/player.asm"

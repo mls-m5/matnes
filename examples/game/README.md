@@ -23,7 +23,7 @@ and sound effects come from a small sound driver of its own; Start pauses.
 | B | Spark forwards, at most three at a time |
 | Hold B ~1 s, release | Charged shot (3 damage, passes through enemies) |
 | Start | Pause (in the attract demo: stop it and start playing) |
-| Select | Prints a `STATUS` line on the debug port (for tests) |
+| Select | On the title: the password screen. In play: prints a `STATUS` line on the debug port (for tests) |
 
 - **Energy**: 8 steps, shown as four bars top left with the number of lives
   beside them; the score is below. A hit gives 90 frames of blinking
@@ -67,10 +67,17 @@ and sound effects come from a small sound driver of its own; Start pauses.
   dangerous, the top of the block is not), then opens for about 1.7 seconds.
   Only the open eye takes damage, and it is too high to hit from the floor:
   jump from the block up onto the ceiling plate, shoot, and drop back before
-  the next spread. Winning ends the game: "YOU SWITCHED OFF THE CORE!", then
-  the title.
-- **Sound**: the melody (original, E minor, eight bars) plays on pulse 2 and
-  the triangle, faster in the boss room, with a fanfare after the win. The
+  the next spread. Winning ends the game: "YOU SWITCHED OFF THE CORE!", the
+  credits, then the title.
+- **Passwords**: each LEVEL n CLEAR screen shows the password of the next
+  level (level 2 BOOT, level 3 GLOW). Select on the title opens the password
+  screen: up/down change the blinking letter, left/right move, Start checks
+  the word (a wrong one clanks) and B goes back. A password starts its level
+  with three lives, no score and the magnet boots.
+- **Sound**: the title theme (original, A minor) plays on the title, password
+  and credits screens; the level melody (original, E minor, eight bars) plays
+  on pulse 2 and the triangle, faster in the boss rooms, with a fanfare after
+  a win. The
   effects (jump, shot, hit, explosion, damage, pickup, checkpoint, death,
   rumbling ceiling, bounce, pause) use pulse 1 and noise and never cut the
   music. Pitches come from an NTSC or a PAL table; the region is measured at
@@ -104,17 +111,19 @@ the game reports events on stderr:
 | `CHECKPOINT X= Y=` | New restart point |
 | `DEATH L=ll X= Y=`, `RESPAWN X= Y= E=ee`, `GAMEOVER SCORE=...` | Death (lives left), restart, game over |
 | `PAUSE` / `RESUME` | Start during play |
+| `PASSWORD`, `PASSWORD OK`, `PASSWORD WRONG` | The password screen opened, a word accepted (then `LEVEL n`) or rejected |
 | `LEVEL n`, `EXIT X=xxxx` | A new level begins, Bitt reached the level's exit |
 | `PICK M`, `MAGNET ON X= Y=`, `MAGNET OFF X= Y=` | Magnet boots picked up, Bitt sticks to / lets go of a magnet plate |
 | `BOSS START`, `BOSS STUCK X=`, `BOSS OPEN`, `BOSS HIT HP=hh`, `BOSS DOWN SCORE=`, `WIN SCORE=` | The boss fights (STUCK: The Drill, OPEN: the Core's shield) |
-| `STATUS E= L= BOLTS= SCORE= LAG= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw) |
+| `STATUS E= L= BOLTS= SCORE= LAG= OVF= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw), `OVF` play frames where the PPU saw more than 8 sprites on a line |
 
 ## Files
 
 - `rostbit.asm` – memory map (zero page, the current level's `lvl_*` entry,
   object tables at `$0500`, spawn flags at `$0600`, boss at `$0700`), reset,
   main loop and NMI (OAM DMA, column, scroll, sound).
-- `src/video.asm`, `src/title.asm` (title and end screens), `src/input.asm`
+- `src/video.asm`, `src/title.asm` (title, end screens and credits),
+  `src/password.asm` (the password screen), `src/input.asm`
   (pad and demo input), `src/level.asm` (metatiles, column streaming, camera,
   collision, `load_level`), `src/player.asm` (movement, jumps, magnet boots,
   sprites), `src/events.asm`
@@ -153,15 +162,24 @@ the game reports events on stderr:
 
 `test/rostbit_game.cmake` (CTest `rostbit_game`) replays
 `test/rostbit-game.mnr`, the whole game from the title through both levels to
-the won game and back to the title (9200 frames, all three levels), in NTSC
-and PAL and
+the won game, the credits and back to the title (9300 frames, all three
+levels), in NTSC and PAL and
 compares every debug line with `test/rostbit-game.events`. It waits eight
 platform cycles at the wide pit before crossing, uses every magnet-boot
 situation of level 2, fights the Core from the ceiling plate and checks the
-three end screens with a pixel. The `STATUS`
+end screens and the credits with a pixel. `test/rostbit.cmake` also plays
+`test/rostbit-password.mnr`: a wrong password, then GLOW to level 3. The `STATUS`
 lines show that LAG only grows by the level redraws. The web smoke test
 replays the same recording in WASM to the LEVEL 1 CLEAR screen. The sound can
 be inspected with `matnes-check frames --play ... --wav sound.wav`.
+
+**8 sprites per line.** The game is made for the hardware limit (on by
+default in matnes-check, so the tests see it). Shadow OAM is filled in
+priority order: HUD, Bitt, the boss, shots, enemies and items (starting at a
+slot that rotates every frame), enemy bullets, explosions last. When a line
+overflows, explosions and then sparks or actors flicker, but the HUD, Bitt
+and the bosses never disappear. Neighbouring moving platforms sit on
+different rows so that at most 8 platform sprites share a line.
 
 Enemies run on `tick` (frames since the last start), not on the global frame
 counter, so NTSC and PAL give exactly the same course of events.
@@ -185,6 +203,7 @@ Graphics (pattern table 1, sprites):
 | `$44–$47` | falling rock 16×16 |
 | `$50–$59` | digits 0–9 for the HUD |
 | `$5A–$5E` | "PAUSE" |
+| `$D0–$E9` | letters A–Z (password screen) |
 | `$60–$6F` / `$70–$7F` | The Drill 32×32, two frames (the drill turns), row by row |
 | `$80–$8F` / `$90–$9F` | the Core 32×32: shield closed / eye open |
 

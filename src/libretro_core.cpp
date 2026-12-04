@@ -300,12 +300,20 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
 RETRO_API void retro_cheat_reset(void) {}
 RETRO_API void retro_cheat_set(unsigned, bool, const char *) {}
 
+// SYSTEM_RAM: the 2 KiB internal RAM. SAVE_RAM: battery-backed work RAM
+// only (the frontend keeps it as .srm), none for boards without a battery.
 RETRO_API void *retro_get_memory_data(unsigned id) {
-    if (id != RETRO_MEMORY_SYSTEM_RAM || !core || !core->session.loaded()) return nullptr;
-    return core->session.mutableMachine()->systemRam().data();
+    if (!core || !core->session.loaded()) return nullptr;
+    auto *machine = core->session.mutableMachine();
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return machine->systemRam().data();
+    if (id == RETRO_MEMORY_SAVE_RAM && machine->cartridge().hasBatteryRam()) return machine->mutableCartridge().mutableWorkRam().data();
+    return nullptr;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
-    if (id != RETRO_MEMORY_SYSTEM_RAM || !core || !core->session.loaded()) return 0;
-    return core->session.mutableMachine()->systemRam().size();
+    if (!core || !core->session.loaded()) return 0;
+    auto *machine = core->session.mutableMachine();
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return machine->systemRam().size();
+    if (id == RETRO_MEMORY_SAVE_RAM && machine->cartridge().hasBatteryRam()) return machine->cartridge().batteryRam().size();
+    return 0;
 }

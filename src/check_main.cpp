@@ -9,6 +9,7 @@
 #include "debug_tools.h"
 #include "savestate.h"
 #include "recording.h"
+#include "save_ram.h"
 #include "audio_output.h"
 
 #include <algorithm>
@@ -205,6 +206,7 @@ struct RecordingOptions {
     std::string_view wavPath; // Optional mono 16-bit 48 kHz WAV of the APU output.
     std::string_view wavMix = "all"; // all, apu (expansion muted) or 5b (expansion solo).
     float expansionLevel = matnes::audio::defaultExpansionLevel;
+    std::string_view savPath; // Battery RAM file: loaded before, written after if changed.
 };
 
 constexpr unsigned wavRate = 48000;
@@ -275,6 +277,15 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         out.romCrc = matnes::prgChrCrc32(machine.cartridge().rom());
         out.region = machine.timing().region;
     }
+    if (!recording.savPath.empty()) {
+        if (!machine.cartridge().hasBatteryRam()) throw std::invalid_argument("--sav: this board has no battery-backed RAM");
+        if (const auto bytes = matnes::readSaveRam(std::string(recording.savPath))) {
+            if (!machine.mutableCartridge().loadBatteryRam(*bytes)) {
+                throw std::runtime_error("--sav: the file has " + std::to_string(bytes->size()) + " bytes, the board " +
+                                         std::to_string(machine.cartridge().batteryRam().size()));
+            }
+        }
+    }
     std::unique_ptr<matnes::audio::PcmGenerator> pcm;
     WavTap wavTap;
     std::vector<int16_t> wav;
@@ -323,6 +334,11 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
     }
     machine.setCycleListener(nullptr);
     writePpm(*ppu, path);
+    const bool savWritten = !recording.savPath.empty() && machine.cartridge().batteryRamDirty();
+    if (savWritten) {
+        matnes::writeSaveRam(std::string(recording.savPath), machine.cartridge().batteryRam());
+        machine.mutableCartridge().markBatteryRamSaved();
+    }
     if (pcm) writeWav(wav, std::string(recording.wavPath));
     if (recordInput) {
         out.frames = frames - recording.recordStart;
@@ -333,6 +349,7 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
               << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path;
     if (recordInput) std::cerr << " recorded=" << recording.recordPath << " changes=" << out.changes.size();
     if (pcm) std::cerr << " wav=" << recording.wavPath << " samples=" << wav.size();
+    if (savWritten) std::cerr << " sav=" << recording.savPath;
     std::cerr << '\n';
     return 0;
 }
@@ -365,7 +382,7 @@ int main(int argc, char **argv) {
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
                                         "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]] "
-                                        "[--wav OUT.wav [--wav-mix all|apu|5b] [--exp-level 0-2]]\n"
+                                        "[--wav OUT.wav [--wav-mix all|apu|5b] [--exp-level 0-2]] [--sav FILE.sav]\n"
                                         "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
@@ -427,6 +444,8 @@ int main(int argc, char **argv) {
             } else if (option == "--wav-mix") {
                 if (value != "all" && value != "apu" && value != "5b") throw std::invalid_argument("--wav-mix must be all, apu or 5b");
                 recording.wavMix = value;
+            } else if (option == "--sav") {
+                recording.savPath = value;
             } else if (option == "--exp-level") {
                 const float level = std::stof(std::string(value));
                 if (!(level >= 0.0f && level <= matnes::audio::maxExpansionLevel))
@@ -468,6 +487,9 @@ int main(int argc, char **argv) {
         }
         if (!recording.wavPath.empty() && command != "frames") {
             throw std::invalid_argument("--wav is a frames option");
+        }
+        if (!recording.savPath.empty() && command != "frames") {
+            throw std::invalid_argument("--sav is a frames option");
         }
         if (command == "state-verify") {
             if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||

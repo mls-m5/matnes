@@ -1016,6 +1016,7 @@ draw_actors:
     BNE @loop
     LDA draw_pass
     BNE @done
+    JSR draw_bullets  ; Bullets before the explosions.
     INC draw_pass
     JMP @pass
 @done:

@@ -27,12 +27,13 @@ period_hi_pal:
 SONG_MINE = 0
 SONG_BOSS = 1
 SONG_WIN = 2
+SONG_TITLE = 3
 song_tempo:
-    .byte 10, 8, 8
+    .byte 10, 8, 8, 12
 song_lead:
-    .word song_mine_lead, song_boss_lead, song_win_lead
+    .word song_mine_lead, song_boss_lead, song_win_lead, song_title_lead
 song_bass:
-    .word song_mine_bass, song_boss_bass, song_win_bass
+    .word song_mine_bass, song_boss_bass, song_win_bass, song_title_bass
 song_mine_lead:
     .byte $1D, $02, $20, $01, $22, $01, $24, $02, $22, $01, $20, $01, $1F, $02, $1B, $01
     .byte $1D, $01, $1F, $04, $20, $02, $22, $01, $24, $01, $27, $02, $25, $01, $24, $01
@@ -62,6 +63,17 @@ song_win_lead:
     .byte $00, $02, $FE, $00
 song_win_bass:
     .byte $11, $03, $18, $03, $1D, $02, $1B, $02, $1D, $02, $00, $04, $FE, $00
+song_title_lead:
+    .byte $22, $02, $25, $02, $29, $04, $27, $02, $25, $02, $24, $04, $22, $02, $25, $02
+    .byte $29, $02, $2C, $02, $2A, $04, $29, $04, $27, $02, $2A, $02, $2E, $04, $2C, $02
+    .byte $2A, $02, $29, $04, $27, $02, $25, $02, $24, $02, $20, $02, $22, $06, $00, $02
+    .byte $FF, $00
+song_title_bass:
+    .byte $16, $02, $22, $02, $16, $02, $1D, $02, $16, $02, $22, $02, $16, $02, $1D, $02
+    .byte $12, $02, $1E, $02, $12, $02, $19, $02, $12, $02, $1E, $02, $12, $02, $19, $02
+    .byte $0F, $02, $1B, $02, $0F, $02, $16, $02, $0F, $02, $1B, $02, $0F, $02, $16, $02
+    .byte $11, $02, $1D, $02, $11, $02, $18, $02, $11, $02, $1D, $02, $11, $02, $18, $02
+    .byte $FF, $00
 ; Sound effects: frame count, then 3 bytes per frame. Pulse 1: $4000,
 ; $4002, $4003. Noise: $400C, $400E, 0.
 SFX_JUMP = 1

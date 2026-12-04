@@ -21,6 +21,23 @@ builds it. The core links a position-independent copy of the core library
 exports only the `retro_*` functions. The same CMake build makes the
 `.dll`/`.dylib` on Windows/macOS and the Pi's `.so` (aarch64).
 
+### Raspberry Pi 4 (aarch64)
+
+Cross-compile with the PI1 toolchain (docs/raspberry-pi.md), dynamically
+linked so the core can be loaded (`MATNES_STATIC` must stay off for it):
+
+```sh
+cmake -S . -B build/pi -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
+  -DMATNES_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/pi --target matnes_libretro   # build/pi/matnes_libretro.so
+```
+
+Checked under qemu (aarch64, g++ 12): the `.so` exports only the 25
+`retro_*` functions and needs only libc, libm, libstdc++ and libgcc_s; the
+CTest `libretro` and the full suite pass; Mega Man 2 (USA) driven through
+the aarch64 core gives a picture 900 byte-identical to the x86 core.
+Copy it to `~/.config/retroarch/cores/` on the Pi.
+
 ## Behaviour
 
 - `retro_run`: reads both joypads, steps exactly one picture, sends the
@@ -36,8 +53,9 @@ exports only the `retro_*` functions. The same CMake build makes the
   leaves the running game untouched.
 - Memory: `RETRO_MEMORY_SYSTEM_RAM` and a memory map of the 2 KiB internal
   RAM at `$0000-$07FF` (mirrored to `$1FFF`), for cheats and
-  RetroAchievements. Cartridge work RAM is not exposed (no battery saves
-  yet); `retro_cheat_set` codes are not applied.
+  RetroAchievements. `RETRO_MEMORY_SAVE_RAM` is the battery-backed work RAM
+  of battery boards (RetroArch stores it as `.srm`); `retro_cheat_set`
+  codes are not applied.
 
 ## Core options
 

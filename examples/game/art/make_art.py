@@ -415,6 +415,9 @@ put_block(1, 0xa1, boom(16, 1), 2)
 for frame, first in ((2, 0xa5), (3, 0xae), (4, 0xb7), (5, 0xc0)):
     put_block(1, first, boom(24, frame), 3)
 
+for i in range(26):  # Sprite letters A-Z ($D0-$E9) for the password screen.
+    ch = chr(ord('A') + i)
+    put_tile(1, 0xd0 + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])
 for i, ch in enumerate('PAUSE'):  # Pause text as sprites ($5A-$5E).
     put_tile(1, 0x5a + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])
 for digit in range(10):
