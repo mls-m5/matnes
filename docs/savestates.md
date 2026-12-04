@@ -4,7 +4,7 @@
 `src/savestate.h` save and restore the whole machine mid-run, even
 in the middle of an instruction or an OAM DMA.
 
-## Format (version 4; older versions had different DMC/DMA fields and are rejected)
+## Format (version 6; older versions had different DMC/DMA, PPU read and latch fields and are rejected)
 
 All little endian:
 
@@ -19,7 +19,8 @@ All little endian:
 - `CPU `: registers, microstep and instruction latches, interrupt lines and
   latches, cycle counters, open bus and 2 KiB RAM.
 - `MACH`: the machine's clocks, regional PPU clock phase, stall and OAM DMA state.
-- `PPU `: registers, v/t/x/w, OAM, palette, CIRAM, raster position,
+- `PPU `: registers, the I/O latch with the frame number each of its bits was
+  last driven (u64 × 8, version 6), v/t/x/w, OAM, palette, CIRAM, raster position,
   shift registers, sprite pipeline, vblank/NMI window and both index images
   (the RGB images are rebuilt from them).
 - `APU `: all channels, frame counter with delayed write, IRQ flags and
