@@ -237,6 +237,11 @@ private:
     bool _skipDot = false;
     unsigned _vblankAge = 0;       // Dots processed since the flag was set.
     bool _suppressVblank = false;  // $2002 read one dot before the flag would set.
+    // A $2007 read right after another (e.g. the dummy read of LDA $20F7,X)
+    // returns the previous read's value: the read buffer has not been
+    // refilled yet. Refill and increment still happen (double_2007_read).
+    uint8_t _dataReadCooldown = 0; // PPU dots until a new $2007 read sees the buffer.
+    uint8_t _lastDataValue = 0;
 
     IndexFrame _working{};
     IndexFrame _completed{};

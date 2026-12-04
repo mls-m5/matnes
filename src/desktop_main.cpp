@@ -599,7 +599,14 @@ int run(const Options &options) {
                     audioOut.clear();
                 }
             } else {
-                session.advance(seconds()); // Emulate first, then present the newest whole picture.
+                // Emulate first, then present the newest whole picture. With
+                // --exit-after the count is exact: never run past it.
+                const int limit = options.exitAfter == 0
+                                      ? matnes::FramePacer::maxPerCallback
+                                      : static_cast<int>(std::min<uint64_t>(
+                                            matnes::FramePacer::maxPerCallback,
+                                            options.exitAfter - std::min(options.exitAfter, session.pictureNumber())));
+                session.advance(seconds(), limit);
             }
             timing.emulate.add((seconds() - emulateStart) * 1000);
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());

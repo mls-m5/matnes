@@ -69,9 +69,16 @@ struct Rig {
         }
         return false;
     }
+    // Real CPU code spends 8 CPU cycles (24 dots) on two $2006 writes; let the
+    // PPU see that time so back-to-back register calls are not "double reads".
+    void settle(int dots = 24) {
+        auto &cartridge = const_cast<Cartridge &>(machine->cartridge());
+        for (int i = 0; i < dots; ++i) ppu->clockDot(cartridge);
+    }
     void setAddress(uint16_t address) {
         ppu->writeRegister(6, static_cast<uint8_t>(address >> 8));
         ppu->writeRegister(6, static_cast<uint8_t>(address & 0xff));
+        settle();
     }
 };
 }
@@ -155,6 +162,7 @@ TEST_CASE("PPUDATA steps 1 or 32 by PPUCTRL and writes CHR-RAM but never CHR-ROM
     EXPECT_EQ(rom.ppu->peekVram(0x0010), 0x77);
     rom.setAddress(0x0010);
     rom.ppu->readRegister(7);
+    rom.settle();
     EXPECT_EQ(rom.ppu->readRegister(7), 0x77); // Buffered CHR read.
 }
 
@@ -195,6 +203,20 @@ TEST_CASE("OAM address and data wrap; write-only registers read back the PPU lat
     EXPECT_EQ(rig.ppu->readRegister(0), 0x5a);
     EXPECT_EQ(rig.ppu->readRegister(5), 0x5a);
     EXPECT_EQ(rig.ppu->peekRegister(6).value(), 0x5a);
+}
+
+TEST_CASE("A $2007 read right after another returns the previous value but still refills and increments") {
+    Rig rig(nrom({0x4c, 0x00, 0xc0}, false));
+    rig.setAddress(0x2000);
+    for (uint8_t v : {0x11, 0x22, 0x33, 0x44}) rig.ppu->writeRegister(7, v);
+    rig.setAddress(0x2001);
+    rig.ppu->readRegister(7);                     // Buffer = $22.
+    rig.settle();
+    EXPECT_EQ(rig.ppu->readRegister(7), 0x22);    // Normal: buffer, then refill $33.
+    EXPECT_EQ(rig.ppu->peekRegister(7).value(), 0x22); // Within the window: same value again.
+    EXPECT_EQ(rig.ppu->readRegister(7), 0x22);    // Back-to-back: stale value, refill $44 from $2003.
+    EXPECT_EQ(rig.ppu->scroll().v, 0x2004);
+    EXPECT_EQ(rig.ppu->readBuffer(), 0x44);
 }
 
 TEST_SUIT_END
