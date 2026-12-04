@@ -23,6 +23,7 @@
 - [x] Få projektets assembler att generera korrekta 6502-bytes och bygg en komplett mapper 0-ROM från `.asm` med etiketter och resetvektor. Se [ASM1–ASM3 i spelroadmapen](docs/sunsoft-roadmap.md#verktygsspår-bygg-egna-nes-romar-med-projektets-assembler).
 - [ ] Bygg ut assemblern (uttryck, konstanter, include/incbin, CHR-grafik) och skriv ett eget plattformsspel, [Rostbit](docs/game-design.md), som körs på emulatorn. Se ASM4, ASM5 och SPEL1–SPEL3 i spelroadmapen.
 - [ ] Felsökning: debugutskrifter till terminalen, symbolfil, brytpunkter och minnesdump huvudlöst (DBG1), sedan en felsökningsvy med minne, PPU och mapper i native och webb (DBG2).
+- [ ] Spara och ladda hela maskinens tillstånd, spela in och spela upp input per bild, minnesdumpar, snabbspar, spola tillbaka och RAM-sökning (ST1–ST3).
 - [ ] Egna små test-ROM:ar per funktion (TROM) och en förladdad demo i webbversionen (WEBBDEMO).
 
 ## 3. Få bild, kontroller och grundljud
