@@ -26,6 +26,7 @@ add_library(matnes_core STATIC
     src/png_indexed.cpp
     src/chr_tiles.cpp
     src/savestate.cpp
+    src/recording.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
@@ -142,6 +143,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             apu2a03
             debug_tools
             savestate
+            recording
             chr
             assembler_nrom
             timing

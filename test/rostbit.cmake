@@ -10,7 +10,11 @@ function(pixel ppm x y out)
 endfunction()
 
 function(run_frames name frames out_events)
-    execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames ${frames} --ppm "${WORK}/${name}.ppm"
+    set(count --frames ${frames})
+    if(frames EQUAL 0)
+        set(count) # Length comes from --play.
+    endif()
+    execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" ${count} --ppm "${WORK}/${name}.ppm"
         --debug-port ${ARGN}
         RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 120)
     if(NOT status EQUAL 0)
@@ -71,4 +75,31 @@ execute_process(COMMAND "${CHECK}" state-verify --rom "${ROM}" --frames 200 --mo
     RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 120)
 if(NOT status EQUAL 0 OR NOT stdout MATCHES "state-verify frames=200 more=100 bytes=[0-9]+ hash=([0-9A-F]+) replay=([0-9A-F]+) OK")
     message(FATAL_ERROR "state-verify failed: ${status} ${stdout}${stderr}")
+endif()
+
+# ST2: record a controller session, play it back (same events and picture),
+# then record from picture 120 with an embedded savestate and replay that.
+run_frames(record 300 recorded --hold 10-11:start --hold 20-250:right --hold 60-90:a --hold 150-160:a
+    --record "${WORK}/session.mnr")
+file(READ "${WORK}/session.mnr" session)
+if(NOT session MATCHES "^MATNES-RECORDING 1\nrom-crc [0-9A-F]+\nregion ntsc\nemulator [^\n]+\nstart cold\nframes 300\n.*\n9 08 00\n11 00 00\n19 80 00\n59 81 00\n")
+    message(FATAL_ERROR "Unexpected recording:\n${session}")
+endif()
+run_frames(replay 0 replayed --play "${WORK}/session.mnr")
+string(REGEX REPLACE "frames=[^\n]*\n" "" recorded_events "${recorded}")
+string(REGEX REPLACE "frames=[^\n]*\n" "" replayed_events "${replayed}")
+file(SHA256 "${WORK}/record.ppm" recorded_picture)
+file(SHA256 "${WORK}/replay.ppm" replayed_picture)
+if(NOT recorded_events STREQUAL replayed_events OR NOT recorded_picture STREQUAL replayed_picture)
+    message(FATAL_ERROR "Playback differs:\n${recorded_events}\n--\n${replayed_events}")
+endif()
+run_frames(partial 300 ignored --play "${WORK}/session.mnr" --record "${WORK}/partial.mnr" --record-start 120)
+file(READ "${WORK}/partial.mnr" partial)
+if(NOT partial MATCHES "\nstart state [A-Za-z0-9+/=]+\nframes 180\n")
+    message(FATAL_ERROR "Recording from a savestate lacks its state: ${partial}")
+endif()
+run_frames(from_state 0 ignored --play "${WORK}/partial.mnr")
+file(SHA256 "${WORK}/from_state.ppm" state_picture)
+if(NOT state_picture STREQUAL recorded_picture)
+    message(FATAL_ERROR "Playback from an embedded savestate ends on a different picture")
 endif()
