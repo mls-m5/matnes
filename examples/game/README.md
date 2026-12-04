@@ -180,7 +180,7 @@ Graphics (pattern table 1, sprites):
 | `$34` / `$35` / `$36` | enemy bullet / bolt / battery |
 | `$37` / `$38` | checkpoint lamp (top, post) |
 | `$39` | magnet boots item |
-| `$3B–$3E` | explosion 16×16 |
+| `$A0–$C8` | explosion: six frames (1×1, 2×2, then 3×3 sprites) |
 | `$40–$42` | HUD energy: 2, 1, 0 filled steps per sprite |
 | `$44–$47` | falling rock 16×16 |
 | `$50–$59` | digits 0–9 for the HUD |

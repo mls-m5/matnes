@@ -3,9 +3,9 @@
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
 
 ; "JUMP k X=xxxx Y=yy" with k = tmp0 (G ground, C coyote, B buffered).
-event_jump:    LDA #SFX_JUMP
+event_jump:
+    LDA #SFX_JUMP
     JSR play_sfx
-
     LDA #<event_jump_text
     LDX #>event_jump_text
     JSR dbg_print
@@ -60,14 +60,14 @@ event_end:
     JMP dbg_newline
 
 ; "FIRE k X=xxxx Y=yy" with k = S (spark) or C (charged); X = shot slot.
-event_fire:    LDA #SFX_SPARK
+event_fire:
+    LDA #SFX_SPARK
     LDY SHOT_KIND,X
     CPY #SHOT_SPARK
     BEQ @sound
     LDA #SFX_CHARGED
 @sound:
     JSR play_sfx
-
     STX tmp4
     LDA #<event_fire_text
     LDX #>event_fire_text
@@ -95,9 +95,9 @@ event_fire:    LDA #SFX_SPARK
     RTS
 
 ; "HIT k HP=hh": actor act_i was hit and survives.
-event_hit:    LDA #SFX_HIT
+event_hit:
+    LDA #SFX_HIT
     JSR play_sfx
-
     LDA #<event_hit_text
     LDX #>event_hit_text
     JSR dbg_print
@@ -113,9 +113,9 @@ event_hit:    LDA #SFX_HIT
     RTS
 
 ; "KILL k X=xxxx SCORE=dddddd": actor act_i destroyed.
-event_kill:    LDA #SFX_EXPLODE
+event_kill:
+    LDA #SFX_EXPLODE
     JSR play_sfx
-
     LDA #<event_kill_text
     LDX #>event_kill_text
     JSR dbg_print
@@ -157,9 +157,9 @@ print_score:
     RTS
 
 ; "HURT E=ee X=xxxx Y=yy"
-event_hurt:    LDA #SFX_HURT
+event_hurt:
+    LDA #SFX_HURT
     JSR play_sfx
-
     LDA #<event_hurt_text
     LDX #>event_hurt_text
     JSR dbg_print
@@ -175,9 +175,9 @@ print_energy:
     JMP dbg_hex
 
 ; "PICK B BOLTS=bb SCORE=dddddd" or "PICK E E=ee"
-event_pick_bolt:    LDA #SFX_BOLT
+event_pick_bolt:
+    LDA #SFX_BOLT
     JSR play_sfx
-
     LDA #<event_pick_bolt_text
     LDX #>event_pick_bolt_text
     JSR dbg_print
@@ -186,9 +186,9 @@ event_pick_bolt:    LDA #SFX_BOLT
     JSR print_score
     JMP dbg_newline
 
-event_pick_energy:    LDA #SFX_ENERGY
+event_pick_energy:
+    LDA #SFX_ENERGY
     JSR play_sfx
-
     LDA #<event_pick_energy_text
     LDX #>event_pick_energy_text
     JSR dbg_print
@@ -204,9 +204,9 @@ event_pick_boots:
     JMP dbg_print
 
 ; "1UP L=ll"
-event_extra_life:    LDA #SFX_1UP
+event_extra_life:
+    LDA #SFX_1UP
     JSR play_sfx
-
     LDA #<event_1up_text
     LDX #>event_1up_text
     JSR dbg_print
@@ -221,9 +221,9 @@ print_lives:
     JMP dbg_hex
 
 ; "CHECKPOINT X=xxxx Y=yy": the restart point moved.
-event_checkpoint:    LDA #SFX_CHECKPOINT
+event_checkpoint:
+    LDA #SFX_CHECKPOINT
     JSR play_sfx
-
     LDA #<event_checkpoint_text
     LDX #>event_checkpoint_text
     JSR dbg_print
@@ -242,9 +242,9 @@ event_checkpoint:    LDA #SFX_CHECKPOINT
     JMP dbg_newline
 
 ; "DEATH L=ll X=xxxx Y=yy" (lives left after this one)
-event_death:    LDA #SFX_DEATH
+event_death:
+    LDA #SFX_DEATH
     JSR play_sfx
-
     LDA #<event_death_text
     LDX #>event_death_text
     JSR dbg_print
@@ -292,9 +292,9 @@ event_status:
     JMP dbg_newline
 
 ; "BOSS STUCK X=xxxx": The Drill drilled itself into a wall.
-event_boss_stuck:    LDA #SFX_RUMBLE
+event_boss_stuck:
+    LDA #SFX_RUMBLE
     JSR play_sfx
-
     LDA #<event_boss_stuck_text
     LDX #>event_boss_stuck_text
     JSR dbg_print
@@ -305,9 +305,9 @@ event_boss_stuck:    LDA #SFX_RUMBLE
     JMP dbg_newline
 
 ; "BOSS HIT HP=hh"
-event_boss_hit:    LDA #SFX_HIT
+event_boss_hit:
+    LDA #SFX_HIT
     JSR play_sfx
-
     LDA #<event_boss_hit_text
     LDX #>event_boss_hit_text
     JSR dbg_print
@@ -316,9 +316,9 @@ event_boss_hit:    LDA #SFX_HIT
     JMP dbg_newline
 
 ; "BOSS DOWN SCORE=dddddd" and "WIN SCORE=dddddd"
-event_boss_down:    LDA #SFX_EXPLODE
+event_boss_down:
+    LDA #SFX_BIG_BOOM
     JSR play_sfx
-
     LDA #<event_boss_down_text
     LDX #>event_boss_down_text
     JSR dbg_print
@@ -367,7 +367,8 @@ event_magnet:
     JMP dbg_newline
 
 ; "PAUSE" / "RESUME"
-event_pause:    LDA #SFX_PAUSE
+event_pause:
+    LDA #SFX_PAUSE
     JSR play_sfx
     LDA paused
     BEQ @resume

@@ -113,6 +113,9 @@ magnet = $97          ; Bitt hangs from a magnet plate.
 spawn_off = $98       ; Byte offset of the spawn entry being handled.
 next_pending = $99    ; End screen leads to the next level (1) or the title (0).
 boss_room = $9A       ; 2 bytes: camera x the boss fight locks to.
+draw_pass = $9C       ; draw_actors: pass, first slot, slots left.
+draw_rot = $9D
+draw_count = $9E
 
 cam_lo = $30
 cam_hi = $31

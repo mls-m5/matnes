@@ -274,11 +274,6 @@ put_tile(1, 0x35, ['........', '..aaa...', '.abbba..', '.ab.ba..', '.abbba..', '
 put_tile(1, 0x36, ['...aa...', '.aaaaaa.', '.abbbba.', '.abccba.', '.abccba.', '.abbbba.', '.aaaaaa.', '........'])  # Battery.
 put_tile(1, 0x37, ['...aa...', '..abba..', '.abccba.', '.acccca.', '.abccba.', '..abba..', '...aa...', '...aa...'])  # Lamp top.
 put_tile(1, 0x38, ['...aa...', '...aa...', '...aa...', '..aaaa..', '..abba..', '.aaaaaa.', '........', '........'])  # Lamp post.
-PUFF = ['................', '......c..c......', '...c..b..b..c...', '....bbcbbcbb....',
-        '..c.bccccccb.c..', '...bccbbbbccb...', '.cbbcb....bcbbc.', '..bcb......bcb..',
-        '..bcb......bcb..', '.cbbcb....bcbbc.', '...bccbbbbccb...', '..c.bccccccb.c..',
-        '....bbcbbcbb....', '...c..b..b..c...', '......c..c......', '................']
-sprite16(0x3b, PUFF)
 put_tile(1, 0x40, ['........', '.cc.cc..', '.cc.cc..', '.cc.cc..', '.cc.cc..', '.cc.cc..', '........', '........'])  # 2 pips.
 put_tile(1, 0x41, ['........', '.cc.aa..', '.cc.aa..', '.cc.aa..', '.cc.aa..', '.cc.aa..', '........', '........'])  # 1 pip.
 put_tile(1, 0x42, ['........', '.aa.aa..', '.aa.aa..', '.aa.aa..', '.aa.aa..', '.aa.aa..', '........', '........'])  # 0 pips.
@@ -373,6 +368,52 @@ def core(open_eye):
 
 put_block(1, 0x80, core(False), 4)
 put_block(1, 0x90, core(True), 4)
+
+
+# Explosion, six frames ($A0-$C8): a small white core (8x8), a fast burst
+# (16x16, 24x24), then the middle goes dark first while the ring fades and
+# sparks fly out (24x24). Frames 0-1 use the grey palette (white), the rest
+# the warm one (yellow 'c', orange 'b', red 'a').
+def boom(size, frame):
+    half = size / 2
+    rows = []
+    for y in range(size):
+        row = ''
+        for x in range(size):
+            dx, dy = x + 0.5 - half, y + 0.5 - half
+            r = (dx * dx + dy * dy) ** 0.5
+            n = noise(x, y, 40 + frame) % 7
+            ch = '.'
+            if frame == 0:
+                ch = 'c' if r < 2.2 else ('b' if r < 3.4 else '.')
+            elif frame == 1:
+                ch = 'c' if r < 4 else ('b' if r < 6.5 else ('a' if r < 7.6 and n < 4 else '.'))
+            elif frame == 2:
+                ch = 'c' if r < 5 else ('b' if r < 8.5 else ('a' if r < 11 and n < 5 else '.'))
+            elif frame == 3:                                    # Hollow centre.
+                if 4 < r < 7:
+                    ch = 'c'
+                elif 7 <= r < 9.5:
+                    ch = 'b'
+                elif 9.5 <= r < 11.5 and n < 4:
+                    ch = 'a'
+            elif frame == 4:
+                if 7.5 < r < 10:
+                    ch = 'b' if n < 3 else ('a' if n < 5 else '.')
+                elif 10.5 < r < 12 and n == 0:
+                    ch = 'c'                                    # Sparks.
+            else:
+                if 9 < r < 12 and n == 0:
+                    ch = 'a' if (x + y) % 3 else 'b'
+            row += ch
+        rows.append(row)
+    return rows
+
+
+put_tile(1, 0xa0, boom(8, 0))
+put_block(1, 0xa1, boom(16, 1), 2)
+for frame, first in ((2, 0xa5), (3, 0xae), (4, 0xb7), (5, 0xc0)):
+    put_block(1, first, boom(24, frame), 3)
 
 for i, ch in enumerate('PAUSE'):  # Pause text as sprites ($5A-$5E).
     put_tile(1, 0x5a + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])
