@@ -127,9 +127,13 @@ menu_cursor = $A8     ; seconds, frames), the best times (3 bytes per
 ta_min = $A9          ; level), a new best, and the slot shown.
 ta_sec = $AA
 ta_frm = $AB
-ta_best = $AC         ; $AC..$B4
-ta_new = $B5
-ta_slot = $B6
+ta_best = $AC         ; $AC..$B7 (four levels)
+ta_new = $B8
+ta_slot = $B9
+lvl_mode = $BA        ; Level mode from level_table: 0 normal, 1 collapse.
+collapse_sub = $BB    ; Collapse (collapse.asm): camera subpixel, start
+collapse_wait = $BC   ; delay, frames to the next falling rock.
+collapse_rock = $BD
 
 cam_lo = $30
 cam_hi = $31
@@ -346,6 +350,7 @@ irq:
 .include "src/title.asm"
 .include "src/password.asm"
 .include "src/timeattack.asm"
+.include "src/collapse.asm"
 .include "src/input.asm"
 .include "src/level.asm"
 .include "src/player.asm"

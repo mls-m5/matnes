@@ -325,15 +325,17 @@ victory_update:
     RTS
 
 clear_texts:
-    .word clear1_texts, clear2_texts
+    .word clear1_texts, clear2_texts, clear3_texts
 clear1_texts:
     .word text_drill, text_clear1, text_score, text_pw2, 0
 clear2_texts:
     .word text_reached, text_clear2, text_score, text_pw3, 0
+clear3_texts:
+    .word text_core, text_clear3, text_score, text_pw4, 0
 credits_texts:
     .word text_name_credits, text_by, text_owner_credits, text_matnes, text_thanks, 0
 victory_texts:
-    .word text_core, text_quiet, text_score, 0
+    .word text_escaped, text_sun, text_score, 0
 game_over_texts:
     .word text_game_over, text_score, 0
 text_drill:
@@ -354,6 +356,18 @@ text_pw2:
 text_pw3:
     .byte >($2000 + 21 * 32 + 9), <($2000 + 21 * 32 + 9)
     .byte "PASSWORD GLOW", 0
+text_pw4:
+    .byte >($2000 + 21 * 32 + 9), <($2000 + 21 * 32 + 9)
+    .byte "PASSWORD DUST", 0
+text_clear3:
+    .byte >($2000 + 13 * 32 + 9), <($2000 + 13 * 32 + 9)
+    .byte "LEVEL 3 CLEAR", 0
+text_escaped:
+    .byte >($2000 + 10 * 32 + 5), <($2000 + 10 * 32 + 5)
+    .byte "YOU ESCAPED THE MINE!", 0
+text_sun:
+    .byte >($2000 + 13 * 32 + 4), <($2000 + 13 * 32 + 4)
+    .byte "BITT SEES THE SUN AGAIN", 0
 text_name_credits:
     .byte >($2000 + 6 * 32 + 12), <($2000 + 6 * 32 + 12)
     .byte "ROSTBIT", 0
@@ -372,8 +386,6 @@ text_thanks:
 text_core:
     .byte >($2000 + 10 * 32 + 3), <($2000 + 10 * 32 + 3)
     .byte "YOU SWITCHED OFF THE CORE!", 0
-text_quiet:
-    .byte >($2000 + 13 * 32 + 5), <($2000 + 13 * 32 + 5)
     .byte "THE MINE SLEEPS AGAIN", 0
 text_game_over:
     .byte >($2000 + 11 * 32 + 11), <($2000 + 11 * 32 + 11)
