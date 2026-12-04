@@ -101,7 +101,8 @@ Investigated, not emulator bugs:
 
 Cartridge loader: mapper 28 (Action 53), NROM-368 and AxROM with one
 mirrored 16 KiB bank now load. `other/test28.nes` stops at test 2 ("This
-mapper has a bus conflict"; see [mappers](mappers.md)); `other/LINUSMUS.NES`
+mapper has a bus conflict"); neither a no-conflict nor an AND-with-ROM model
+passes it, see [mappers](mappers.md); `other/LINUSMUS.NES`
 is not an iNES file (expected).
 
 No frontend issues were found headlessly; the web build runs the same core.
