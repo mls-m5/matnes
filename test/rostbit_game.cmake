@@ -34,8 +34,9 @@ set(rom_crc "${CMAKE_MATCH_1}")
 # platforms stay in view and in step) and the crossing, The Drill (BOSS
 # START/STUCK/HIT/DOWN, WIN). Level 2: the magnet boots (PICK M, MAGNET ON/OFF),
 # ceiling walks over pits and a wall, a coyote jump onto a plate, EXIT at the
-# Core's gate. Level 3: the Core fought from the ceiling plate (BOSS OPEN),
-# the won game, the credits and the way back to the title. STATUS lines check RAM; LAG only
+# Core's gate. Level 3: the Core fought from the ceiling plate (BOSS OPEN).
+# Level 4: the collapse, scrolling by itself, up to the lift (EXIT); the won
+# game, the credits and the way back to the title. STATUS lines check RAM; LAG only
 # grows by the level redraws, so no frame of play runs late.
 file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-game.mnr" game)
 string(REPLACE "rom-crc 00000000" "rom-crc ${rom_crc}" game "${game}")
@@ -54,8 +55,8 @@ foreach(region IN ITEMS ntsc pal)
             "got ${WORK}/game-${region}.events")
     endif()
 endforeach()
-# The end screens: LEVEL 1 CLEAR, LEVEL 2 CLEAR, the won game and the credits.
-foreach(screen IN ITEMS "clear1;4199;41" "clear2;6209;41" "won;9159;25" "credits;9259;97")
+# The end screens: LEVEL 1, 2 and 3 CLEAR, the won game and the credits.
+foreach(screen IN ITEMS "clear1;4199;41" "clear2;6209;41" "clear3;9159;25" "won;12215;41" "credits;12335;97")
     list(GET screen 0 name)
     list(GET screen 1 frame)
     list(GET screen 2 x)

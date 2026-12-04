@@ -247,7 +247,10 @@ update_camera:
 ; cam = player x - 112, clamped to the level.
 camera_follow:
     JSR boss_camera   ; Locked onto the boss room during the fight.
+    BCS @locked
+    JSR collapse_camera ; Level 4 scrolls by itself.
     BCC @follow
+@locked:
     JMP @store
 @follow:
     SEC
@@ -405,6 +408,8 @@ load_level:
     STA lvl_data,Y
     INX
     INY
-    CPY #LEVEL_ENTRY
+    CPY #LEVEL_ENTRY - 1
     BNE @byte
+    LDA level_table,X ; The last byte: the level's mode.
+    STA lvl_mode
     RTS
