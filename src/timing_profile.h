@@ -10,7 +10,7 @@ namespace matnes {
 // mapper. Detection lives in the board profile (B5); Machine takes the result.
 
 // Per-region APU constants in CPU cycles, from nesdev "APU Noise", "APU DMC"
-// and "APU Frame Counter". Not consumed yet: the APU is E1/E2.
+// and "APU Frame Counter". Consumed by Apu2A03 (src/apu2a03.*).
 struct ApuTables {
     std::array<uint16_t, 16> noisePeriods;
     std::array<uint16_t, 16> dmcRates;
