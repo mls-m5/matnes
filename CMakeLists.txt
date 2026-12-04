@@ -22,6 +22,12 @@ if(MATNES_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
+# PI1: fully static programs (cross builds tested under qemu, copied to a Pi).
+option(MATNES_STATIC "Link the programs statically" OFF)
+if(MATNES_STATIC)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")
+endif()
+
 option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
