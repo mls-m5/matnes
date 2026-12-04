@@ -47,7 +47,11 @@ public:
     bool runUntilFrame(uint64_t maxCycles);
     void stallCpuCycles(uint64_t cycles);
     uint64_t stalledCyclesRemaining() const { return _stallRemaining; }
-    void requestReset() { _cpu.requestReset(); }
+    // Reset button: the CPU runs its reset sequence and the APU resets.
+    void requestReset() {
+        _apu->reset();
+        _cpu.requestReset();
+    }
     // Rebase diagnostic CPU trace state only, never the device clock history.
     void initializeTestState(const cpu::Cpu::InstructionTrace &state) { _cpu.initializeTestState(state); }
     void observeBus(IBusObserver *observer) { _cpu.observeBus(observer); }

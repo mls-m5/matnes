@@ -54,6 +54,8 @@ public:
     // $4015 read. Bit 5 is not driven by the APU; the bus supplies open bus.
     virtual uint8_t readStatus() = 0;
     virtual uint8_t peekStatus() const = 0;
+    // The console's reset button (not power-on): see Apu2A03::reset().
+    virtual void reset() {}
     // ST1 savestates; test doubles keep the refusing default.
     virtual void saveState(StateWriter &) const { throw StateError("this APU does not support savestates"); }
     virtual void loadState(StateReader &) { throw StateError("this APU does not support savestates"); }
@@ -135,7 +137,8 @@ private:
     }
     bool _strobe = false;
     std::array<uint8_t, 2> _held{};
-    std::array<uint16_t, 2> _shift{0xffff, 0xffff};
+    // Power-on: as if latched with no button pressed (eight 0s, then 1s).
+    std::array<uint16_t, 2> _shift{0xff00, 0xff00};
 };
 // Write to $4014. The real transfer and its CPU stall belong to C3.
 class IOamDmaPort {

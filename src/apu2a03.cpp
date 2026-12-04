@@ -295,6 +295,12 @@ void Apu2A03::writeRegister(uint16_t address, uint8_t value) {
     }
 }
 
+void Apu2A03::reset() {
+    writeRegister(0x4015, 0x00);
+    _frameIrq = false;
+    writeFrameCounter(_pendingFrameValue); // Holds the last value written.
+}
+
 void Apu2A03::writeFrameCounter(uint8_t value) {
     _irqInhibit = (value & 0x40u) != 0;
     if (_irqInhibit) _frameIrq = false;
