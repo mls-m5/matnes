@@ -22,6 +22,13 @@ public:
     // without state keep the default, which refuses.
     virtual void saveState(StateWriter &) const { throw StateError("this mapper does not support savestates"); }
     virtual void loadState(StateReader &) { throw StateError("this mapper does not support savestates"); }
+    // PI3 PPU fast path. True when banks and mirroring change only through
+    // CPU writes and loadState, and CHR reads have no side effects; then the
+    // PPU caches chrWindow() and ciramPage() until the Cartridge's
+    // mapGeneration() changes. Default: every access goes to the mapper.
+    virtual bool mappingFollowsWrites() const { return false; }
+    // The 1 KiB CHR block that PPU reads of `address` ($0000-$1FFF) return.
+    virtual const uint8_t *chrWindow(uint16_t) const { return nullptr; }
     // One-line, side-effect-free state summary for debugger panels.
     virtual std::string describeState() const { return {}; }
 };
@@ -56,15 +63,23 @@ public:
     bool ppuWrite(uint16_t address, uint8_t value) { return _mapper->ppuWrite(address, value); }
     std::optional<uint8_t> ppuPeek(uint16_t address) const { return _mapper->ppuPeek(address); }
     uint8_t ciramPage(uint16_t address) const { return _mapper->ciramPage(address); }
+    bool mappingFollowsWrites() const { return _mapper->mappingFollowsWrites(); }
+    const uint8_t *chrWindow(uint16_t address) const { return _mapper->chrWindow(address); }
+    // Changes after every CPU write to the cartridge and every loadState.
+    const uint32_t &mapGeneration() const { return _mapGeneration; }
     void clockCpu() { _mapper->clockCpu(); }
     bool irqPending() const { return _mapper->irqPending(); }
     void saveState(StateWriter &out) const { _mapper->saveState(out); }
-    void loadState(StateReader &in) { _mapper->loadState(in); }
+    void loadState(StateReader &in) {
+        ++_mapGeneration;
+        _mapper->loadState(in);
+    }
     std::string describeMapper() const { return _mapper->describeState(); }
 private:
     Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.
     std::optional<BoardProfile> _profile;
     std::unique_ptr<IMapper> _mapper;
+    uint32_t _mapGeneration = 1;
 };
 } // namespace matnes
