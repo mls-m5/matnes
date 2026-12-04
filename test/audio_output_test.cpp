@@ -83,10 +83,10 @@ TEST_CASE("Speed follower nudges the output rate by at most 0.5 percent") {
 }
 
 TEST_CASE("Session produces audible PCM from the APU TROM and empties the queue on pause") {
-    std::ifstream source(MATNES_TROM_APU);
     EmulatorSession session;
     session.setAudioRate(48000);
-    ASSERT_TRUE(session.load(assembleNrom(source)));
+    // assembleFile: apu.asm includes ../lib/trom.asm and font.chr.
+    ASSERT_TRUE(session.load(buildNromAssembly(assembleFile(MATNES_TROM_APU))));
     std::vector<float> drained(4096);
     std::size_t total = 0;
     float peak = 0;

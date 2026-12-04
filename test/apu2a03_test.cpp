@@ -2,6 +2,7 @@
 #include "assembler_rom.h"
 #include "diagnostics.h"
 #include "machine.h"
+#include "nes_ppu.h"
 #include "mls-unit-test/unittest.h"
 
 #include <fstream>
@@ -364,10 +365,9 @@ irq:
 }
 
 TEST_CASE("TROM apu detects an APU without length counters or frame IRQ") {
-    std::ifstream source(MATNES_TROM_APU);
-    EXPECT_TRUE(static_cast<bool>(source));
+    // assembleFile: the program includes ../lib/trom.asm and font.chr.
     // The counting test double answers $4015 with zero: check 2 must fail.
-    Machine stub(std::make_unique<Cartridge>(assembleNrom(source)), std::make_unique<PpuClockCounter>(),
+    Machine stub(std::make_unique<Cartridge>(buildNromAssembly(assembleFile(MATNES_TROM_APU))), std::make_unique<NesPpu>(),
                  std::make_unique<ApuClockCounter>());
     const auto result = diagnostics::runBlargg(stub, 1000000);
     EXPECT_TRUE(result.outcome == diagnostics::Outcome::Fail);

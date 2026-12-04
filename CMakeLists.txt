@@ -201,7 +201,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(assembler_rom PROPERTIES FIXTURES_REQUIRED assembled_rom)
 
     # TROM: CC0 per-feature test programs in examples/tests/.
-    foreach(trom IN ITEMS apu controller)
+    foreach(trom IN ITEMS apu controller palette background scroll sprites sprite0)
         add_test(NAME trom_${trom} COMMAND ${CMAKE_COMMAND}
             -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DNAME=${trom}
             -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm
@@ -212,6 +212,11 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_compile_definitions(savestate_test PRIVATE MATNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(debug_tools_test PRIVATE
         MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
+    add_test(NAME trom_pixels COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-pixels
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_pixels.cmake)
+    set_tests_properties(trom_pixels PROPERTIES TIMEOUT 300)
     add_test(NAME trom_fme7 COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-fme7

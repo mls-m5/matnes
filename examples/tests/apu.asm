@@ -11,7 +11,7 @@
 ;   4: frame IRQ flag never set in 4-step mode
 ;   5: reading $4015 did not acknowledge the frame IRQ flag
 ;   6: frame IRQ flag set while inhibited ($4017 = $40)
-; Screen text and the debug port follow once the PPU (C2+) and DBG1 exist.
+; The screen lists the checks and shows the result when the scale ends.
 ; Timing uses the frame IRQ flag as a 60 Hz (PAL 50 Hz) tick; CPU IRQs stay
 ; masked, so no handler is involved.
 
@@ -32,6 +32,7 @@ reset:
     LDA #$00
     STA $6004
     STA $4017
+    JSR show_screen
 
 ; Check 2: enable all four tone channels and load their length counters.
     LDA #$0F
@@ -182,6 +183,9 @@ pass_text:
 pass_done:
     LDA #$00
     STA $6000
+    LDA #<result_pass
+    LDX #>result_pass
+    JSR show_result
 done:
     JMP done
 
@@ -198,7 +202,49 @@ fail_text:
 fail_done:
     PLA
     STA $6000
+    LDA #<result_fail
+    LDX #>result_fail
+    JSR show_result
     JMP done
+
+; Screen: what is tested and played (CC0 font in CHR-ROM, background only).
+show_screen:
+    BIT TROM_PPUSTATUS
+@vblank1:
+    BIT TROM_PPUSTATUS
+    BPL @vblank1
+@vblank2:
+    BIT TROM_PPUSTATUS
+    BPL @vblank2
+    LDA #0
+    STA TROM_PPUCTRL
+    STA TROM_PPUMASK
+    JSR trom_clear
+    LDA #<screen_palette
+    LDX #>screen_palette
+    JSR trom_palette
+    LDA #<screen_text
+    LDX #>screen_text
+    JSR trom_text
+render:
+    LDA #0
+    STA TROM_PPUSCROLL
+    STA TROM_PPUSCROLL
+    LDA #%00001010
+    STA TROM_PPUMASK
+    RTS
+
+; A/X = one text record, drawn in vblank with rendering briefly off.
+show_result:
+    PHA
+@vblank:
+    BIT TROM_PPUSTATUS
+    BPL @vblank
+    LDA #0
+    STA TROM_PPUMASK
+    PLA
+    JSR trom_text
+    JMP render
 
 ; Wait 8 frame-counter periods (~0.13 s).
 wait_note:
@@ -220,10 +266,48 @@ scale_low:
     .byte $AB, $7C, $52, $3F, $1C, $FD, $E1, $D5
 scale_high:
     .byte $01, $01, $01, $01, $01, $00, $00, $00
+screen_palette:
+    .byte $0F, $00, $10, $30, $0F, $00, $10, $30, $0F, $00, $10, $30, $0F, $00, $10, $30
+    .byte $0F, $00, $10, $30, $0F, $00, $10, $30, $0F, $00, $10, $30, $0F, $00, $10, $30
+screen_text:
+    .byte $20, $84
+    .ascii "APU TEST"
+    .byte 0
+    .byte $20, $E4
+    .ascii "CHECKS: LENGTH STATUS"
+    .byte 0
+    .byte $21, $04
+    .ascii "        FRAME IRQ"
+    .byte 0
+    .byte $21, $44
+    .ascii "PLAYS:  PULSE 1  PULSE 2"
+    .byte 0
+    .byte $21, $64
+    .ascii "        TRIANGLE  NOISE"
+    .byte 0
+    .byte $21, $84
+    .ascii "        C MAJOR SCALE"
+    .byte 0
+    .byte 0
+result_pass:
+    .byte $22, $24
+    .ascii "RESULT: PASSED"
+    .byte 0, 0
+result_fail:
+    .byte $22, $24
+    .ascii "RESULT: FAILED  SEE $6000"
+    .byte 0, 0
 text_pass:
     .byte "apu\n\nPassed\n", 0
 text_fail:
     .byte "apu\n\nFailed\n", 0
+
+.include "../lib/trom.asm"
+
+.segment "CHR"
+.org $0000
+.incbin "font.chr"
+.segment "CODE"
 
 .org $FFFA
 .word nmi, reset, irq
