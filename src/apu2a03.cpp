@@ -124,7 +124,7 @@ void Apu2A03::Dmc::clockTimer() {
         --timer;
         return;
     }
-    timer = static_cast<uint16_t>(rate - 1);
+    timer = static_cast<uint16_t>(rate / 2 - 1); // Rate is in CPU cycles; the timer counts APU cycles.
     ++outputClocks;
     if (!silence) {
         if ((shift & 1u) != 0) {
@@ -166,7 +166,7 @@ Apu2A03::Apu2A03(Region region)
     _pulse[1].second = true;
     _noise.period = static_cast<uint16_t>(_tables.noisePeriods[0] / 2);
     _dmc.rate = _tables.dmcRates[0];
-    _dmc.timer = static_cast<uint16_t>(_dmc.rate - 1);
+    _dmc.timer = static_cast<uint16_t>(_dmc.rate / 2 - 1);
 }
 
 uint16_t Apu2A03::noisePeriod(Region region, unsigned index) {
@@ -364,8 +364,12 @@ void Apu2A03::clockCpu() {
         _pulse[0].clockTimer();
         _pulse[1].clockTimer();
         _noise.clockTimer();
+    } else {
+        // The DMC timer also counts APU cycles, but its reader requests DMA
+        // on the other half, so a sample fetch stalls the CPU 4 cycles
+        // (halt, dummy, alignment, get): blargg sync_dmc relies on this.
+        _dmc.clockTimer();
     }
-    _dmc.clockTimer();
     _pulse[0].length.apply();
     _pulse[1].length.apply();
     _triangle.length.apply();

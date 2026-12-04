@@ -83,7 +83,7 @@ TEST_CASE("One-byte sample: one DMA of 3-4 held cycles, then status clears and I
         rig.machine->tickCpuCycle();
         ++held;
     }
-    EXPECT_TRUE(held == 3 || held == 4);
+    EXPECT_TRUE(held == 3 || held == 4); // The first ("load") fetch follows the CPU's $4015 write.
     EXPECT_EQ(rig.machine->dmcDmaTransfers(), 1u);
     EXPECT_EQ(static_cast<unsigned>(rig.apu->dmcSampleBuffer().value()), 0x10u); // $C000: bank 0 at power-on.
     EXPECT_EQ(rig.apu->dmcBytesRemaining(), 0);
@@ -91,6 +91,24 @@ TEST_CASE("One-byte sample: one DMA of 3-4 held cycles, then status clears and I
     EXPECT_TRUE(rig.apu->irqPending());
     rig.apu->writeRegister(0x4015, 0x00); // Acknowledges the DMC IRQ.
     EXPECT_TRUE(!rig.apu->dmcIrqFlag());
+}
+
+TEST_CASE("Sample fetches driven by the DMC timer always stall the CPU exactly 4 cycles") {
+    // Regression (D3): the reader requests on one fixed CPU-cycle parity, so
+    // every playback fetch is halt, dummy, alignment, get. blargg's sync_dmc
+    // (dmc_dma_during_read4) loops forever with 3-cycle fetches.
+    Rig rig;
+    rig.startSample(0x4f, 0x00, 0x00); // Looping 1-byte sample, fastest rate.
+    EXPECT_TRUE(rig.untilTransfers(2)); // Skip the load fetch after the write.
+    for (int fetch = 0; fetch < 20; ++fetch) {
+        while (!rig.machine->dmcDmaActive()) rig.machine->tickCpuCycle();
+        unsigned held = 0;
+        while (rig.machine->dmcDmaActive()) {
+            rig.machine->tickCpuCycle();
+            ++held;
+        }
+        EXPECT_EQ(held, 4u);
+    }
 }
 
 TEST_CASE("The next fetch reads the current mapping after a bank switch") {

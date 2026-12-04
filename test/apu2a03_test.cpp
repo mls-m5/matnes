@@ -69,8 +69,9 @@ TEST_CASE("Region tables: DMC rate 0 is 428 NTSC and 398 PAL CPU cycles per bit"
     for (const Region region : {Region::Ntsc, Region::Pal}) {
         Apu2A03 apu(region);
         const uint64_t rate = Apu2A03::dmcRatePeriod(region, 0);
-        clock(apu, rate * 10 - 1);
-        EXPECT_EQ(apu.dmcOutputClocks(), 9u); // First bit after `rate` cycles, then every `rate`.
+        while (apu.dmcOutputClocks() == 0) apu.clockCpu(); // Align to an output bit.
+        clock(apu, rate * 9 - 1);
+        EXPECT_EQ(apu.dmcOutputClocks(), 9u); // Then one bit every `rate` CPU cycles.
         apu.clockCpu();
         EXPECT_EQ(apu.dmcOutputClocks(), 10u);
         apu.writeRegister(0x4010, 0x0f);
