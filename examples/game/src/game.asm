@@ -21,6 +21,8 @@ start_game:
     STA state
     JSR new_game
     JSR respawn
+    LDA #SONG_MINE
+    JSR music_play
     LDA #<event_play
     LDX #>event_play
     LDY demo_mode

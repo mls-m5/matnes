@@ -80,6 +80,25 @@ jump_buffer = $2C
 facing = $2D          ; 0 right, 1 left
 peak_y = $2E
 
+sfx_req_p = $70       ; Sound (sound.asm): effect requests from the game,
+sfx_req_n = $71       ; the rest belongs to sound_update in the NMI.
+sp_ptr = $72          ; 2 bytes
+sp_left = $74
+sp_hi = $75
+sn_ptr = $76          ; 2 bytes
+sn_left = $78
+mus_on = $79
+mus_tempo = $7A
+mus_ptr0 = $7B        ; 2 bytes
+mus_ptr1 = $7D        ; 2 bytes
+mus_start0 = $7F      ; 2 bytes
+mus_start1 = $81      ; 2 bytes
+mus_wait0 = $83
+mus_wait1 = $84
+mus_vol = $85
+snd_pal = $86         ; 1 on PAL (period table), from detect_region.
+snd_t0 = $87
+
 cam_lo = $30
 cam_hi = $31
 right_col = $32       ; Next metatile column to stream on the right.
@@ -199,12 +218,14 @@ reset:
     INX
     BNE @clear
     JSR hide_sprites
+    JSR sound_init
 @vblank2:
     BIT PPUSTATUS
     BPL @vblank2
     LDA #CTRL_BASE
     STA scroll_ctrl
     STA PPUCTRL
+    JSR detect_region
     JSR enter_title
 
 main_loop:
@@ -229,7 +250,7 @@ main_loop:
     JMP main_loop
 
 ; NMI: sprite DMA, at most one streamed column, scroll. Touches the PPU only
-; when the main loop has finished a frame (nmi_ready = 1).
+; when the main loop has finished a frame (nmi_ready = 1). Sound every frame.
 nmi:
     PHA
     TXA
@@ -262,6 +283,7 @@ nmi:
     STA nmi_ready
 @skip:
     INC frame
+    JSR sound_update
     PLA
     TAY
     PLA
@@ -281,6 +303,8 @@ irq:
 .include "src/gun.asm"
 .include "src/actors.asm"
 .include "src/boss.asm"
+.include "src/sound.asm"
+.include "sound.inc"
 .include "../lib/debug.asm"
 .include "level1.inc"
 

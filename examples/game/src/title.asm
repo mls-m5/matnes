@@ -4,6 +4,7 @@
 TITLE_DEMO_DELAY = 150 ; Frames before the attract demo starts.
 
 enter_title:
+    JSR music_stop
     LDA #0
     STA state
     STA demo_mode
@@ -137,7 +138,9 @@ enter_victory:
     INX
     CPX #6
     BNE @digits
-    JMP render_on
+    JSR render_on
+    LDA #SONG_WIN
+    JMP music_play
 
 victory_update:
     LDA pressed

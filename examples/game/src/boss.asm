@@ -73,6 +73,8 @@ boss_off:
     STA BOSS_HEALTH
     LDA #0
     STA BOSS_FLASH
+    LDA #SONG_BOSS
+    JSR music_play
     LDA #<event_boss_start_text
     LDX #>event_boss_start_text
     JMP dbg_print
@@ -359,6 +361,8 @@ shot_hit_boss:
     SEC
     RTS
 @bounce:
+    LDA #SFX_CLANK
+    JSR play_sfx
     SEC
     RTS
 @miss:
