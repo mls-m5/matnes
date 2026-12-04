@@ -7,8 +7,8 @@
 ;   matnes-asm rostbit.asm -o rostbit.nes --nrom 256 --chr rostbit.chr \
 ;              --mirroring vertical --symbols rostbit.sym
 ; With `matnes-check ... --debug-port` the game reports events (TITLE, DEMO,
-; JUMP, LAND, FIRE, HIT, KILL, HURT, PICK, CHECKPOINT, DEATH, ...) on stderr;
-; see README.md.
+; JUMP, LAND, FIRE, HIT, KILL, HURT, PICK, CHECKPOINT, DEATH, BOSS, WIN, ...)
+; on stderr; see README.md.
 
 ; --- Hardware -----------------------------------------------------------
 PPUCTRL = $2000

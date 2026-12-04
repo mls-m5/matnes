@@ -506,11 +506,15 @@ flad_update:
 @done:
     RTS
 @dive:
+    LDA py_lo         ; Dive to 8 pixels below Bitt's top: level with the gun.
+    CLC
+    ADC #8
+    STA tmp4
     LDA ACT_Y,X
     CLC
     ADC #FLAD_DIVE
     STA ACT_Y,X
-    CMP py_lo
+    CMP tmp4
     BCS @climb
     CMP #200
     BCS @climb
