@@ -69,14 +69,16 @@ std::vector<std::filesystem::path> findRoms(const std::vector<std::filesystem::p
     return roms;
 }
 
-std::vector<std::filesystem::path> defaultDirectories() {
+std::vector<std::filesystem::path> defaultDirectories(const std::filesystem::path &bundled) {
     std::vector<std::filesystem::path> out;
+    if (const char *profile = std::getenv("USERPROFILE")) out.push_back(std::filesystem::path(profile) / "roms");
     if (const char *home = std::getenv("HOME")) {
         out.push_back(std::filesystem::path(home) / "roms");
         out.push_back(std::filesystem::path(home) / "ROMs");
     }
     if (const char *user = std::getenv("USER")) out.push_back(std::filesystem::path("/media") / user);
     out.push_back("/mnt");
+    if (!bundled.empty()) out.push_back(bundled);
     return out;
 }
 

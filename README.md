@@ -2,6 +2,13 @@
 
 NES emulator in development. See [TODO.md](TODO.md) for the game goals and the remaining work.
 
+## Installing
+
+Releases on GitHub have a `.deb` for the Raspberry Pi 4/5 (`sudo apt install
+./matnes_VERSION_arm64.deb`), a `.deb` and a `.tar.gz` for x86_64 Linux and a
+Windows zip; see [docs/releases.md](docs/releases.md) and
+[docs/raspberry-pi.md](docs/raspberry-pi.md).
+
 ## Building
 
 ```sh

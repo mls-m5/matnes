@@ -4,6 +4,24 @@ The target is a **Raspberry Pi 4** (or 5) with 64-bit Raspberry Pi OS
 (bookworm), connected to a TV. The Pi Zero 2 W works the same way but is
 slower (see [performance](performance.md)).
 
+## Install a release (easiest)
+
+Download `matnes_VERSION_arm64.deb` from the project's GitHub Releases on the
+Pi (64-bit Raspberry Pi OS bookworm, Pi 4 or 5) and install it:
+
+```sh
+sudo apt install ./matnes_VERSION_arm64.deb   # pulls in SDL2 and GLES from Raspberry Pi OS
+matnes --console                              # the ROM list: Rostbit, the test programs, ~/roms, USB sticks
+matnes-autostart tty1                         # optional: start it on the TV after boot (see below)
+```
+
+The package holds `matnes`, `matnes-check`, `matnes-asm`, `matnes-png2chr`,
+the libretro core, the docs (`/usr/share/doc/matnes`), a menu entry and an
+autostart that is off until you run `matnes-autostart tty1` (no desktop,
+the same as the manual steps under *Starting directly without a desktop*) or
+`matnes-autostart desktop`; `matnes-autostart off` undoes it. Remove
+everything with `sudo apt remove matnes`. See [releases](releases.md).
+
 ## Building directly on the Pi (PI1)
 
 ```sh

@@ -135,6 +135,30 @@ if(NOT EMSCRIPTEN)
         DEPENDS matnes-asm "${rostbit_dir}/rostbit.chr" ${rostbit_sources}
         VERBATIM)
     add_custom_target(rostbit ALL DEPENDS "${rostbit_rom}")
+
+    # Releases ship the project's own programs (Rostbit and the CC0 TROM test
+    # programs) so the ROM list is never empty; no other ROM is ever bundled.
+    set(bundled_rom_dir "${CMAKE_CURRENT_BINARY_DIR}/bundled-roms")
+    set(bundled_roms "")
+    foreach(trom IN ITEMS apu controller palette background scroll sprites sprite0 latency)
+        set(out "${bundled_rom_dir}/TROM ${trom}.nes")
+        add_custom_command(OUTPUT "${out}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${bundled_rom_dir}"
+            COMMAND matnes-asm "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm" -o "${out}"
+            DEPENDS matnes-asm "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm"
+            VERBATIM)
+        list(APPEND bundled_roms "${out}")
+    endforeach()
+    add_custom_command(OUTPUT "${bundled_rom_dir}/TROM pal-ntsc.nes"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${bundled_rom_dir}"
+        COMMAND matnes-png2chr "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/font.png" -o "${bundled_rom_dir}/font.chr"
+        COMMAND matnes-asm "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/pal-ntsc.asm" -o "${bundled_rom_dir}/TROM pal-ntsc.nes"
+            --chr "${bundled_rom_dir}/font.chr"
+        DEPENDS matnes-asm matnes-png2chr "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/pal-ntsc.asm"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/font.png"
+        VERBATIM)
+    list(APPEND bundled_roms "${bundled_rom_dir}/TROM pal-ntsc.nes")
+    add_custom_target(bundled_roms ALL DEPENDS ${bundled_roms})
 endif()
 
 if(EMSCRIPTEN)
@@ -440,4 +464,52 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
     target_compile_definitions(apu2a03_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
+endif()
+
+# Installation (release packages: .deb, .tar.gz, Windows zip; see
+# .github/workflows/release.yml and tools/package-linux.sh). Layout:
+#   bin/                    matnes, matnes-check, matnes-asm, matnes-png2chr
+#   lib/libretro/           matnes_libretro.so (Windows: bin/matnes_libretro.dll)
+#   share/matnes/roms/      Rostbit and the TROM programs (listed by --console)
+#   share/doc/matnes/       README and docs
+#   share/applications/     menu entries; lib/systemd/user/ an opt-in autostart
+if(NOT EMSCRIPTEN)
+    include(GNUInstallDirs)
+    set(matnes_programs matnes-check matnes-asm matnes-png2chr)
+    if(TARGET matnes)
+        list(APPEND matnes_programs matnes)
+    endif()
+    if(WIN32)
+        # MinGW: the runtime DLLs (SDL2, libstdc++, ANGLE's libGLESv2) go next to
+        # the programs. They live beside the compiler (e.g. C:/msys64/mingw64/bin).
+        get_filename_component(matnes_toolchain_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        install(TARGETS ${matnes_programs} RUNTIME_DEPENDENCY_SET matnes_runtime RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(RUNTIME_DEPENDENCY_SET matnes_runtime
+            PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*"
+            POST_EXCLUDE_REGEXES ".*[Ss][Yy][Ss][Tt][Ee][Mm]32/.*"
+            DIRECTORIES "${matnes_toolchain_bin}"
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        # SDL loads ANGLE's EGL at run time (not a link dependency).
+        find_file(MATNES_ANGLE_EGL NAMES libEGL.dll PATHS "${matnes_toolchain_bin}" NO_DEFAULT_PATH)
+        if(MATNES_ANGLE_EGL)
+            install(FILES "${MATNES_ANGLE_EGL}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+        endif()
+    else()
+        install(TARGETS ${matnes_programs} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+    if(TARGET matnes_libretro)
+        install(TARGETS matnes_libretro
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/libretro
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+    install(FILES "${rostbit_rom}" DESTINATION ${CMAKE_INSTALL_DATADIR}/matnes/roms RENAME "Rostbit.nes")
+    install(FILES ${bundled_roms} DESTINATION ${CMAKE_INSTALL_DATADIR}/matnes/roms)
+    install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(DIRECTORY docs/ DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs FILES_MATCHING PATTERN "*.md")
+    if(UNIX AND NOT APPLE)
+        install(FILES packaging/linux/matnes.desktop packaging/linux/matnes-open.desktop
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+        install(FILES packaging/linux/matnes-console.service DESTINATION lib/systemd/user)
+        install(PROGRAMS packaging/linux/matnes-autostart DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
 endif()

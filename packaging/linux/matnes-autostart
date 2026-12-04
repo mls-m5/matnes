@@ -1,0 +1,53 @@
+#!/bin/sh
+# matnes-autostart: start the matnes ROM list automatically (opt-in).
+#
+#   matnes-autostart tty1      Raspberry Pi without a desktop: matnes starts
+#                              fullscreen (SDL kmsdrm) when user logs in on tty1.
+#                              Turn on Console Autologin with raspi-config first.
+#   matnes-autostart desktop   Start it with the desktop session (systemd user unit).
+#   matnes-autostart off       Undo both.
+#   matnes-autostart status
+set -eu
+profile="$HOME/.bash_profile"
+begin="# >>> matnes-autostart >>>"
+end="# <<< matnes-autostart <<<"
+
+remove_tty1() {
+    [ -f "$profile" ] || return 0
+    tmp="$(mktemp)"
+    awk -v b="$begin" -v e="$end" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$profile" > "$tmp"
+    cat "$tmp" > "$profile"
+    rm -f "$tmp"
+}
+
+case "${1:-status}" in
+tty1)
+    remove_tty1
+    {
+        echo "$begin"
+        echo 'if [ "$(tty)" = /dev/tty1 ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then'
+        echo '    SDL_VIDEODRIVER=kmsdrm exec /usr/bin/matnes --console'
+        echo 'fi'
+        echo "$end"
+    } >> "$profile"
+    echo "matnes starts on tty1 after login (added to $profile)."
+    echo "Turn on Console Autologin: sudo raspi-config -> System Options -> Boot / Auto Login."
+    ;;
+desktop)
+    systemctl --user enable matnes-console.service
+    echo "matnes starts with the desktop session."
+    ;;
+off)
+    remove_tty1
+    systemctl --user disable matnes-console.service 2>/dev/null || true
+    echo "matnes autostart is off."
+    ;;
+status)
+    if [ -f "$profile" ] && grep -qF "$begin" "$profile"; then echo "tty1: on"; else echo "tty1: off"; fi
+    if systemctl --user is-enabled matnes-console.service >/dev/null 2>&1; then echo "desktop: on"; else echo "desktop: off"; fi
+    ;;
+*)
+    echo "usage: matnes-autostart tty1|desktop|off|status" >&2
+    exit 2
+    ;;
+esac

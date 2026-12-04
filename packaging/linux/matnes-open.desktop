@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=matnes
+GenericName=NES emulator
+Comment=Open a .nes or .zip file with matnes
+Exec=matnes %f
+Icon=applications-games
+Terminal=false
+NoDisplay=true
+Categories=Game;Emulator;
+MimeType=application/x-nes-rom;application/vnd.nintendo.nes.rom;
