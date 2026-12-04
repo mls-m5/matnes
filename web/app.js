@@ -49,10 +49,103 @@ function describe() {
         (paused ? " (pausad)" : "");
 }
 
+// ---- DBG2 side panel ---------------------------------------------------
+const debugPanel = byId("debug");
+const debugToggle = byId("debug-toggle");
+let debugDirty = true;
+let lastDebug = 0;
+
+function showText(id, pointer) {
+    byId(id).textContent = wasm.UTF8ToString(pointer);
+}
+
+function showImage(id, which, param = 0) {
+    const pointer = wasm._matnes_debug_image(which, param);
+    const width = wasm._matnes_debug_image_width(), height = wasm._matnes_debug_image_height();
+    if (!width || !height) return;
+    const canvas = byId(id);
+    canvas.width = width;
+    canvas.height = height;
+    const pixels = new Uint8ClampedArray(wasm.HEAPU8.buffer, pointer, width * height * 4);
+    canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+}
+
+function refreshDebug() {
+    debugDirty = false;
+    if (debugPanel.hidden || !running) return;
+    showText("dbg-cpu", wasm._matnes_debug_text(0));
+    showText("dbg-ppu", wasm._matnes_debug_text(1));
+    showText("dbg-oam", wasm._matnes_debug_text(2));
+    showText("dbg-mapper", wasm._matnes_debug_text(3));
+    showText("dbg-apu", wasm._matnes_debug_text(4));
+    showText("dbg-ram", wasm._matnes_debug_text(5));
+    showText("dbg-port", wasm._matnes_debug_text(6));
+    showText("search-results", wasm._matnes_search_results());
+    showImage("dbg-palette", 2);
+    showImage("dbg-patterns", 0, Number(byId("dbg-pattern-palette").value));
+    showImage("dbg-nametables", 1);
+}
+
+function setPaused(value) {
+    paused = value;
+    wasm._matnes_set_paused(paused ? 1 : 0); // Also releases held buttons.
+    held = 0;
+    updateControls();
+    describe();
+    debugDirty = true;
+}
+
+debugToggle.addEventListener("change", () => {
+    debugPanel.hidden = !debugToggle.checked;
+    if (wasm) wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
+    debugDirty = true;
+});
+byId("dbg-pause").addEventListener("click", () => running && setPaused(true));
+byId("dbg-continue").addEventListener("click", () => running && setPaused(false));
+byId("dbg-step").addEventListener("click", () => {
+    if (!running) return;
+    setPaused(true);
+    if (!wasm._matnes_step_instruction()) running = false;
+    debugDirty = true;
+});
+byId("dbg-picture").addEventListener("click", () => {
+    if (!running) return;
+    setPaused(true);
+    if (wasm._matnes_step_pictures(1) !== 1) running = false;
+    debugDirty = true;
+});
+byId("dbg-pattern-palette").addEventListener("change", () => { debugDirty = true; });
+byId("search-start").addEventListener("click", () => {
+    status.textContent = "RAM-sökning: " + wasm._matnes_search_start() + " kandidater.";
+    debugDirty = true;
+});
+byId("search-filter").addEventListener("click", () => {
+    const count = wasm._matnes_search_filter(Number(byId("search-kind").value),
+                                             Number(byId("search-value").value) & 0xff);
+    status.textContent = "RAM-sökning: " + count + " kandidater kvar.";
+    debugDirty = true;
+});
+byId("lock").addEventListener("click", () => {
+    const address = parseInt(byId("lock-address").value, 16), value = parseInt(byId("lock-value").value, 16);
+    if (Number.isNaN(address) || Number.isNaN(value)) return;
+    wasm._matnes_lock(address & 0x7ff, value & 0xff);
+    debugDirty = true;
+});
+byId("unlock").addEventListener("click", () => {
+    const address = parseInt(byId("lock-address").value, 16);
+    if (!Number.isNaN(address)) wasm._matnes_unlock(address & 0x7ff);
+    debugDirty = true;
+});
+
 function frame(timestamp) {
     requestAnimationFrame(frame);
     if (!wasm) return;
     const result = wasm._matnes_frame(timestamp / 1000);
+    // Views only read; refresh a few times per second, or at once after a step.
+    if (!debugPanel.hidden && (debugDirty || (!paused && timestamp - lastDebug > 250))) {
+        lastDebug = timestamp;
+        refreshDebug();
+    }
     if (result < 0) {
         running = false;
         status.textContent = "Emuleringen stannade: " + wasm.UTF8ToString(wasm._matnes_error());
@@ -78,6 +171,7 @@ function started(name) {
 function startDemo() {
     wasm._matnes_load_demo(0);
     started("demon (egen CC0-ROM)");
+    wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
 }
 
 async function loadRom(name, readBytes) {
@@ -99,6 +193,7 @@ async function loadRom(name, readBytes) {
             wasm._free(address);
         }
         started(name);
+        wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
     } catch (error) {
         status.textContent = "Kunde inte öppna " + name + ": " + error.message;
     } finally {
@@ -119,13 +214,7 @@ fileInput.addEventListener("change", () => {
     });
 });
 
-pauseButton.addEventListener("click", () => {
-    paused = !paused;
-    wasm._matnes_set_paused(paused ? 1 : 0); // Also releases held buttons.
-    held = 0;
-    updateControls();
-    describe();
-});
+pauseButton.addEventListener("click", () => setPaused(!paused));
 
 resetButton.addEventListener("click", () => {
     wasm._matnes_reset();

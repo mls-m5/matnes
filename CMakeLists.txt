@@ -16,6 +16,7 @@ add_library(matnes_core STATIC
     src/cpu_io_map.cpp
     src/nes_ppu.cpp
     src/emulator_session.cpp
+    src/debug_view.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
     src/assembler.cpp
@@ -129,12 +130,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             ppu_sprites
             controller
             emulator_session
+            debug_view
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
-    foreach(test_name IN ITEMS nrom trace emulator_session)
+    foreach(test_name IN ITEMS nrom trace emulator_session debug_view)
         target_compile_definitions(${test_name}_test PRIVATE
             MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
         )

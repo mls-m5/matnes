@@ -1,4 +1,5 @@
 #include "assembler_rom.h"
+#include "debug_view.h"
 #include "emulator_session.h"
 #include "screen_renderer.h"
 #include "web_demo_rom.h" // Generated: the embedded demo program's assembly source.
@@ -6,6 +7,7 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
+#include <cstdio>
 #include <exception>
 #include <memory>
 #include <sstream>
@@ -29,6 +31,12 @@ std::string error;
 std::string renderError;
 constexpr auto canvasSelector = "#screen";
 constexpr unsigned maxRomSize = 8 * 1024 * 1024;
+std::string debugText;               // Last text panel handed to JavaScript.
+matnes::debugview::Image debugImage; // Last image panel handed to JavaScript.
+
+const matnes::NesPpu *ppu() {
+    return session.machine() ? dynamic_cast<const matnes::NesPpu *>(&session.machine()->ppuClock()) : nullptr;
+}
 
 matnes::RegionMode regionMode(unsigned choice) {
     if (choice == 1) return matnes::RegionMode::Pal50;
@@ -184,5 +192,90 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }
+
+// ---- DBG2 side panel: read-only views, single steps and RAM search ----------
+
+EMSCRIPTEN_KEEPALIVE void matnes_set_debugging(int enabled) { session.setDebugging(enabled != 0); }
+EMSCRIPTEN_KEEPALIVE int matnes_step_instruction() {
+    const bool ok = session.stepInstruction();
+    if (!ok) error = session.error();
+    return ok ? 1 : 0;
+}
+
+// which: 0 CPU, 1 PPU registers, 2 OAM, 3 mapper, 4 APU, 5 RAM (changed bytes
+// since the previous picture in [..]), 6 debug port output.
+EMSCRIPTEN_KEEPALIVE const char *matnes_debug_text(unsigned which) {
+    namespace dv = matnes::debugview;
+    debugText.clear();
+    const matnes::Machine *machine = session.machine();
+    if (!machine) return debugText.c_str();
+    switch (which) {
+    case 0: debugText = dv::cpuText(*machine); break;
+    case 1: debugText = dv::ppuText(*ppu()); break;
+    case 2: debugText = dv::oamText(*ppu()); break;
+    case 3: debugText = dv::mapperText(*machine); break;
+    case 4: debugText = dv::apuText(*machine); break;
+    case 5: {
+        const auto now = dv::readRam(*machine);
+        debugText = dv::ramText(now, session.debugging() ? &session.previousRam() : nullptr);
+        break;
+    }
+    case 6: debugText = session.debugPortText(); break;
+    default: break;
+    }
+    return debugText.c_str();
+}
+
+// which: 0 pattern tables (param = palette 0..7), 1 nametables, 2 palette.
+// Returns a pointer to RGBA bytes; size via matnes_debug_image_width/height.
+EMSCRIPTEN_KEEPALIVE const uint8_t *matnes_debug_image(unsigned which, unsigned param) {
+    namespace dv = matnes::debugview;
+    debugImage = {};
+    if (const auto *p = ppu()) {
+        if (which == 0) debugImage = dv::patternTables(*p, static_cast<uint8_t>(param));
+        if (which == 1) debugImage = dv::nametables(*p);
+        if (which == 2) debugImage = dv::paletteSwatches(*p, 16);
+    }
+    return debugImage.rgba.data();
+}
+EMSCRIPTEN_KEEPALIVE int matnes_debug_image_width() { return debugImage.width; }
+EMSCRIPTEN_KEEPALIVE int matnes_debug_image_height() { return debugImage.height; }
+
+EMSCRIPTEN_KEEPALIVE int matnes_search_start() {
+    if (!session.machine()) return 0;
+    session.ramSearch().start(matnes::debugview::readRam(*session.machine()));
+    return static_cast<int>(session.ramSearch().candidates().size());
+}
+// kind: 0 changed, 1 unchanged, 2 increased, 3 decreased, 4 equals value.
+EMSCRIPTEN_KEEPALIVE int matnes_search_filter(unsigned kind, unsigned value) {
+    using Filter = matnes::debugview::RamSearch::Filter;
+    static constexpr Filter filters[] = {Filter::Changed, Filter::Unchanged, Filter::Increased, Filter::Decreased,
+                                         Filter::Equals};
+    if (!session.machine() || kind > 4) return -1;
+    session.ramSearch().filter(matnes::debugview::readRam(*session.machine()), filters[kind],
+                               static_cast<uint8_t>(value));
+    return static_cast<int>(session.ramSearch().candidates().size());
+}
+// First 64 candidates as "ADDR=VALUE" lines, then the locks as "ADDR:=VALUE".
+EMSCRIPTEN_KEEPALIVE const char *matnes_search_results() {
+    debugText.clear();
+    if (!session.machine()) return debugText.c_str();
+    char line[24];
+    std::size_t shown = 0;
+    for (uint16_t address : session.ramSearch().candidates()) {
+        if (++shown > 64) break;
+        std::snprintf(line, sizeof line, "%04X=%02X\n", address, session.machine()->peek(address).value_or(0));
+        debugText += line;
+    }
+    for (const auto &[address, value] : session.ramSearch().locks()) {
+        std::snprintf(line, sizeof line, "%04X:=%02X (locked)\n", address, value);
+        debugText += line;
+    }
+    return debugText.c_str();
+}
+EMSCRIPTEN_KEEPALIVE void matnes_lock(unsigned address, unsigned value) {
+    session.ramSearch().lock(static_cast<uint16_t>(address), static_cast<uint8_t>(value));
+}
+EMSCRIPTEN_KEEPALIVE void matnes_unlock(unsigned address) { session.ramSearch().unlock(static_cast<uint16_t>(address)); }
 
 } // extern "C"

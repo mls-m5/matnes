@@ -4,6 +4,7 @@
 #include "bus.h"
 #include "loadnes.h"
 #include <memory>
+#include <string>
 
 namespace matnes {
 // CPU, PPU and timing contract shared by mapper implementations. The normal
@@ -16,6 +17,8 @@ public:
     virtual uint8_t ciramPage(uint16_t nametableAddress) const = 0;
     virtual void clockCpu() = 0;
     virtual bool irqPending() const = 0;
+    // One-line, side-effect-free state summary for debugger panels.
+    virtual std::string describeState() const { return {}; }
 };
 
 constexpr uint8_t nromCiramPage(uint16_t address, bool vertical) {
@@ -50,6 +53,7 @@ public:
     uint8_t ciramPage(uint16_t address) const { return _mapper->ciramPage(address); }
     void clockCpu() { _mapper->clockCpu(); }
     bool irqPending() const { return _mapper->irqPending(); }
+    std::string describeMapper() const { return _mapper->describeState(); }
 private:
     Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.

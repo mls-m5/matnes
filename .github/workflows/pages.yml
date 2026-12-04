@@ -80,6 +80,26 @@ jobs:
               const x = wasm._matnes_read_ram(0x13);
               assert(x >= 148 && x <= 151, 'sprite X ' + x);
             }
+            // DBG2 side panel API: read-only views, steps and RAM search.
+            wasm._matnes_set_debugging(1);
+            assert.equal(wasm._matnes_step_pictures(1), 1);
+            assert.match(wasm.UTF8ToString(wasm._matnes_debug_text(0)), /PC:\$[0-9A-F]{4}/);
+            assert.match(wasm.UTF8ToString(wasm._matnes_debug_text(3)), /NROM-128/);
+            assert.match(wasm.UTF8ToString(wasm._matnes_debug_text(5)), /^0000:/);
+            for (const [which, width, height] of [[0, 256, 128], [1, 512, 480], [2, 256, 32]]) {
+              assert(wasm._matnes_debug_image(which, 0));
+              assert.equal(wasm._matnes_debug_image_width(), width);
+              assert.equal(wasm._matnes_debug_image_height(), height);
+            }
+            assert.equal(wasm._matnes_step_instruction(), 1);
+            assert.equal(wasm._matnes_search_start(), 2048);
+            wasm._matnes_set_buttons(0, 0x02);           // B: sprite X ($13) increases.
+            assert.equal(wasm._matnes_step_pictures(1), 1);
+            assert(wasm._matnes_search_filter(2, 0) >= 1); // Increased.
+            assert.match(wasm.UTF8ToString(wasm._matnes_search_results()), /0013=/);
+            wasm._matnes_lock(0x13, 0x40);
+            assert.equal(wasm._matnes_step_pictures(2), 2);
+            assert.equal(wasm._matnes_read_ram(0x13), 0x40);
           }
 
           smokeTest().catch(error => {

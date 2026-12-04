@@ -58,6 +58,9 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
         _machine = std::make_unique<Machine>(std::move(cartridge), std::make_unique<NesPpu>(),
                                              std::make_unique<Apu2A03>(region), nullptr, region);
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
+        _ramSearch = {};
+        _debugPort = DebugPort{};
+        setDebugging(_debugging);
         _paused = false;
         return true;
     } catch (const std::exception &e) {
@@ -79,7 +82,9 @@ bool EmulatorSession::stepPicture() {
     if (!_machine) return false;
     try {
         // Two pictures of the slowest region as a hard budget per picture.
+        beforePicture();
         if (_machine->runUntilFrame(2 * 33248)) {
+            _ramSearch.apply(*_machine); // Value locks hold between pictures.
             if (_betweenPictures) _betweenPictures(*this);
             return true;
         }
@@ -89,6 +94,34 @@ bool EmulatorSession::stepPicture() {
     }
     _machine.reset(); // Never leave a loop running against a broken machine.
     return false;
+}
+
+void EmulatorSession::beforePicture() {
+    if (_debugging) _previousRam = debugview::readRam(*_machine);
+}
+
+bool EmulatorSession::stepInstruction() {
+    if (!_machine) return false;
+    try {
+        if (_debugging) _previousRam = debugview::readRam(*_machine);
+        for (unsigned cycle = 0; cycle < 100000; ++cycle) { // Covers OAM DMA and long stalls.
+            _machine->tickCpuCycle();
+            if (_machine->instructionTrace()) return true;
+        }
+        _error = "no instruction boundary within 100000 cycles";
+    } catch (const std::exception &e) {
+        _error = e.what();
+    }
+    _machine.reset();
+    return false;
+}
+
+void EmulatorSession::setDebugging(bool enabled) {
+    _debugging = enabled;
+    if (_machine) {
+        _machine->observeBus(enabled ? &_debugPort : nullptr);
+        if (enabled) _previousRam = debugview::readRam(*_machine);
+    }
 }
 
 int EmulatorSession::advance(double nowSeconds) {
