@@ -1,14 +1,13 @@
 #include "machine.h"
 
+#include "apu2a03.h"
+#include "nes_ppu.h"
+
 #include <limits>
 #include <stdexcept>
 #include <utility>
 
 namespace matnes {
-Machine::Machine(cartrige::RomData rom, std::optional<Region> region)
-    : Machine(std::make_unique<Cartridge>(std::move(rom)), std::make_unique<PpuClockCounter>(),
-              std::make_unique<ApuClockCounter>(), nullptr, region) {}
-
 namespace {
 template <typename T> T &required(const std::unique_ptr<T> &device) {
     if (!device) throw std::invalid_argument("Machine requires cartridge, PPU clock and APU clock");
@@ -19,6 +18,23 @@ Region machineRegion(const Cartridge &cartridge, std::optional<Region> explicitR
     if (cartridge.profile()) return cartridge.profile()->region;
     return Region::Ntsc;
 }
+}
+
+// The real devices for a ROM: the APU needs the region before construction.
+Machine::DefaultParts Machine::defaultParts(cartrige::RomData rom, std::optional<Region> region) {
+    DefaultParts parts;
+    parts.cartridge = std::make_unique<Cartridge>(std::move(rom));
+    parts.region = machineRegion(*parts.cartridge, region);
+    parts.ppu = std::make_unique<NesPpu>();
+    parts.apu = std::make_unique<Apu2A03>(parts.region);
+    return parts;
+}
+
+Machine::Machine(cartrige::RomData rom, std::optional<Region> region) : Machine(defaultParts(std::move(rom), region)) {}
+Machine::Machine(DefaultParts parts)
+    : Machine(std::move(parts.cartridge), std::move(parts.ppu), std::move(parts.apu), nullptr, parts.region) {}
+
+namespace {
 std::unique_ptr<IControllerPorts> orDefault(std::unique_ptr<IControllerPorts> controllers) {
     return controllers ? std::move(controllers) : std::make_unique<ControllerPortsCounter>();
 }
@@ -34,6 +50,7 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
     // RAM stays inside Bus; every other CPU address is decoded by _io.
     if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
     _ppu->attachCartridge(*_cartridge);
+    _ppu->setTiming(_timing);
     _cpu.beginColdStart();
     // Reset goes through the very same scheduler as every subsequent cycle.
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cartridge.h"
+#include "timing_profile.h"
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -13,6 +14,8 @@ public:
     virtual ~IPpu() = default;
     // Called once by Machine; register accesses to PPU memory go through it.
     virtual void attachCartridge(Cartridge &) {}
+    // Called once by Machine with the machine's region clock (scanlines etc.).
+    virtual void setTiming(const TimingProfile &) {}
     virtual void clockDot(Cartridge &cartridge) = 0;
     virtual bool nmiAsserted() const = 0;
     virtual uint64_t frameNumber() const = 0;

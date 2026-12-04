@@ -1,6 +1,7 @@
 #pragma once
 
 #include "machine_devices.h"
+#include "screen_frames.h"
 
 #include <array>
 #include <cstdint>
@@ -49,18 +50,70 @@ constexpr PpuScroll writeControl(PpuScroll s, uint8_t value) {
     return s;
 }
 
-// The NES picture processing unit (2C02 NTSC / 2C07 PAL): memory and CPU
-// registers (C1). Raster timing, rendering and sprites follow in C2/C3.
+// Rendering-time scroll arithmetic on v (nesdev "PPU scrolling").
+constexpr uint16_t incrementCoarseX(uint16_t v) {
+    if ((v & 0x001fu) == 31u) return static_cast<uint16_t>((v & ~0x001fu) ^ 0x0400u);
+    return static_cast<uint16_t>(v + 1u);
+}
+constexpr uint16_t incrementFineY(uint16_t v) {
+    if ((v & 0x7000u) != 0x7000u) return static_cast<uint16_t>(v + 0x1000u);
+    v = static_cast<uint16_t>(v & ~0x7000u);
+    unsigned y = (v & 0x03e0u) >> 5;
+    if (y == 29u) {
+        y = 0;
+        v ^= 0x0800u;
+    } else if (y == 31u) {
+        y = 0; // Attribute rows: wraps without switching nametable.
+    } else {
+        ++y;
+    }
+    return static_cast<uint16_t>((v & ~0x03e0u) | (y << 5));
+}
+constexpr uint16_t copyHorizontal(uint16_t v, uint16_t t) { return static_cast<uint16_t>((v & ~0x041fu) | (t & 0x041fu)); }
+constexpr uint16_t copyVertical(uint16_t v, uint16_t t) { return static_cast<uint16_t>((v & ~0x7be0u) | (t & 0x7be0u)); }
+constexpr uint16_t attributeAddress(uint16_t v) {
+    return static_cast<uint16_t>(0x23c0u | (v & 0x0c00u) | ((v >> 4) & 0x38u) | ((v >> 2) & 0x07u));
+}
+// The 2-bit palette of the 16x16 quadrant that v's coarse X/Y lies in.
+constexpr uint8_t attributeQuadrant(uint8_t attribute, uint16_t v) {
+    const unsigned shift = ((v >> 4) & 4u) | (v & 2u);
+    return static_cast<uint8_t>((attribute >> shift) & 3u);
+}
+
+// 64-entry RGB palette generated from an NTSC composite model (no palette file).
+// Index: 6-bit PPU colour. Emphasis bits are not applied yet.
+const std::array<ScreenFrames::Pixel, 64> &nesRgbPalette();
+
+// The NES picture processing unit (2C02 NTSC / 2C07 PAL).
+// C1: memory and CPU registers. C2: raster clock, vblank/NMI, background.
 class NesPpu final : public IPpu {
 public:
+    static constexpr int visibleLines = 240;
+    static constexpr int vblankLine = 241;
+    static constexpr int dotsPerLine = 341;
+
     // IPpu
     void attachCartridge(Cartridge &cartridge) override { _cartridge = &cartridge; }
+    void setTiming(const TimingProfile &timing) override;
     void clockDot(Cartridge &cartridge) override;
-    bool nmiAsserted() const override { return false; }
-    uint64_t frameNumber() const override { return 0; }
+    bool nmiAsserted() const override { return (_status & 0x80u) && (_control & 0x80u); }
+    uint64_t frameNumber() const override { return _frames.number(); }
     void writeRegister(uint8_t index, uint8_t value) override;
     uint8_t readRegister(uint8_t index) override;
     std::optional<uint8_t> peekRegister(uint8_t index) const override;
+
+    // Raster position of the next dot to run; the pre-render line is lines-1.
+    int scanline() const { return _scanline; }
+    int dot() const { return _dot; }
+    bool oddFrame() const { return _oddFrame; }
+    int preRenderLine() const { return _lines - 1; }
+    bool renderingEnabled() const { return (_mask & 0x18u) != 0; }
+
+    // Completed pictures: RGBA for presentation, 6-bit colour indices for tests.
+    const ScreenFrames &frames() const { return _frames; }
+    using IndexFrame = std::array<uint8_t, ScreenFrames::width * ScreenFrames::height>;
+    const IndexFrame &completedIndices() const { return _completed; }
+    uint8_t completedIndex(int x, int y) const { return _completed[static_cast<std::size_t>(y * ScreenFrames::width + x)]; }
 
     // Side-effect-free views for tests and debugger panels (DBG1/DBG2).
     // PPU address space $0000..3FFF: CHR via mapper, CIRAM via mapper page, palette.
@@ -76,7 +129,6 @@ public:
     uint8_t readBuffer() const { return _readBuffer; }
     uint8_t ioLatch() const { return _ioLatch; }
 
-    // Test/power-on hooks for raster work that is not implemented yet.
     void setStatusForTest(uint8_t status) { _status = status; }
 
 private:
@@ -86,7 +138,15 @@ private:
     uint8_t readPalette(uint16_t address) const;
     uint8_t statusRead() const { return static_cast<uint8_t>((_status & 0xe0u) | (_ioLatch & 0x1fu)); }
     uint8_t dataRead() const;
-    void incrementAddress();
+    void incrementAfterData();
+    bool renderingLine() const { return _scanline < visibleLines || _scanline == _lines - 1; }
+
+    void renderDot();
+    void fetchBackground();
+    void loadShifters();
+    void outputPixel();
+    void startVblank();
+    void advance();
 
     Cartridge *_cartridge = nullptr;
     PpuScroll _scroll;
@@ -99,5 +159,26 @@ private:
     std::array<uint8_t, 256> _oam{};
     std::array<uint8_t, 32> _palette{};
     std::array<uint8_t, 2048> _ciram{};
+
+    // Raster. Power-on starts at the pre-render line so the first frame is whole.
+    int _lines = 262;
+    bool _oddFrameSkip = true;
+    int _scanline = 261;
+    int _dot = 0;
+    bool _oddFrame = false;
+
+    // Background pipeline.
+    uint8_t _nextTile = 0;
+    uint8_t _nextAttribute = 0;
+    uint8_t _nextLow = 0;
+    uint8_t _nextHigh = 0;
+    uint16_t _patternLow = 0;
+    uint16_t _patternHigh = 0;
+    uint16_t _attributeLow = 0;
+    uint16_t _attributeHigh = 0;
+
+    IndexFrame _working{};
+    IndexFrame _completed{};
+    ScreenFrames _frames;
 };
 } // namespace matnes
