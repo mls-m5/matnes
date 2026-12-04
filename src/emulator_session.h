@@ -195,6 +195,12 @@ public:
 private:
     std::unique_ptr<Machine> _machine;
     FramePacer _pacer;
+    // Locked mode: display rate used for the audio speed. Smoothed far more
+    // than the pacer's estimate and snapped to standard refresh rates, so
+    // frame-time jitter never reaches the pitch (see lockedAudioSpeed()).
+    double _audioDisplayHz = 0.0;
+    uint32_t _audioSamples = 0;
+    double lockedAudioSpeed();
     PictureHook _betweenPictures;
     RegionMode _mode = RegionMode::Hz60;
     bool _spriteLimit = true;

@@ -2,6 +2,7 @@
 #include "assembler_rom.h"
 #include "diagnostics.h"
 #include "machine.h"
+#include "nes_ppu.h"
 #include "mls-unit-test/unittest.h"
 
 #include <fstream>
@@ -209,6 +210,22 @@ TEST_CASE("Pulse steps once per 2*(t+1) CPU cycles and mutes below period 8") {
     }
 }
 
+TEST_CASE("$4002 keeps the sequencer phase; $4003 restarts it and the envelope") {
+    Apu2A03 apu;
+    startPulse1(apu, 2, 40);
+    apu.writeRegister(0x4000, 0x80 | 0x0f); // Envelope (not constant), volume/period 15.
+    clock(apu, 37 * 2 * 3);                 // Some steps into the sequence.
+    const auto step = apu.pulseSequenceStep(0);
+    EXPECT_NE(step, 0);
+    apu.writeRegister(0x4002, 0x20);        // Low period byte only: no phase reset.
+    EXPECT_EQ(apu.pulseSequenceStep(0), step);
+    EXPECT_EQ(apu.pulsePeriod(0), 0x20);
+    apu.writeRegister(0x4003, 0x00);        // High byte + length: sequencer to 0, envelope restarts.
+    EXPECT_EQ(apu.pulseSequenceStep(0), 0);
+    clock(apu, 7457);                       // Next quarter frame reloads decay to 15.
+    EXPECT_EQ(apu.pulseEnvelope(0), 15);
+}
+
 TEST_CASE("Sweep: pulse 1 subtracts one more than pulse 2 and overflow mutes") {
     Apu2A03 apu;
     apu.writeRegister(0x4015, 0x03);
@@ -364,10 +381,9 @@ irq:
 }
 
 TEST_CASE("TROM apu detects an APU without length counters or frame IRQ") {
-    std::ifstream source(MATNES_TROM_APU);
-    EXPECT_TRUE(static_cast<bool>(source));
+    // assembleFile: the program includes ../lib/trom.asm and font.chr.
     // The counting test double answers $4015 with zero: check 2 must fail.
-    Machine stub(std::make_unique<Cartridge>(assembleNrom(source)), std::make_unique<PpuClockCounter>(),
+    Machine stub(std::make_unique<Cartridge>(buildNromAssembly(assembleFile(MATNES_TROM_APU))), std::make_unique<NesPpu>(),
                  std::make_unique<ApuClockCounter>());
     const auto result = diagnostics::runBlargg(stub, 1000000);
     EXPECT_TRUE(result.outcome == diagnostics::Outcome::Fail);

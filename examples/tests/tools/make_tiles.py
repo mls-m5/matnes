@@ -61,10 +61,27 @@ def write_png(path, pixels):
                           chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b''))
 
 
+def write_chr(path, pixels):
+    """NES 2bpp tiles in grid order (as matnes-png2chr writes them)."""
+    data = bytearray()
+    for row in range(len(pixels) // 8):
+        for column in range(16):
+            planes = [bytearray(8), bytearray(8)]
+            for y in range(8):
+                for x in range(8):
+                    value = pixels[row * 8 + y][column * 8 + x]
+                    for plane in range(2):
+                        if value >> plane & 1:
+                            planes[plane][y] |= 0x80 >> x
+            data += planes[0] + planes[1]
+    open(path, 'wb').write(bytes(data))
+
+
 out = sys.argv[1]
 font = blank(128)
 put_font(font)
 write_png(out + '/font.png', font)
+write_chr(out + '/font.chr', font[:32])  # Tiles 0-63 (1 KiB) for `.incbin` in TROM CHR segments.
 
 # FME-7 test CHR (128x256): table 0 = font (CHR banks 0-3); table 1 = banks
 # 4-7 where every tile row's plane 0 equals the bank number and plane 1

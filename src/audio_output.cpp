@@ -68,9 +68,12 @@ void PcmGenerator::onCpuCycle(float level) {
 
 void PcmGenerator::setBacklog(std::size_t queued, std::size_t target) {
     if (target == 0) return;
-    // Proportional control on the queue error, limited to +-0.5 %.
+    // Proportional control on the queue error, limited to +-0.5 %. The queue
+    // level jumps by a picture's worth of samples every call, so the result
+    // is low-pass filtered: otherwise that granularity warbles the pitch.
     const double error = (static_cast<double>(target) - static_cast<double>(queued)) / static_cast<double>(target);
-    _adjust = std::clamp(1.0 + 0.005 * error, 0.995, 1.005);
+    const double wanted = std::clamp(1.0 + 0.005 * error, 0.995, 1.005);
+    _adjust += 0.05 * (wanted - _adjust);
     _step = _sampleRate * _adjust / _speed;
 }
 
