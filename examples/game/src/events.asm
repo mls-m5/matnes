@@ -443,6 +443,8 @@ event_boss_start_text:
     .byte "BOSS START\n", 0
 event_boss_stuck_text:
     .byte "BOSS STUCK X=", 0
+event_core_open_text:
+    .byte "BOSS OPEN\n", 0
 event_boss_hit_text:
     .byte "BOSS HIT HP=", 0
 event_boss_down_text:

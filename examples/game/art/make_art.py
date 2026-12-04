@@ -89,8 +89,9 @@ GLYPHS = {
 for ch, rows in GLYPHS.items():
     cell = ['.' + r + '..' for r in rows] + ['........']
     put_tile(0, ord(ch) - 0x20, cell)
-# Capital O with dots (Ö), drawn for '[': dots beside a slightly lower O.
-put_tile(0, ord('[') - 0x20, ['.c...c..', '..ccc...', '.c...c..', '.c...c..', '.c...c..', '.c...c..', '..ccc...', '........'])
+# Capital O with dots (Ö), drawn for '[': a full-height O (rows 1-7) with the
+# dots above it on row 0.
+put_tile(0, ord('[') - 0x20, ['..c.c...', '..ccc...', '.c...c..', '.c...c..', '.c...c..', '.c...c..', '.c...c..', '..ccc...'])
 
 
 # --- Mine metatiles: 16x16, stored as tiles TL, TR, BL, BR ----------------
@@ -339,6 +340,39 @@ def borren(phase):
 
 put_block(1, 0x60, borren(0), 4)
 put_block(1, 0x70, borren(1), 4)
+
+
+# The Core, the last boss: a 32x32 sphere, shutters closed ($80-$8F) or the
+# eye open ($90-$9F), 4x4 tiles row by row.
+def core(open_eye):
+    rows = []
+    for y in range(32):
+        row = ''
+        for x in range(32):
+            dx, dy = x - 15.5, y - 15.5
+            d = (dx * dx + dy * dy) ** 0.5
+            ch = '.'
+            if d < 15:
+                ch = 'a' if d > 13.5 else 'b'
+                if open_eye:
+                    if d < 9:
+                        ch = 'c' if d < 4 or (5.5 < d < 7) else 'a'
+                    if d < 2:
+                        ch = 'a'                      # Pupil.
+                else:
+                    if d < 12 and int(y) % 6 in (0, 1):
+                        ch = 'a'                      # Shutter seams.
+                    if d < 12 and int(y) % 6 == 2:
+                        ch = 'c'                      # Shine on each shutter.
+            if x in (15, 16) and y < 3:
+                ch = 'a'                              # Cable stub on top.
+            row += ch
+        rows.append(row)
+    return rows
+
+
+put_block(1, 0x80, core(False), 4)
+put_block(1, 0x90, core(True), 4)
 
 for i, ch in enumerate('PAUSE'):  # Pause text as sprites ($5A-$5E).
     put_tile(1, 0x5a + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])

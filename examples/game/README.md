@@ -7,10 +7,10 @@ source, level data and graphics are not under a free licence (see the
 
 An original platformer for the NES (NROM-256, 32 KiB PRG + 8 KiB CHR-ROM,
 vertical mirroring). Bitt runs and jumps (variable height, coyote time,
-buffered jump) through two levels: *The Shaft* (176 columns, eleven screens)
-with moving platforms and the boss **The Drill**, and *The Magnet Halls* (160
-columns), where the **magnet boots** let him walk on blue plates in the
-ceiling, ending at the Core's gate. He has a spark gun and a charged shot;
+buffered jump) through three levels: *The Shaft* (176 columns, eleven
+screens) with moving platforms and the boss **The Drill**, *The Magnet Halls*
+(160 columns), where the **magnet boots** let him walk on blue plates in the
+ceiling, and *The Core* (112 columns), ending with the boss **the Core**. He has a spark gun and a charged shot;
 there are four enemy types, bolts and batteries, a HUD and checkpoints. Music
 and sound effects come from a small sound driver of its own; Start pauses.
 
@@ -58,8 +58,17 @@ and sound effects come from a small sound driver of its own; Start pauses.
   Plates cross pits, a gap between two plates is bridged by dropping onto a
   pillar and jumping up again (coyote time helps), and a wall too high to
   jump is passed on the ceiling.
-- **The Core's gate** ends level 2 and the game: a victory screen ("YOU
-  SWITCHED OFF THE CORE!"), then the title.
+- **The Core's gate** ends level 2 (LEVEL 2 CLEAR); Start leads to level 3.
+- **Level 3, The Core**: red-hot rock, a ceiling walk, a Turret, the swaying
+  platforms again and a last ledge into the Core's chamber.
+- **The Core**: a sphere floating high on the right of its chamber (16 HP;
+  10000 points). Its shield stays closed for two seconds and fires one spread
+  of three bullets (straight left, left and down, steeply down: the floor is
+  dangerous, the top of the block is not), then opens for about 1.7 seconds.
+  Only the open eye takes damage, and it is too high to hit from the floor:
+  jump from the block up onto the ceiling plate, shoot, and drop back before
+  the next spread. Winning ends the game: "YOU SWITCHED OFF THE CORE!", then
+  the title.
 - **Sound**: the melody (original, E minor, eight bars) plays on pulse 2 and
   the triangle, faster in the boss room, with a fanfare after the win. The
   effects (jump, shot, hit, explosion, damage, pickup, checkpoint, death,
@@ -97,7 +106,7 @@ the game reports events on stderr:
 | `PAUSE` / `RESUME` | Start during play |
 | `LEVEL n`, `EXIT X=xxxx` | A new level begins, Bitt reached the level's exit |
 | `PICK M`, `MAGNET ON X= Y=`, `MAGNET OFF X= Y=` | Magnet boots picked up, Bitt sticks to / lets go of a magnet plate |
-| `BOSS START`, `BOSS STUCK X=`, `BOSS HIT HP=hh`, `BOSS DOWN SCORE=`, `WIN SCORE=` | The boss fight |
+| `BOSS START`, `BOSS STUCK X=`, `BOSS OPEN`, `BOSS HIT HP=hh`, `BOSS DOWN SCORE=`, `WIN SCORE=` | The boss fights (STUCK: The Drill, OPEN: the Core's shield) |
 | `STATUS E= L= BOLTS= SCORE= LAG= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw) |
 
 ## Files
@@ -113,7 +122,8 @@ the game reports events on stderr:
   `src/game.asm` (game flow, energy, damage, death, score), `src/sprites.asm`
   (OAM allocation, HUD, pause, hit boxes), `src/gun.asm` (the spark gun),
   `src/actors.asm` (spawn window, enemies, items, lamps, explosions, rocks,
-  platforms, enemy bullets), `src/boss.asm` (The Drill, camera lock),
+  platforms, enemy bullets), `src/boss.asm` (boss dispatch, The Drill, camera
+  lock), `src/core.asm` (the Core),
   `src/sound.asm` (the sound driver and the region measurement).
 - `art/make_art.py` draws `art/rostbit.png` (indexed 128×256: pattern table 0
   holds the font and the mine's metatiles, table 1 Bitt, enemies, items and
@@ -143,10 +153,12 @@ the game reports events on stderr:
 
 `test/rostbit_game.cmake` (CTest `rostbit_game`) replays
 `test/rostbit-game.mnr`, the whole game from the title through both levels to
-the won game and back to the title (6240 frames), in NTSC and PAL and
+the won game and back to the title (9200 frames, all three levels), in NTSC
+and PAL and
 compares every debug line with `test/rostbit-game.events`. It waits eight
 platform cycles at the wide pit before crossing, uses every magnet-boot
-situation of level 2 and checks both end screens with a pixel. The `STATUS`
+situation of level 2, fights the Core from the ceiling plate and checks the
+three end screens with a pixel. The `STATUS`
 lines show that LAG only grows by the level redraws. The web smoke test
 replays the same recording in WASM to the LEVEL 1 CLEAR screen. The sound can
 be inspected with `matnes-check frames --play ... --wav sound.wav`.
@@ -174,9 +186,10 @@ Graphics (pattern table 1, sprites):
 | `$50–$59` | digits 0–9 for the HUD |
 | `$5A–$5E` | "PAUSE" |
 | `$60–$6F` / `$70–$7F` | The Drill 32×32, two frames (the drill turns), row by row |
+| `$80–$8F` / `$90–$9F` | the Core 32×32: shield closed / eye open |
 
 Background metatiles (pattern table 0): `$40–$5B` the mine (rock, moss,
 metal, crate, lamp, plank, wall texture), `$5C–$5F` magnet plate, `$60–$63`
 the Core's gate.
 
-Later: more levels and a boss for level 2 (see the game design).
+Later: more levels (see the game design).

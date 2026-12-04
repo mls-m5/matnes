@@ -202,17 +202,22 @@ actor_idle:
 
 ; Removes actor X when it is more than 64 pixels outside the screen.
 actor_cull:
-    LDA ACT_TYPE,X    ; Platforms stay while within 512 pixels of the camera.
-    CMP #ACT_PLAT
-    BNE @near
+    LDA ACT_TYPE,X    ; Platforms stay from 128 pixels left of the camera to
+    CMP #ACT_PLAT     ; 384 right of it: in view through a whole sway even
+    BNE @near         ; when Bitt waits at a pit edge.
     SEC
     LDA ACT_XL,X
     SBC cam_lo
+    STA tmp4
     LDA ACT_XH,X
     SBC cam_hi
+    STA tmp5
     CLC
-    ADC #2            ; High byte -2..1 -> 0..3.
-    CMP #4
+    LDA tmp4
+    ADC #128
+    LDA tmp5
+    ADC #0            ; High byte of x - cam + 128: 0 or 1 keeps it.
+    CMP #2
     BCS actor_remove
     RTS
 @near:

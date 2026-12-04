@@ -104,7 +104,7 @@ lvl_cols = $8A        ; entry here, LEVEL_ENTRY bytes): map, width in columns,
 lvl_max_cam = $8B     ; camera limit (2 bytes), spawn list (2 bytes) and count,
 lvl_spawns = $8D      ; boss room flag, exit x (2 bytes, 0 = none) and the
 lvl_spawn_count = $8F ; background palette (2 bytes).
-lvl_boss = $90
+lvl_boss = $90        ; Boss kind (boss.asm BOSS_*), 0 none.
 lvl_exit = $91
 lvl_palette = $93
 level = $95           ; 0-based level number.
@@ -112,6 +112,7 @@ boots = $96           ; Magnet boots collected.
 magnet = $97          ; Bitt hangs from a magnet plate.
 spawn_off = $98       ; Byte offset of the spawn entry being handled.
 next_pending = $99    ; End screen leads to the next level (1) or the title (0).
+boss_room = $9A       ; 2 bytes: camera x the boss fight locks to.
 
 cam_lo = $30
 cam_hi = $31
@@ -202,6 +203,8 @@ BOSS_DIR = $0703
 BOSS_HEALTH = $0704
 BOSS_TIMER = $0705
 BOSS_FLASH = $0706
+BOSS_Y = $0707        ; The Core (core.asm): its y and bob phase.
+BOSS_PHASE = $0708
 
 .org $8000
 
@@ -319,6 +322,7 @@ irq:
 .include "src/gun.asm"
 .include "src/actors.asm"
 .include "src/boss.asm"
+.include "src/core.asm"
 .include "src/sound.asm"
 .include "sound.inc"
 .include "../lib/debug.asm"
