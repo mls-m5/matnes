@@ -31,11 +31,15 @@ struct KnownDump {
 
 // Reference releases from docs/sunsoft-roadmap.md; board data from NES Directory
 // (nesdir.github.io/03EC46AF_USA.html, nesdir.github.io/A713DD30_Scandinavia.html).
-// Batman uses NES-BTR with 8 KiB WRAM; Mr. Gimmick (NES-G8-SCN) uses
-// NES-JLROM-01, which lists no WRAM. Neither board has a battery.
-constexpr std::array<KnownDump, 2> knownDumps = {{
+// Batman USA uses NES-BTR with 8 KiB WRAM; the European Batman (NES-48-NOE/
+// SCN/ESP, nesdir.github.io/BA327FD9_Germany.html) uses NES-JSROM-01 with
+// 8 KiB WRAM; Mr. Gimmick (NES-G8-SCN) uses NES-JLROM-01, which lists no
+// WRAM. None of the boards has a battery.
+constexpr std::array<KnownDump, 3> knownDumps = {{
     {0x03ec46afu, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Ntsc, 8 * 1024, false,
      "Batman: Return of the Joker (USA), NES-BTR"},
+    {0xba327fd9u, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Pal, 8 * 1024, false,
+     "Batman: Return of the Joker (Europe), NES-JSROM-01"},
     {0xa713dd30u, 69, 256 * 1024, 128 * 1024, BoardType::Fme7, Region::Pal, 0, false,
      "Mr. Gimmick (Scandinavia), NES-JLROM-01"},
 }};
