@@ -22,6 +22,12 @@ if(MATNES_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
+# PI1: fully static programs (cross builds tested under qemu, copied to a Pi).
+option(MATNES_STATIC "Link the programs statically" OFF)
+if(MATNES_STATIC)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")
+endif()
+
 option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
@@ -42,6 +48,7 @@ add_library(matnes_core STATIC
     src/checkpoints.cpp
     src/input_config.cpp
     src/frontend_menu.cpp
+    src/launcher.cpp
     src/debug_view.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
@@ -205,6 +212,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             input_config
             frontend_menu
             latency
+            launcher
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

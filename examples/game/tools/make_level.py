@@ -1,7 +1,7 @@
 # Rostbit level generator.
 # Copyright (c) Mattias Lasersköld. All rights reserved.
 #
-# Builds level 1 ("Schaktet") as an ASCII map and writes examples/game/level1.inc
+# Builds level 1 ("The Shaft") as an ASCII map and writes examples/game/level1.inc
 # with 16 bytes per metatile column (rows 0-14 top to bottom, then padding):
 #   python3 -I examples/game/tools/make_level.py examples/game/level1.inc
 import sys
@@ -47,26 +47,26 @@ for r in range(2, 11):                   # Sparse wall texture.
 
 # Actors, placed on the map as (column, row, kind). Enemies and items stand in
 # the cell above the floor; flyers and floating items anywhere in the air.
-#   k Krypare  s Studsare  f Fladdrare  t Tornet  o bolt  e battery
-#   c checkpoint lamp (stands on the floor; Bitt restarts beside it)
+#   c Crawler  h Hopper  f Flyer  t Turret  o bolt  e battery
+#   l checkpoint lamp (stands on the floor; Bitt restarts beside it)
 #   p moving platform (32x8, top at the row's top, moves 64 px right and back)
 SPAWNS = [
     (8, 10, 'o'), (10, 10, 'o'), (12, 10, 'o'),
-    (16, 11, 'k'),
-    (28, 8, 'o'), (29, 8, 'o'), (31, 11, 'k'),
-    (34, 11, 's'),
-    (45, 9, 'k'), (50, 5, 'f'), (53, 9, 'o'),
+    (16, 11, 'c'),
+    (28, 8, 'o'), (29, 8, 'o'), (31, 11, 'c'),
+    (34, 11, 'h'),
+    (45, 9, 'c'), (50, 5, 'f'), (53, 9, 'o'),
     (58, 11, 'e'), (62, 9, 'o'),
-    (66, 11, 'c'),
-    (75, 11, 's'), (84, 7, 't'), (88, 11, 'k'), (92, 8, 'o'),
+    (66, 11, 'l'),
+    (75, 11, 'h'), (84, 7, 't'), (88, 11, 'c'), (92, 8, 'o'),
     (97, 6, 'f'),
-    (106, 6, 't'), (110, 11, 'e'), (114, 11, 'c'),
-    (116, 5, 'f'), (118, 11, 'k'),
+    (106, 6, 't'), (110, 11, 'e'), (114, 11, 'l'),
+    (116, 5, 'f'), (118, 11, 'c'),
     (123, 10, 'p'), (126, 8, 'o'), (130, 10, 'p'), (133, 8, 'o'),
-    (141, 11, 's'), (145, 9, 't'),
-    (149, 7, 'c'), (152, 6, 'o'), (154, 6, 'o'), (156, 7, 'e'),
+    (141, 11, 'h'), (145, 9, 't'),
+    (149, 7, 'l'), (152, 6, 'o'), (154, 6, 'o'), (156, 7, 'e'),
 ]
-KINDS = {'k': 1, 's': 2, 'f': 3, 't': 4, 'o': 6, 'e': 7, 'c': 8, 'p': 10}
+KINDS = {'c': 1, 'h': 2, 'f': 3, 't': 4, 'o': 6, 'e': 7, 'l': 8, 'p': 10}
 SPAWNS.sort()
 for c, r, kind in SPAWNS:
     assert grid[r][c] in '.,L', 'spawn %s at %d,%d is inside a wall' % (kind, c, r)

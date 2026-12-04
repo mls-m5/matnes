@@ -2,6 +2,7 @@
 #include "emulator_session.h"
 #include "frontend_menu.h"
 #include "input_config.h"
+#include "launcher.h"
 #include "matnes_version.h"
 #include "nes_ppu.h"
 #include "screen_renderer.h"
@@ -11,6 +12,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <cstdio>
@@ -46,6 +48,10 @@
 // States (ST3): 0-9 choose the slot, F5 save, F9 load (also kept as
 // ROM.slotN.mnss next to the ROM), hold Tab to rewind, F12 start/stop an
 // input recording (ROM.N.mnr). --play REC.mnr plays a recording.
+// Console (PI4): matnes --console [ROM-DIR...] starts fullscreen in a ROM list
+// (~/roms, USB sticks under /media/$USER and /mnt by default) driven by the
+// controller, with rescan and a confirmed shut down (MATNES_SHUTDOWN_COMMAND,
+// default "systemctl poweroff"); QUIT in the pause menu returns to the list.
 // Speed (F): the default comes from the board profile (Batman Europe: NTSC
 // machine 60 Hz, Mr. Gimmick: PAL locked). M cycles 60 Hz / PAL locked /
 // exact PAL 50 Hz and restarts the game; the choice
@@ -149,8 +155,11 @@ struct Options {
     uint64_t exitAfter = 0;
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
     std::optional<std::string> menuSnapshot;  // PPM of the pause menu at --exit-after.
+    std::optional<std::string> launcherSnapshot; // PPM of the console ROM list, then exit.
     std::optional<bool> spriteLimit;          // --sprite-limit on|off (saved per game).
     std::optional<int> runAhead;              // --run-ahead 0|1|2 (saved).
+    bool console = false;                     // --console: fullscreen ROM list (PI4).
+    std::vector<std::string> romDirectories;  // --console DIR...: where to look for ROMs.
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
 };
 
@@ -163,6 +172,8 @@ Options parse(int argc, char **argv) {
             if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
             options.play = std::string(argv[++i]);
+        } else if (arg == "--console") {
+            options.console = true;
         } else if (arg == "--run-ahead" && i + 1 < argc) {
             const std::string_view value(argv[++i]);
             if (value != "0" && value != "1" && value != "2") throw std::invalid_argument("--run-ahead must be 0, 1 or 2");
@@ -171,6 +182,8 @@ Options parse(int argc, char **argv) {
             const std::string_view value(argv[++i]);
             if (value != "on" && value != "off") throw std::invalid_argument("--sprite-limit must be on or off");
             options.spriteLimit = value == "on";
+        } else if (arg == "--launcher-snapshot" && i + 1 < argc) {
+            options.launcherSnapshot = std::string(argv[++i]);
         } else if (arg == "--menu-snapshot" && i + 1 < argc) {
             options.menuSnapshot = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
@@ -178,10 +191,12 @@ Options parse(int argc, char **argv) {
         } else if (arg == "--exit-after" && i + 1 < argc) {
             options.exitAfter = std::stoull(argv[++i]);
             if (options.exitAfter == 0) throw std::invalid_argument("--exit-after needs a positive count");
+        } else if (!arg.starts_with("--") && options.console) {
+            options.romDirectories.emplace_back(arg);
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
+            throw std::invalid_argument("usage: matnes [ROM.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
                                         "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm]");
         }
     }
@@ -453,13 +468,17 @@ int run(const Options &options) {
     std::vector<uint8_t> romBytes;
     std::string crc;
     matnes::RegionMode mode = matnes::RegionMode::Auto; // Board profile's presentation hint.
-    if (options.rom) {
-        std::ifstream file(*options.rom, std::ios::binary);
-        if (!file) throw std::runtime_error("cannot open " + *options.rom);
+    std::string romPath;
+    // Loads a game; command-line choices (--region, --sprite-limit, --play)
+    // apply to the first game only, later ones use what is saved per game.
+    const auto loadGame = [&](const std::string &path, bool useFlags) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file) throw std::runtime_error("cannot open " + path);
         romBytes.assign(std::istreambuf_iterator<char>(file), {});
         crc = romCrc(romBytes);
+        mode = matnes::RegionMode::Auto;
         const char *source = "default";
-        if (options.region) {
+        if (useFlags && options.region) {
             mode = *options.region;
             saveChoice(crc, mode);
             source = "explicit, saved";
@@ -471,7 +490,7 @@ int run(const Options &options) {
         std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(session.mode()), source);
         // Sprite limit: off (all sprites drawn) unless chosen for this game.
         bool hardwareLimit = false;
-        if (options.spriteLimit) {
+        if (useFlags && options.spriteLimit) {
             hardwareLimit = *options.spriteLimit;
             saveSpriteLimit(crc, hardwareLimit);
         } else if (const auto saved = readSpriteLimits(); saved.count(crc)) {
@@ -479,21 +498,24 @@ int run(const Options &options) {
         }
         session.setSpriteLimit(hardwareLimit);
         mode = session.mode();
-        if (options.play) {
+        romPath = path;
+        if (useFlags && options.play) {
             std::ifstream in(*options.play);
             if (!in) throw std::runtime_error("cannot open " + *options.play);
             if (!session.play(matnes::parseRecording(in))) throw std::runtime_error(session.error());
         }
         std::fprintf(stderr, "matnes: %s (%.3f pictures/s)\n", session.description().c_str(),
                      session.picturesPerSecond());
-    }
+    };
+    if (options.rom) loadGame(*options.rom, true);
 
     const Sdl sdl;
     setAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     setAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     setAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     setAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    const std::string title = std::string("matnes ") + matnes::version + " – " + (options.rom ? *options.rom : "screen test");
+    std::string title = std::string("matnes ") + matnes::version + " – " +
+                        (options.rom ? *options.rom : options.console ? "console" : "screen test");
     const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                          3 * matnes::ScreenFrames::width, 3 * matnes::ScreenFrames::height,
@@ -565,7 +587,7 @@ int run(const Options &options) {
     int recordings = 0;
     bool rewinding = false;
     double lastRewind = 0;
-    const auto slotPath = [&](int n) { return *options.rom + ".slot" + std::to_string(n) + ".mnss"; };
+    const auto slotPath = [&](int n) { return romPath + ".slot" + std::to_string(n) + ".mnss"; };
     const auto setTitle = [&](const std::string &note) {
         std::string text = title + "  [slot " + std::to_string(slot) + "]";
         if (!slowWarning.empty()) text += "  !! " + slowWarning;
@@ -598,7 +620,7 @@ int run(const Options &options) {
             return;
         }
         const auto text = session.stopRecording();
-        const std::string path = *options.rom + "." + std::to_string(++recordings) + ".mnr";
+        const std::string path = romPath + "." + std::to_string(++recordings) + ".mnr";
         std::ofstream out(path);
         out << *text;
         std::fprintf(stderr, "matnes: wrote %s\n", path.c_str());
@@ -672,23 +694,30 @@ int run(const Options &options) {
         status.version = matnes::version;
         status.mode = modeLabel();
         status.slot = slot;
-        status.slotUsed = session.hasSlot(slot) || (options.rom && std::filesystem::exists(slotPath(slot)));
+        status.slotUsed = session.hasSlot(slot) || (!romPath.empty() && std::filesystem::exists(slotPath(slot)));
         status.fullscreen = fullscreen;
         status.integerScale = integerScale;
         status.spriteLimit = session.spriteLimit();
         status.runAhead = session.runAhead();
         status.lowLatencyAudio = display.lowLatencyAudio;
         status.latencyMs = latencyMs;
+        status.console = options.console;
         status.message = menuMessage;
         status.buildType = matnes::buildType;
         status.warning = slowWarning;
         return status;
     };
+    std::function<void()> backToLauncher; // Set up with the console ROM list below.
     const auto runCommand = [&](const matnes::menu::Command &command) -> bool { // false = quit
         using K = matnes::menu::CommandKind;
         switch (command.kind) {
         case K::Resume: closeMenu(); break;
-        case K::Quit: return false;
+        case K::Quit:
+            if (options.console && backToLauncher) {
+                backToLauncher();
+                break;
+            }
+            return false;
         case K::CycleMode: cycleMode(); session.setPaused(true); break;
         case K::ToggleFullscreen: toggleFullscreen(); break;
         case K::ToggleScale: toggleScale(); break;
@@ -705,8 +734,8 @@ int run(const Options &options) {
             audioOut.clear();
             saveDisplaySettings(display);
             break;
-        case K::SaveSlot: if (session.loaded() && options.rom) saveSlot(); break;
-        case K::LoadSlot: if (session.loaded() && options.rom) { loadSlot(); session.setPaused(true); } break;
+        case K::SaveSlot: if (session.loaded() && !romPath.empty()) saveSlot(); break;
+        case K::LoadSlot: if (session.loaded() && !romPath.empty()) { loadSlot(); session.setPaused(true); } break;
         case K::ResetGame: session.reset(); closeMenu(); break;
         case K::BindingsChanged: {
             const auto standard = matnes::input::defaults().players[command.player];
@@ -740,6 +769,79 @@ int run(const Options &options) {
         return picture;
     };
 
+    // PI4: console mode starts in a fullscreen ROM list driven by the controller.
+    std::optional<matnes::launcher::Launcher> launcher;
+    bool inLauncher = false;
+    std::string launcherMessage;
+    if (options.console) {
+        std::vector<std::filesystem::path> directories(options.romDirectories.begin(), options.romDirectories.end());
+        if (directories.empty()) directories = matnes::launcher::defaultDirectories();
+        launcher.emplace(directories, true);
+        inLauncher = !session.loaded();
+        if (!options.launcherSnapshot && !options.exitAfter) toggleFullscreen();
+    }
+    const auto startGame = [&](const std::filesystem::path &path) {
+        try {
+            loadGame(path.string(), false);
+        } catch (const std::exception &e) {
+            launcherMessage = std::string("CANNOT START: ") + e.what();
+            return;
+        }
+        session.setDebugging(debugWindow != nullptr);
+        renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
+        renderer->setIntegerScale(integerScale);
+        audioOut.clear();
+        log.reset();
+        infoPictures = 0;
+        info.clear();
+        inLauncher = false;
+        title = std::string("matnes ") + matnes::version + " – " + path.filename().string();
+        setTitle("");
+    };
+    backToLauncher = [&] {
+        menu.hide();
+        session.unload();
+        romPath.clear();
+        audioOut.clear();
+        launcherMessage.clear();
+        inLauncher = true;
+    };
+    const auto launcherInput = [&](matnes::menu::MenuInput input) -> bool { // false = quit
+        const auto command = launcher->handle(input);
+        using A = matnes::launcher::Action;
+        switch (command.action) {
+        case A::Start: startGame(command.rom); break;
+        case A::Rescan: launcherMessage = "FOUND " + std::to_string(launcher->roms().size()) + " GAMES"; break;
+        case A::Shutdown: {
+            // Safe shut down from the controller (Pi on a TV).
+            const char *shutdownCommand = std::getenv("MATNES_SHUTDOWN_COMMAND");
+            std::fprintf(stderr, "matnes: shutting down\n");
+            reportAudio(session, audioOut);
+            const int result = std::system(shutdownCommand ? shutdownCommand : "systemctl poweroff");
+            if (result != 0) {
+                launcherMessage = "SHUT DOWN FAILED (" + std::to_string(result) + ")";
+                return true;
+            }
+            return false;
+        }
+        case A::Quit: return false;
+        default: break;
+        }
+        return true;
+    };
+    const auto composeLauncher = [&] {
+        matnes::debugview::Image picture(matnes::ScreenFrames::width, matnes::ScreenFrames::height);
+        launcher->draw(picture, std::string(matnes::version) + " " + matnes::buildType, launcherMessage);
+        return picture;
+    };
+    if (options.launcherSnapshot && launcher) {
+        const auto image = composeLauncher();
+        std::ofstream out(*options.launcherSnapshot, std::ios::binary);
+        out << "P6\n" << image.width << ' ' << image.height << "\n255\n";
+        for (std::size_t i = 0; i < image.rgba.size(); i += 4) out.write(reinterpret_cast<const char *>(&image.rgba[i]), 3);
+        return 0;
+    }
+
     for (;;) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -769,7 +871,7 @@ int run(const Options &options) {
                     toggleFullscreen();
                     break;
                 }
-                if (menu.open()) {
+                if (inLauncher || menu.open()) {
                     using MI = matnes::menu::MenuInput;
                     std::optional<MI> input;
                     if (pressed == SDLK_UP || pressed == SDLK_w) input = MI::Up;
@@ -778,7 +880,7 @@ int run(const Options &options) {
                     if (pressed == SDLK_RIGHT || pressed == SDLK_d) input = MI::Right;
                     if (pressed == SDLK_RETURN || pressed == SDLK_SPACE || pressed == SDLK_k) input = MI::Select;
                     if (pressed == SDLK_ESCAPE || pressed == SDLK_BACKSPACE || pressed == SDLK_j) input = MI::Back;
-                    if (input && !menuInput(*input)) {
+                    if (input && !(inLauncher ? launcherInput(*input) : menuInput(*input))) {
                         reportAudio(session, audioOut);
                         reportTiming();
                         return 0;
@@ -845,7 +947,7 @@ int run(const Options &options) {
                     }
                     debugDirty = true;
                 }
-                if (session.loaded() && options.rom) {
+                if (session.loaded() && !romPath.empty()) {
                     const SDL_Keycode key = event.key.keysym.sym;
                     if (key >= SDLK_0 && key <= SDLK_9) {
                         slot = key - SDLK_0;
@@ -924,7 +1026,7 @@ int run(const Options &options) {
                     }
                     break;
                 }
-                if (!menu.open()) break; // In the game the controller is polled below.
+                if (!menu.open() && !inLauncher) break; // In the game the controller is polled below.
                 using MI = matnes::menu::MenuInput;
                 std::optional<MI> input;
                 if (pad->kind == PI::Kind::Hat) {
@@ -937,7 +1039,7 @@ int run(const Options &options) {
                 } else {
                     input = pad->index == 0 ? MI::Select : MI::Back; // Bottom face = select, others back.
                 }
-                if (!menuInput(*input)) {
+                if (!(inLauncher ? launcherInput(*input) : menuInput(*input))) {
                     reportAudio(session, audioOut);
                     reportTiming();
                     return 0;
@@ -959,7 +1061,7 @@ int run(const Options &options) {
             const uint8_t mask = controllerButtons(controllers[i], bindings.players[i]);
             chord = chord || ((mask & matnes::button::select) && (mask & matnes::button::start));
         }
-        if (chord && !menuChord && !menu.open() && !menu.capturing()) openMenu();
+        if (chord && !menuChord && !menu.open() && !menu.capturing() && !inLauncher) openMenu();
         menuChord = chord;
         if (session.loaded() && !menu.open()) {
             // LAT: input is read here, as late as possible before emulating.
@@ -1030,9 +1132,9 @@ int run(const Options &options) {
         int width = 0, height = 0;
         SDL_GL_GetDrawableSize(window.get(), &width, &height);
         const double drawStart = seconds();
-        if (menu.open() || !slowWarning.empty()) {
-            // The menu, or the game picture with the slowness warning on top.
-            matnes::debugview::Image picture = menu.open() ? composeMenu() : [&] {
+        if (inLauncher || menu.open() || !slowWarning.empty()) {
+            // The ROM list, the menu, or the game picture with the slowness warning on top.
+            matnes::debugview::Image picture = inLauncher ? composeLauncher() : menu.open() ? composeMenu() : [&] {
                 matnes::debugview::Image game(matnes::ScreenFrames::width, matnes::ScreenFrames::height);
                 const auto &source = session.frames() ? session.frames()->completed() : pattern.frames().completed();
                 for (std::size_t i = 0; i < source.size(); ++i) {

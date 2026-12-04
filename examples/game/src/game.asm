@@ -149,7 +149,7 @@ after_death:
     LDA lives
     BNE @again
     JSR event_game_over
-    JMP enter_title
+    JMP enter_game_over
 @again:
     JSR respawn
     JMP event_respawn
