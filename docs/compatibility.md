@@ -71,27 +71,32 @@ static screen for input, as expected).
 
 Core (agent3):
 
-1. **CPU interrupt timing** – `cpu_interrupts_v2` 3-nmi_and_irq,
-   4-irq_and_dma, 5-branch_delays_irq (and the combined ROM) fail: NMI/IRQ
-   hijacking order, IRQ during OAM DMA, and the one-instruction IRQ delay
-   after a taken branch. Proposal: compare the interrupt polling point with
-   nesdev's "CPU interrupts" and the branch-delay rule.
-2. **APU soft reset** – all five `apu_reset` failures (4015_cleared,
-   4017_timing, 4017_written, irq_flag_cleared, works_immediately): on reset
-   `$4015` must be cleared, `$4017` rewritten with its last value, the frame
-   IRQ flag cleared and the frame counter delay restarted. Proposal: an
-   explicit `Apu2A03::reset()` used by the machine's reset path.
+1. **CPU interrupt timing – fixed.** `cpu_interrupts_v2` 3-5 failed because
+   the CPU saw the APU's IRQ in the same cycle the APU raised it; on the
+   2A03 it reaches the CPU's IRQ input one cycle later. With that delay
+   (mapper IRQs are not delayed) all five singles pass together with
+   `apu_test` 8/8 and `apu_reset` 6/6. Matrix after the fixes below: 108
+   pass, 5 fail (was 98 / 15).
+2. **APU soft reset – fixed.** `Apu2A03::reset()` on the reset button:
+   `$4015` cleared, the frame IRQ flag cleared, the last `$4017` value
+   written again. `apu_reset` 6/6.
 3. **MMC3 IRQ** – `mmc3_test` / `mmc3_test_2` 4-scanline_timing #12
-   ("Scanline 239 IRQ should occur later when $2000=$10"): probably A12
-   clocking when sprites use `$1000` comes a little early. The 6-MMC6 / 6-MMC3_alt failures are
-   expected for a revision B MMC3 (each board revision fails one of them).
+   ("Scanline 239 IRQ should occur later when $2000=$10") is still open: a
+   sub-dot timing question in the A12 reporting (docs/mappers.md). The
+   6-MMC6 / 6-MMC3_alt failures are expected for a revision B MMC3 (each
+   board revision fails one of them).
 4. **Open bus** – `ppu_open_bus` #3 (the PPU I/O latch must decay to zero
-   within about a second) and `cpu_exec_space_apu` #2 (executing from the
-   APU register area must read open bus).
-5. **Black screens worth a look**: `stars_se/StarsSE.NES` sits in an IRQ storm
-   (the IRQ handler is a bare RTI and the APU frame IRQ, enabled at power-on,
-   is never acknowledged; check against hardware whether the frame IRQ flag
-   or the I flag should keep this demo running); `blargg_litewall-9/-10c`
+   within about a second; agent4). `cpu_exec_space_apu` #2 is **fixed**:
+   the controllers now power on as if latched with no buttons, so the
+   program's opcode fetch from `$4016` reads `$40` (RTI) as on hardware.
+5. **Black screens worth a look**: `stars_se/StarsSE.NES` is **not an
+   emulator bug**. The shipped binary (unlike the included source) calls the
+   music init at `$8000`, which executes CLI; nothing ever reads `$4015` or
+   writes `$4017` (a trace shows no access to `$4014-$4017` at all), so the
+   frame IRQ that power-on enables (`$4017` = `$00`, confirmed by
+   `apu_reset`) stays asserted and the bare-RTI handler re-enters forever
+   (RTI restores I at once, so no instruction runs in between). It was
+   probably made on emulators without a frame IRQ. `blargg_litewall-9/-10c`
    (likely draws with rendering off through the palette backdrop: the PPU
    shows the colour at `v` when `v` points into `$3F00-$3FFF` during forced
    blank); `other/high-hopes.nes` (MMC3 demo, black for 3000 pictures).
