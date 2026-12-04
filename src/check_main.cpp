@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "apu2a03.h"
 #include "board_profile.h"
 
 #include <charconv>
@@ -125,8 +126,9 @@ int main(int argc, char **argv) {
             cartridge = std::make_unique<matnes::Cartridge>(std::move(rom));
         }
         std::cerr << "Loaded " << matnes::describeBoard(*cartridge->profile(), cartridge->rom()) << '\n';
+        const auto machineRegion = cartridge->profile()->region;
         matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::PpuClockCounter>(),
-                                std::make_unique<matnes::ApuClockCounter>());
+                                std::make_unique<matnes::Apu2A03>(machineRegion));
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
