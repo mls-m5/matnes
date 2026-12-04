@@ -59,7 +59,7 @@ public:
 private:
     std::vector<char> &_events;
 };
-class PpuDouble final : public IPpuClock {
+class PpuDouble final : public IPpu {
 public:
     explicit PpuDouble(std::vector<char> &events) : _events(events) {}
     void clockDot(Cartridge &cartridge) override {
@@ -71,6 +71,9 @@ public:
     }
     bool nmiAsserted() const override { return _nmi; }
     uint64_t frameNumber() const override { return frames; }
+    void writeRegister(uint8_t, uint8_t) override {}
+    uint8_t readRegister(uint8_t) override { return 0; }
+    std::optional<uint8_t> peekRegister(uint8_t) const override { return 0; }
     uint64_t dots = 0;
     uint64_t frames = 0;
     uint64_t pulseAt = 0;
@@ -81,11 +84,14 @@ private:
     std::vector<char> &_events;
     bool _nmi = false;
 };
-class ApuDouble final : public IApuClock {
+class ApuDouble final : public IApu {
 public:
     explicit ApuDouble(std::vector<char> &events) : _events(events) {}
     void clockCpu() override { ++clocks; _events.push_back('A'); }
     bool irqPending() const override { return irq; }
+    void writeRegister(uint16_t, uint8_t) override {}
+    uint8_t readStatus() override { return 0; }
+    uint8_t peekStatus() const override { return 0; }
     uint64_t clocks = 0;
     bool irq = false;
 private:
@@ -224,7 +230,7 @@ TEST_CASE("Machine peek and prefetch trace do not clock devices or perform bus r
     Rig rig;
     EXPECT_EQ(rig.machine->peek(0).value(), 0);
     EXPECT_EQ(rig.machine->peek(0xc000).value(), 0xea);
-    EXPECT_TRUE(!rig.machine->peek(0x2002)); // PPU register decoding is B2, not this clock double.
+    EXPECT_EQ(rig.machine->peek(0x2002).value(), 0); // Decoded to the PPU double's peekRegister.
     EXPECT_EQ(rig.machine->cpu().instructionTrace()->cycle, 7u);
     EXPECT_TRUE(rig.events.empty());
     EXPECT_EQ(rig.bus.accesses, 0u);

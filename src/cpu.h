@@ -138,6 +138,9 @@ public:
                (_interruptInhibitOnce || (!_nmiAccepted && !_irqPending));
     }
 
+    // Last value driven on the CPU data bus (what an unanswered read returns).
+    [[nodiscard]] constexpr uint8_t openBus() const { return _bus.openBus(); }
+
     [[nodiscard]] constexpr std::optional<uint8_t> peek(uint16_t address) const {
         return _bus.peek(address);
     }
@@ -334,7 +337,7 @@ public:
     }
 
     // Reference ram directly with a uint16_t
-    [[nodiscard]] constexpr uint8_t ramBig(uint16_t address) const {
+    [[nodiscard]] constexpr uint8_t ramBig(uint16_t address) {
         return _bus.read(address);
     }
 
@@ -368,7 +371,7 @@ public:
     }
 
     //! The current instruction
-    [[nodiscard]] constexpr uint8_t instruction() const {
+    [[nodiscard]] constexpr uint8_t instruction() {
         return ramBig(_programCounter);
     }
 
@@ -752,7 +755,7 @@ public:
         return src();
     }
 
-    constexpr uint16_t zeroPagePointer(uint8_t address) const {
+    constexpr uint16_t zeroPagePointer(uint8_t address) {
         const uint8_t low = ramBig(address);
         const uint8_t high = ramBig(wrapByte(unsigned{address} + 1u));
         return merge(low, high);

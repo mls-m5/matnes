@@ -9,11 +9,23 @@ Machine::Machine(cartrige::RomData rom)
     : Machine(std::make_unique<Cartridge>(std::move(rom)), std::make_unique<PpuClockCounter>(),
               std::make_unique<ApuClockCounter>()) {}
 
-Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpuClock> ppu,
-                 std::unique_ptr<IApuClock> apu)
-    : _cartridge(std::move(cartridge)), _ppu(std::move(ppu)), _apu(std::move(apu)) {
-    if (!_cartridge || !_ppu || !_apu) throw std::invalid_argument("Machine requires cartridge, PPU clock and APU clock");
-    if (!_cpu.connect(*_cartridge)) throw std::logic_error("could not connect cartridge to CPU");
+namespace {
+template <typename T> T &required(const std::unique_ptr<T> &device) {
+    if (!device) throw std::invalid_argument("Machine requires cartridge, PPU clock and APU clock");
+    return *device;
+}
+std::unique_ptr<IControllerPorts> orDefault(std::unique_ptr<IControllerPorts> controllers) {
+    return controllers ? std::move(controllers) : std::make_unique<ControllerPortsCounter>();
+}
+}
+
+Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
+                 std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers)
+    : _cartridge(std::move(cartridge)), _ppu(std::move(ppu)), _apu(std::move(apu)),
+      _controllers(orDefault(std::move(controllers))),
+      _io(required(_cartridge), required(_ppu), required(_apu), *_controllers, _oamDma) {
+    // RAM stays inside Bus; every other CPU address is decoded by _io.
+    if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
     _cpu.beginColdStart();
     // Reset goes through the very same scheduler as every subsequent cycle.
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();
