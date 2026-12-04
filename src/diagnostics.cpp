@@ -57,7 +57,7 @@ std::string mismatch(const cpu::Cpu::InstructionTrace &actual, const cpu::Cpu::I
     if (actual.cycle != expected.cycle) return difference("CYC", actual.cycle, expected.cycle);
     return {};
 }
-std::string diagnosticText(const NromMachine &machine) {
+std::string diagnosticText(const Machine &machine) {
     std::string text;
     for (uint16_t offset = 0; offset < 4096; ++offset) {
         const auto value = machine.cpu().peek(static_cast<uint16_t>(0x6004u + offset));
@@ -88,7 +88,7 @@ cpu::Cpu::InstructionTrace parseReferenceLine(const std::string &line) {
             byteField(line, "P:"), byteField(line, "SP:")};
 }
 
-Result compareNestest(NromMachine &machine, std::istream &reference, uint64_t maxCycles) {
+Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCycles) {
     Result result;
     if (maxCycles == 0) { result.message = "max-cycles must be positive"; return result; }
     std::size_t lineNumber = 1;
@@ -101,7 +101,7 @@ Result compareNestest(NromMachine &machine, std::istream &reference, uint64_t ma
         machine.initializeTestState(expected);
         firstCycle = machine.cpu().cycles();
         while (true) {
-            const auto actual = machine.cpu().instructionTrace();
+            const auto actual = machine.instructionTrace();
             if (!actual) throw std::logic_error("reference comparison requires opcode-fetch boundary");
             const auto field = mismatch(*actual, expected);
             if (!field.empty()) {
@@ -142,7 +142,7 @@ Result compareNestest(NromMachine &machine, std::istream &reference, uint64_t ma
     }
 }
 
-Result runBlargg(NromMachine &machine, uint64_t maxCycles) {
+Result runBlargg(Machine &machine, uint64_t maxCycles) {
     Result result;
     if (maxCycles == 0) { result.message = "max-cycles must be positive"; return result; }
     BlarggProtocol protocol;
@@ -171,7 +171,7 @@ Result runBlargg(NromMachine &machine, uint64_t maxCycles) {
                 if (protocol.seenSignature()) result.text = diagnosticText(machine);
                 return result;
             }
-            if (const auto trace = machine.cpu().instructionTrace()) remember(result, *trace);
+            if (const auto trace = machine.instructionTrace()) remember(result, *trace);
             machine.tick();
             result.cycles = machine.cpu().cycles() - firstCycle;
         }

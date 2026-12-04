@@ -5,7 +5,10 @@ option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
 include(CTest)
 
-add_library(matnes_core STATIC src/cpu.cpp src/loadnes.cpp src/nrom.cpp src/screen_frames.cpp src/diagnostics.cpp src/assembler.cpp src/assembler_rom.cpp)
+add_library(matnes_core STATIC
+    src/cpu.cpp src/loadnes.cpp src/cartridge.cpp src/machine.cpp
+    src/screen_frames.cpp src/diagnostics.cpp src/assembler.cpp src/assembler_rom.cpp
+)
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
 
@@ -71,7 +74,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matnes_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matnes_test_main PUBLIC cxx_std_20)
 
-    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics cpu_bus diagnostics assembler assembler_program assembler_rom)
+    foreach(test_name IN ITEMS cpu_tick cpu_register instruction nrom screen_frames trace opcode cpu_semantics cpu_bus diagnostics assembler assembler_program assembler_rom cartridge machine)
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)

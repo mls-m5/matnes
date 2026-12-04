@@ -1,6 +1,6 @@
 #pragma once
 
-#include "nrom.h"
+#include "machine.h"
 #include <istream>
 #include <string>
 #include <vector>
@@ -20,7 +20,7 @@ struct Result {
 // Standard nestest log: PC, opcode, A/X/Y/P/SP, and decimal CYC. PPU and
 // disassembly columns are deliberately ignored, not used as an oracle.
 cpu::Cpu::InstructionTrace parseReferenceLine(const std::string &line);
-Result compareNestest(NromMachine &machine, std::istream &reference, uint64_t maxCycles);
+Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCycles);
 
 inline constexpr uint64_t blarggResetDelay = 178978; // ceil(0.1 * NTSC CPU Hz).
 enum class Action { Wait, Pass, Fail, Reset };
@@ -52,5 +52,5 @@ private:
     bool _resetSent = false;
     uint64_t _resetCycle = 0;
 };
-Result runBlargg(NromMachine &machine, uint64_t maxCycles);
+Result runBlargg(Machine &machine, uint64_t maxCycles);
 } // namespace matnes::diagnostics

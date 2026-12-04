@@ -91,6 +91,11 @@ public:
     // Cold start executes the seven reset bus cycles synchronously. A warm
     // reset can instead be requested and clocked with tick().
     void start();
+    // Machine schedules the reset's seven cycles so peripherals advance too.
+    constexpr void beginColdStart() { S(0); requestReset(); }
+    // Scheduler hold only: no instruction/bus progress, but elapsed CPU time
+    // advances. DMA transfers/RDY bus behavior are not implemented here.
+    constexpr void holdCycle() { ++_cycles; }
     constexpr void requestReset() { _resetPending = true; }
     constexpr void setIrqLine(bool level) { _irqLine = level; }
     constexpr void setNmiLine(bool level) {

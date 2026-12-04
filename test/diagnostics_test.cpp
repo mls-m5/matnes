@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "nrom.h" // Exercise source compatibility with the shared Machine.
 #include "mls-unit-test/unittest.h"
 
 #include <sstream>

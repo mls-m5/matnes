@@ -1,0 +1,72 @@
+#include "cartridge.h"
+
+#include <array>
+#include <stdexcept>
+#include <utility>
+
+namespace matnes {
+namespace {
+class NromMapper final : public IMapper {
+public:
+    explicit NromMapper(const cartrige::RomData &rom) : _rom(rom) {
+        if (_rom.progRomData.size() != cartrige::romUnits && _rom.progRomData.size() != 2 * cartrige::romUnits) {
+            throw std::runtime_error("NROM requires 16 or 32 KiB of PRG data");
+        }
+        if (!_rom.charRomData.empty() && _rom.charRomData.size() != cartrige::chRomUnits) {
+            throw std::runtime_error("NROM requires zero or 8 KiB of CHR data");
+        }
+        if (!_rom.trainerData.empty()) throw std::runtime_error("NROM trainers are not supported yet");
+        if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error("NROM four-screen boards are not supported yet");
+    }
+    bool write(uint16_t address, uint8_t value) override {
+        if (address >= 0x6000 && address < 0x8000) {
+            _prgRam[address - 0x6000] = value;
+            return true;
+        }
+        return address >= 0x8000;
+    }
+    std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
+    std::optional<uint8_t> peek(uint16_t address) const override {
+        if (address >= 0x6000 && address < 0x8000) return _prgRam[address - 0x6000];
+        if (address < 0x8000) return std::nullopt;
+        return static_cast<uint8_t>(_rom.progRomData[(address - 0x8000) % _rom.progRomData.size()]);
+    }
+    std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
+    std::optional<uint8_t> ppuPeek(uint16_t address) const override {
+        if (address >= 0x2000) return std::nullopt;
+        if (_rom.charRomData.empty()) return _chrRam[address];
+        return static_cast<uint8_t>(_rom.charRomData[address]);
+    }
+    bool ppuWrite(uint16_t address, uint8_t value) override {
+        if (address >= 0x2000) return false;
+        if (_rom.charRomData.empty()) _chrRam[address] = value;
+        return true; // Writes to mapped CHR-ROM are acknowledged but ignored.
+    }
+    uint8_t ciramPage(uint16_t address) const override {
+        return nromCiramPage(address, (_rom.header.flags6 & 1u) != 0);
+    }
+    void clockCpu() override {} // NROM has no clocked mapper registers.
+    bool irqPending() const override { return false; }
+private:
+    const cartrige::RomData &_rom;
+    // Preserve the existing diagnostic board's 8 KiB work RAM. No battery I/O.
+    std::array<uint8_t, 8192> _prgRam{};
+    std::array<uint8_t, 8192> _chrRam{};
+};
+}
+
+Cartridge::Cartridge(cartrige::RomData rom) : _rom(std::move(rom)) {
+    if (_rom.header.mapper() != 0) {
+        throw std::runtime_error("Unsupported mapper " + std::to_string(_rom.header.mapper()) +
+                                 "; only mapper 0 (NROM) is implemented");
+    }
+    _mapper = std::make_unique<NromMapper>(_rom);
+}
+Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)
+    : _rom(std::move(rom)), _mapper(std::move(mapper)) {
+    if (!_mapper) throw std::invalid_argument("Cartridge requires a mapper");
+}
+bool Cartridge::write(uint16_t address, uint8_t value) { return _mapper->write(address, value); }
+std::optional<uint8_t> Cartridge::read(uint16_t address) { return _mapper->read(address); }
+std::optional<uint8_t> Cartridge::peek(uint16_t address) const { return _mapper->peek(address); }
+} // namespace matnes

@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
             (referencePath.empty() && !testMode.empty())) {
             throw std::invalid_argument("reference comparison requires --test-mode nestest and no --instructions");
         }
-        matnes::NromMachine machine(matnes::cartrige::loadRom(std::string(romPath)));
+        matnes::Machine machine(matnes::cartrige::loadRom(std::string(romPath)));
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         // trace timestamps remain absolute and include its seven bus cycles.
         const uint64_t firstCycle = machine.cpu().cycles();
         while (machine.cpu().cycles() - firstCycle < maxCycles) {
-            if (const auto trace = machine.cpu().instructionTrace()) {
+            if (const auto trace = machine.instructionTrace()) {
                 printTrace(*trace);
             }
             machine.tick();

@@ -17,8 +17,7 @@ constexpr Access accessFor(Instruction instruction) {
 void Cpu::start() {
     // Cold power-up's three reset stack reads leave S=$FD. Warm reset does
     // not reinitialize S, registers, RAM, or the monotonic cycle counter.
-    S(0);
-    requestReset();
+    beginColdStart();
     for (unsigned cycle = 0; cycle < 7; ++cycle) tick();
 }
 

@@ -71,7 +71,7 @@ em++ -std=c++20 -fexceptions -sENVIRONMENT=node -sEXIT_RUNTIME=1 \
   test/cpu_semantics_test.cpp test/opcode_test.cpp test/instruction_test.cpp \
   test/cpu_tick_test.cpp test/cpu_register_test.cpp test/screen_frames_test.cpp \
   test/trace_test.cpp test/nrom_test.cpp test/mls-unit-test/test_main.cpp \
-  src/cpu.cpp src/nrom.cpp src/loadnes.cpp src/screen_frames.cpp \
+  src/cpu.cpp src/machine.cpp src/cartridge.cpp src/loadnes.cpp src/screen_frames.cpp \
   -o build/wasm/core-tests.cjs
 node build/wasm/core-tests.cjs
 ```

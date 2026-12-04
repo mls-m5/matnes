@@ -30,7 +30,8 @@ den uttryckligt valda grinden passerade, inte att en hel NES är korrekt.
 
 ## Blarggs protokoll och testkort
 
-`NromMachine` är fortfarande ett CPU-diagnostikkort med mapper 0, nu med
+Sedan B1 är `NromMachine` en källkompatibel alias för den gemensamma
+[`Machine`](machine-clock.md). Diagnostikkortet har mapper 0 och
 8 KiB PRG-RAM på `$6000..7FFF`. Varken batterilagring, en full PPU/APU eller
 andra mappertyper impliceras. PRG-RAM överlever varm reset.
 

@@ -1,4 +1,4 @@
-#include "nrom.h"
+#include "machine.h"
 #include "screen_renderer.h"
 
 #include <emscripten/emscripten.h>
@@ -11,7 +11,7 @@
 
 namespace {
 
-std::unique_ptr<matnes::NromMachine> machine;
+std::unique_ptr<matnes::Machine> machine;
 matnes::ScreenTestPattern pattern;
 std::unique_ptr<matnes::ScreenRenderer> renderer;
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
@@ -89,7 +89,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size) {
     }
     try {
         std::istringstream input(std::string(data, size), std::ios::binary);
-        machine = std::make_unique<matnes::NromMachine>(matnes::cartrige::loadRom(input));
+        machine = std::make_unique<matnes::Machine>(matnes::cartrige::loadRom(input));
         return 1;
     }
     catch (const std::exception &e) {
@@ -123,7 +123,7 @@ EMSCRIPTEN_KEEPALIVE unsigned matnes_accumulator() {
 }
 
 EMSCRIPTEN_KEEPALIVE unsigned matnes_read_ram(unsigned address) {
-    return machine && address < 0x800 ? machine->cpu().ramBig(address) : 0;
+    return machine && address < 0x800 ? machine->peek(address).value_or(0) : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() {
