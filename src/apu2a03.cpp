@@ -353,4 +353,151 @@ void Apu2A03::clockCpu() {
     _noise.length.apply();
     ++_cycle;
 }
+namespace {
+template <typename Length> void saveLength(StateWriter &out, const Length &length) {
+    out.u8(length.value);
+    out.boolean(length.halt);
+    out.boolean(length.newHalt);
+    out.u8(length.reload);
+    out.u8(length.previous);
+}
+template <typename Length> void loadLength(StateReader &in, Length &length) {
+    length.value = in.u8();
+    length.halt = in.boolean();
+    length.newHalt = in.boolean();
+    length.reload = in.u8();
+    length.previous = in.u8();
+}
+template <typename Envelope> void saveEnvelope(StateWriter &out, const Envelope &envelope) {
+    out.boolean(envelope.start);
+    out.boolean(envelope.loop);
+    out.boolean(envelope.constant);
+    out.u8(envelope.volume);
+    out.u8(envelope.divider);
+    out.u8(envelope.decay);
+}
+template <typename Envelope> void loadEnvelope(StateReader &in, Envelope &envelope) {
+    envelope.start = in.boolean();
+    envelope.loop = in.boolean();
+    envelope.constant = in.boolean();
+    envelope.volume = StateReader::bounded<uint8_t>(in.u8(), 15, "envelope volume");
+    envelope.divider = StateReader::bounded<uint8_t>(in.u8(), 15, "envelope divider");
+    envelope.decay = StateReader::bounded<uint8_t>(in.u8(), 15, "envelope decay");
+}
+} // namespace
+
+void Apu2A03::saveState(StateWriter &out) const {
+    out.u8(static_cast<uint8_t>(_region));
+    out.u64(_cycle);
+    for (const auto &pulse : _pulse) {
+        out.boolean(pulse.enabled);
+        out.u8(pulse.duty);
+        out.u8(pulse.step);
+        out.u16(pulse.period);
+        out.u16(pulse.timer);
+        saveEnvelope(out, pulse.envelope);
+        saveLength(out, pulse.length);
+        out.boolean(pulse.sweepEnabled);
+        out.boolean(pulse.sweepNegate);
+        out.boolean(pulse.sweepReload);
+        out.u8(pulse.sweepPeriod);
+        out.u8(pulse.sweepShift);
+        out.u8(pulse.sweepDivider);
+    }
+    out.boolean(_triangle.enabled);
+    out.boolean(_triangle.control);
+    out.boolean(_triangle.linearReload);
+    out.u8(_triangle.linearPeriod);
+    out.u8(_triangle.linear);
+    out.u16(_triangle.period);
+    out.u16(_triangle.timer);
+    out.u8(_triangle.step);
+    saveLength(out, _triangle.length);
+    out.boolean(_noise.enabled);
+    out.boolean(_noise.shortMode);
+    out.u16(_noise.period);
+    out.u16(_noise.timer);
+    out.u16(_noise.shift);
+    saveEnvelope(out, _noise.envelope);
+    saveLength(out, _noise.length);
+    out.boolean(_dmc.irqEnabled);
+    out.boolean(_dmc.loop);
+    out.u16(_dmc.rate);
+    out.u16(_dmc.timer);
+    out.u8(_dmc.level);
+    out.u8(_dmc.sampleAddress);
+    out.u8(_dmc.sampleLength);
+    out.u8(_dmc.shift);
+    out.u8(_dmc.bitsRemaining);
+    out.boolean(_dmc.silence);
+    out.u16(_dmc.bytesRemaining);
+    out.u64(_dmc.outputClocks);
+    out.boolean(_fiveStepMode);
+    out.boolean(_irqInhibit);
+    out.boolean(_frameIrq);
+    out.boolean(_dmcIrq);
+    out.u32(_frameCycle);
+    out.u8(_pendingFrameValue);
+    out.u8(_frameWriteDelay);
+}
+
+void Apu2A03::loadState(StateReader &in) {
+    if (in.u8() != static_cast<uint8_t>(_region)) throw StateError("savestate APU region differs");
+    Apu2A03 next(_region); // Fill a copy; commit only when everything parsed.
+    next._cycle = in.u64();
+    for (auto &pulse : next._pulse) {
+        pulse.enabled = in.boolean();
+        pulse.duty = StateReader::bounded<uint8_t>(in.u8(), 3, "pulse duty");
+        pulse.step = StateReader::bounded<uint8_t>(in.u8(), 7, "pulse step");
+        pulse.period = StateReader::bounded<uint16_t>(in.u16(), 0x7ff, "pulse period");
+        pulse.timer = StateReader::bounded<uint16_t>(in.u16(), 0x7ff, "pulse timer");
+        loadEnvelope(in, pulse.envelope);
+        loadLength(in, pulse.length);
+        pulse.sweepEnabled = in.boolean();
+        pulse.sweepNegate = in.boolean();
+        pulse.sweepReload = in.boolean();
+        pulse.sweepPeriod = StateReader::bounded<uint8_t>(in.u8(), 7, "sweep period");
+        pulse.sweepShift = StateReader::bounded<uint8_t>(in.u8(), 7, "sweep shift");
+        pulse.sweepDivider = StateReader::bounded<uint8_t>(in.u8(), 7, "sweep divider");
+    }
+    next._triangle.enabled = in.boolean();
+    next._triangle.control = in.boolean();
+    next._triangle.linearReload = in.boolean();
+    next._triangle.linearPeriod = StateReader::bounded<uint8_t>(in.u8(), 0x7f, "linear period");
+    next._triangle.linear = StateReader::bounded<uint8_t>(in.u8(), 0x7f, "linear counter");
+    next._triangle.period = StateReader::bounded<uint16_t>(in.u16(), 0x7ff, "triangle period");
+    next._triangle.timer = StateReader::bounded<uint16_t>(in.u16(), 0x7ff, "triangle timer");
+    next._triangle.step = StateReader::bounded<uint8_t>(in.u8(), 31, "triangle step");
+    loadLength(in, next._triangle.length);
+    next._noise.enabled = in.boolean();
+    next._noise.shortMode = in.boolean();
+    next._noise.period = StateReader::bounded<uint16_t>(in.u16(), 4096, "noise period");
+    if (next._noise.period == 0) throw StateError("savestate value out of range: noise period");
+    next._noise.timer = StateReader::bounded<uint16_t>(in.u16(), 4096, "noise timer");
+    next._noise.shift = StateReader::bounded<uint16_t>(in.u16(), 0x7fff, "noise shift register");
+    loadEnvelope(in, next._noise.envelope);
+    loadLength(in, next._noise.length);
+    next._dmc.irqEnabled = in.boolean();
+    next._dmc.loop = in.boolean();
+    next._dmc.rate = in.u16();
+    if (next._dmc.rate == 0 || next._dmc.rate > 1024) throw StateError("savestate value out of range: DMC rate");
+    next._dmc.timer = StateReader::bounded<uint16_t>(in.u16(), 1024, "DMC timer");
+    next._dmc.level = StateReader::bounded<uint8_t>(in.u8(), 127, "DMC level");
+    next._dmc.sampleAddress = in.u8();
+    next._dmc.sampleLength = in.u8();
+    next._dmc.shift = in.u8();
+    next._dmc.bitsRemaining = StateReader::bounded<uint8_t>(in.u8(), 8, "DMC bits");
+    if (next._dmc.bitsRemaining == 0) throw StateError("savestate value out of range: DMC bits");
+    next._dmc.silence = in.boolean();
+    next._dmc.bytesRemaining = in.u16();
+    next._dmc.outputClocks = in.u64();
+    next._fiveStepMode = in.boolean();
+    next._irqInhibit = in.boolean();
+    next._frameIrq = in.boolean();
+    next._dmcIrq = in.boolean();
+    next._frameCycle = StateReader::bounded<uint32_t>(in.u32(), next._fiveStep[5], "frame counter cycle");
+    next._pendingFrameValue = in.u8();
+    next._frameWriteDelay = StateReader::bounded<uint8_t>(in.u8(), 4, "frame counter delay");
+    *this = next;
+}
 } // namespace matnes

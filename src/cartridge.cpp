@@ -48,6 +48,14 @@ public:
     }
     void clockCpu() override {} // NROM has no clocked mapper registers.
     bool irqPending() const override { return false; }
+    void saveState(StateWriter &out) const override {
+        out.bytes(_prgRam);
+        out.bytes(_chrRam);
+    }
+    void loadState(StateReader &in) override {
+        in.bytes(_prgRam);
+        in.bytes(_chrRam);
+    }
 private:
     const cartrige::RomData &_rom;
     // Preserve the existing diagnostic board's 8 KiB work RAM. No battery I/O.

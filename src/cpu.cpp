@@ -358,3 +358,63 @@ void Cpu::clockInstruction() {
     }
     ++_step;
 }
+
+void Cpu::saveState(matnes::StateWriter &out) const {
+    out.u8(_opcode);
+    out.u8(_step);
+    out.u8(_low);
+    out.u8(_data);
+    out.u8(_pointer);
+    out.u16(_effective);
+    out.u16(_dummyAddress);
+    for (const bool flag : {_crossed, _irqLine, _nmiLine, _nmiPending, _resetPending, _irqSample, _nmiSample,
+                            _irqPending, _nmiAccepted, _interruptInhibitOnce, _nmiVector, _oldIrqMask}) {
+        out.boolean(flag);
+    }
+    out.u8(static_cast<uint8_t>(_sequence));
+    out.u8(_accumulator);
+    out.u8(_xIndex);
+    out.u8(_yIndex);
+    out.u8(_status);
+    out.u16(_programCounter);
+    out.u8(_stackPointer);
+    out.u8(_src1);
+    out.u8(_src2);
+    out.u64(_cycles);
+    out.boolean(_pageCrossed);
+    out.u16(_ramAddress);
+    out.u8(static_cast<uint8_t>(_saveTarget));
+    _bus.saveState(out);
+}
+
+void Cpu::loadState(matnes::StateReader &in) {
+    using matnes::StateReader;
+    Cpu next = *this; // Keeps the bus wiring; committed after a full parse.
+    next._opcode = in.u8();
+    next._step = StateReader::bounded<uint8_t>(in.u8(), 16, "CPU micro-step");
+    next._low = in.u8();
+    next._data = in.u8();
+    next._pointer = in.u8();
+    next._effective = in.u16();
+    next._dummyAddress = in.u16();
+    for (bool *flag : {&next._crossed, &next._irqLine, &next._nmiLine, &next._nmiPending, &next._resetPending,
+                       &next._irqSample, &next._nmiSample, &next._irqPending, &next._nmiAccepted,
+                       &next._interruptInhibitOnce, &next._nmiVector, &next._oldIrqMask}) {
+        *flag = in.boolean();
+    }
+    next._sequence = static_cast<Sequence>(StateReader::bounded<uint8_t>(in.u8(), 3, "CPU interrupt sequence"));
+    next._accumulator = in.u8();
+    next._xIndex = in.u8();
+    next._yIndex = in.u8();
+    next._status = in.u8();
+    next._programCounter = in.u16();
+    next._stackPointer = in.u8();
+    next._src1 = in.u8();
+    next._src2 = in.u8();
+    next._cycles = in.u64();
+    next._pageCrossed = in.boolean();
+    next._ramAddress = in.u16();
+    next._saveTarget = static_cast<MemorySaveTarget>(StateReader::bounded<uint8_t>(in.u8(), 5, "CPU save target"));
+    next._bus.loadState(in);
+    *this = next;
+}

@@ -135,6 +135,10 @@ public:
     void writeRegister(uint8_t index, uint8_t value) override;
     uint8_t readRegister(uint8_t index) override;
     std::optional<uint8_t> peekRegister(uint8_t index) const override;
+    // ST1 savestates: every field below except the cartridge wiring; the RGB
+    // frames are rebuilt from the index frames on load.
+    void saveState(StateWriter &out) const override;
+    void loadState(StateReader &in) override;
 
     // Raster position of the next dot to run; the pre-render line is lines-1.
     int scanline() const { return _scanline; }

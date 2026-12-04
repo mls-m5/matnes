@@ -3,6 +3,7 @@
 #include "apu2a03.h"
 #include "board_profile.h"
 #include "debug_tools.h"
+#include "savestate.h"
 
 #include <array>
 #include <charconv>
@@ -161,6 +162,30 @@ Hold parseHold(std::string_view text, unsigned port) {
     return hold;
 }
 
+// ST1 check: run N pictures, save, run M -> hash; load, run M again -> same
+// hash and identical machine state. Prints the state size and both hashes.
+int verifyState(matnes::Machine &machine, uint64_t frames, uint64_t more) {
+    constexpr uint64_t budgetPerFrame = 2 * 33248;
+    const auto run = [&](uint64_t count) {
+        for (uint64_t i = 0; i < count; ++i) {
+            if (!machine.runUntilFrame(budgetPerFrame)) throw std::runtime_error("no picture published");
+        }
+    };
+    run(frames);
+    const auto state = matnes::saveMachineState(machine);
+    run(more);
+    const auto expected = matnes::machineHash(machine);
+    const auto expectedState = matnes::saveMachineState(machine);
+    matnes::loadMachineState(machine, state);
+    run(more);
+    const auto replay = matnes::machineHash(machine);
+    const bool same = replay == expected && matnes::saveMachineState(machine) == expectedState;
+    std::cout << "state-verify frames=" << frames << " more=" << more << " bytes=" << state.size() << std::hex
+              << std::uppercase << " hash=" << expected << " replay=" << replay << std::dec
+              << (same ? " OK" : " MISMATCH") << '\n';
+    return same ? 0 : 1;
+}
+
 // Run N published pictures and save the last one as binary PPM (P6, 256x240).
 // Budget: two NTSC/PAL frames of CPU cycles per requested picture.
 int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path, const std::vector<Hold> &holds) {
@@ -190,7 +215,8 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
 int main(int argc, char **argv) {
     try {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg" &&
-                         std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run")) {
+                         std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run" &&
+                         std::string_view(argv[1]) != "state-verify")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
                                         "[--region ntsc|pal] [--board nrom|fme7|5b [--prg-ram-kib N]]\n"
@@ -199,6 +225,7 @@ int main(int argc, char **argv) {
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
+                                        "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
         const std::string_view command(argv[1]);
@@ -215,6 +242,7 @@ int main(int argc, char **argv) {
         std::string_view ppmPath;
         std::vector<Hold> holds;
         RunRequest run;
+        uint64_t more = 0;
         bool debugPort = false;
         for (int i = 2; i < argc; i += 2) {
             const std::string_view option(argv[i]);
@@ -245,6 +273,8 @@ int main(int argc, char **argv) {
             } else if (option == "--instructions" && !haveInstructions) {
                 instructions = positiveNumber(value);
                 haveInstructions = true;
+            } else if (option == "--more" && more == 0) {
+                more = positiveNumber(value);
             } else if (option == "--frames" && frames == 0) {
                 frames = positiveNumber(value);
             } else if (option == "--ppm" && ppmPath.empty()) {
@@ -270,7 +300,15 @@ int main(int argc, char **argv) {
         if (runOnly && command != "run") {
             throw std::invalid_argument("--symbols, --break, --watch, --dump-ram and --dump-ppu belong to the run command");
         }
-        if (command == "run") {
+        if ((more != 0) != (command == "state-verify")) {
+            throw std::invalid_argument("state-verify takes --rom, --frames N and --more M");
+        }
+        if (command == "state-verify") {
+            if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
+                !testMode.empty() || !ppmPath.empty() || !holds.empty()) {
+                throw std::invalid_argument("state-verify takes --rom, --frames N and --more M (plus board options)");
+            }
+        } else if (command == "run") {
             if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
                 !testMode.empty()) {
                 throw std::invalid_argument("run takes --rom and --frames (plus debug and board options)");
@@ -323,6 +361,7 @@ int main(int argc, char **argv) {
         if (debugPort) machine.observeBus(&port);
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (command == "frames") return runFrames(machine, frames, std::string(ppmPath), holds);
+        if (command == "state-verify") return verifyState(machine, frames, more);
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
             if (!reference) throw std::runtime_error("cannot open reference file");

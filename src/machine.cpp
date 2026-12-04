@@ -127,4 +127,80 @@ bool Machine::runUntilFrame(uint64_t maxCycles) {
     }
     return false;
 }
+void Machine::saveState(StateWriter &out) const {
+    out.beginSection("CPU ");
+    _cpu.saveState(out);
+    out.endSection();
+    out.beginSection("MACH");
+    out.u64(_clocks.cpuCycles);
+    out.u64(_clocks.mapperCycles);
+    out.u64(_clocks.apuCycles);
+    out.u64(_clocks.ppuDots);
+    out.u32(_ppuPhase);
+    out.u64(_stallRemaining);
+    out.boolean(_oamDma.page.has_value());
+    out.u8(_oamDma.page.value_or(0));
+    out.boolean(_oamDma.requested);
+    out.u8(static_cast<uint8_t>(_dma.phase));
+    out.u8(_dma.page);
+    out.u16(_dma.index);
+    out.u8(_dma.latch);
+    out.u64(_dma.transfers);
+    out.endSection();
+    out.beginSection("PPU ");
+    _ppu->saveState(out);
+    out.endSection();
+    out.beginSection("APU ");
+    _apu->saveState(out);
+    out.endSection();
+    out.beginSection("MAPR");
+    _cartridge->saveState(out);
+    out.endSection();
+    out.beginSection("CTRL");
+    _controllers->saveState(out);
+    out.endSection();
+}
+
+void Machine::loadState(StateReader &in) {
+    auto cpu = in.section("CPU ");
+    _cpu.loadState(cpu);
+    cpu.finish();
+    auto machine = in.section("MACH");
+    MachineClocks clocks;
+    clocks.cpuCycles = machine.u64();
+    clocks.mapperCycles = machine.u64();
+    clocks.apuCycles = machine.u64();
+    clocks.ppuDots = machine.u64();
+    const uint32_t phase = StateReader::bounded<uint32_t>(machine.u32(), _timing.ppuDivider, "PPU clock phase");
+    const uint64_t stall = machine.u64();
+    const bool hasPage = machine.boolean();
+    const uint8_t page = machine.u8();
+    const bool requested = machine.boolean();
+    OamDma dma;
+    dma.phase = static_cast<DmaPhase>(StateReader::bounded<uint8_t>(machine.u8(), 4, "OAM DMA phase"));
+    dma.page = machine.u8();
+    dma.index = StateReader::bounded<uint16_t>(machine.u16(), 256, "OAM DMA index");
+    dma.latch = machine.u8();
+    dma.transfers = machine.u64();
+    machine.finish();
+    _clocks = clocks;
+    _ppuPhase = phase;
+    _stallRemaining = stall;
+    _oamDma.page = hasPage ? std::optional<uint8_t>(page) : std::nullopt;
+    _oamDma.requested = requested;
+    _dma = dma;
+    auto ppu = in.section("PPU ");
+    _ppu->loadState(ppu);
+    ppu.finish();
+    auto apu = in.section("APU ");
+    _apu->loadState(apu);
+    apu.finish();
+    auto mapper = in.section("MAPR");
+    _cartridge->loadState(mapper);
+    mapper.finish();
+    auto controllers = in.section("CTRL");
+    _controllers->loadState(controllers);
+    controllers.finish();
+    in.finish();
+}
 } // namespace matnes

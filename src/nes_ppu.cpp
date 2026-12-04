@@ -1,6 +1,7 @@
 #include "nes_ppu.h"
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -398,5 +399,135 @@ void NesPpu::advance() {
     if (++_scanline < _lines) return;
     _scanline = 0;
     _oddFrame = !_oddFrame;
+}
+void NesPpu::saveState(StateWriter &out) const {
+    out.u16(_scroll.v);
+    out.u16(_scroll.t);
+    out.u8(_scroll.x);
+    out.boolean(_scroll.w);
+    out.u8(_control);
+    out.u8(_mask);
+    out.u8(_status);
+    out.u8(_oamAddress);
+    out.u8(_readBuffer);
+    out.u8(_ioLatch);
+    out.bytes(_oam);
+    out.bytes(_palette);
+    out.bytes(_ciram);
+    out.i32(_lines);
+    out.boolean(_oddFrameSkip);
+    out.i32(_scanline);
+    out.i32(_dot);
+    out.boolean(_oddFrame);
+    out.u8(_nextTile);
+    out.u8(_nextAttribute);
+    out.u8(_nextLow);
+    out.u8(_nextHigh);
+    out.u16(_patternLow);
+    out.u16(_patternHigh);
+    out.u16(_attributeLow);
+    out.u16(_attributeHigh);
+    for (const auto &sprite : _pending) {
+        out.u8(sprite.y);
+        out.u8(sprite.tile);
+        out.u8(sprite.attributes);
+        out.u8(sprite.x);
+        out.boolean(sprite.zero);
+    }
+    out.u8(static_cast<uint8_t>(_pendingCount));
+    for (const auto *sprites : {&_nextSprites, &_lineSprites}) {
+        for (const auto &sprite : *sprites) {
+            out.u8(sprite.x);
+            out.u8(sprite.attributes);
+            out.u8(sprite.low);
+            out.u8(sprite.high);
+            out.boolean(sprite.zero);
+        }
+    }
+    out.u8(static_cast<uint8_t>(_lineSpriteCount));
+    out.boolean(_spriteZeroHitDot.has_value());
+    out.u32(_spriteZeroHitDot.value_or(0));
+    out.boolean(_pal);
+    out.boolean(_skipDot);
+    out.u32(_vblankAge);
+    out.boolean(_suppressVblank);
+    out.bytes(_working);
+    out.bytes(_completed);
+    out.u64(_frames.number());
+}
+
+void NesPpu::loadState(StateReader &in) {
+    // Parse into a scratch copy of the plain state first; the machine stays
+    // untouched if anything is malformed.
+    auto next = std::make_unique<NesPpu>(*this);
+    next->_scroll.v = StateReader::bounded<uint16_t>(in.u16(), 0x7fff, "PPU v");
+    next->_scroll.t = StateReader::bounded<uint16_t>(in.u16(), 0x7fff, "PPU t");
+    next->_scroll.x = StateReader::bounded<uint8_t>(in.u8(), 7, "PPU fine x");
+    next->_scroll.w = in.boolean();
+    next->_control = in.u8();
+    next->_mask = in.u8();
+    next->_status = in.u8();
+    next->_oamAddress = in.u8();
+    next->_readBuffer = in.u8();
+    next->_ioLatch = in.u8();
+    in.bytes(next->_oam);
+    in.bytes(next->_palette);
+    in.bytes(next->_ciram);
+    if (in.i32() != _lines) throw StateError("savestate PPU line count differs (region)");
+    if (in.boolean() != _oddFrameSkip) throw StateError("savestate PPU odd-frame rule differs (region)");
+    const int32_t scanline = in.i32();
+    const int32_t dot = in.i32();
+    if (scanline < 0 || scanline >= _lines || dot < 0 || dot >= dotsPerLine) {
+        throw StateError("savestate value out of range: PPU raster position");
+    }
+    next->_scanline = scanline;
+    next->_dot = dot;
+    next->_oddFrame = in.boolean();
+    next->_nextTile = in.u8();
+    next->_nextAttribute = in.u8();
+    next->_nextLow = in.u8();
+    next->_nextHigh = in.u8();
+    next->_patternLow = in.u16();
+    next->_patternHigh = in.u16();
+    next->_attributeLow = in.u16();
+    next->_attributeHigh = in.u16();
+    for (auto &sprite : next->_pending) {
+        sprite.y = in.u8();
+        sprite.tile = in.u8();
+        sprite.attributes = in.u8();
+        sprite.x = in.u8();
+        sprite.zero = in.boolean();
+    }
+    next->_pendingCount = StateReader::bounded<uint8_t>(in.u8(), 8, "PPU pending sprites");
+    for (auto *sprites : {&next->_nextSprites, &next->_lineSprites}) {
+        for (auto &sprite : *sprites) {
+            sprite.x = in.u8();
+            sprite.attributes = in.u8();
+            sprite.low = in.u8();
+            sprite.high = in.u8();
+            sprite.zero = in.boolean();
+        }
+    }
+    next->_lineSpriteCount = StateReader::bounded<uint8_t>(in.u8(), 8, "PPU line sprites");
+    const bool hasHit = in.boolean();
+    const uint32_t hitDot = in.u32();
+    next->_spriteZeroHitDot = hasHit ? std::optional<uint32_t>(hitDot) : std::nullopt;
+    if (in.boolean() != _pal) throw StateError("savestate PPU region differs");
+    next->_skipDot = in.boolean();
+    next->_vblankAge = in.u32();
+    next->_suppressVblank = in.boolean();
+    in.bytes(next->_working);
+    in.bytes(next->_completed);
+    for (const auto *frame : {&next->_working, &next->_completed}) {
+        for (const auto colour : *frame) {
+            if (colour > 0x3f) throw StateError("savestate value out of range: PPU pixel colour");
+        }
+    }
+    const uint64_t frames = in.u64();
+    const auto &palette = nesRgbPalette();
+    next->_frames.restore(frames, [&](bool completed, std::size_t i) {
+        return palette[completed ? next->_completed[i] : next->_working[i]];
+    });
+    *this = *next;
 }
 } // namespace matnes

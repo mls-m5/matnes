@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cartridge.h"
+#include "state_io.h"
 #include "timing_profile.h"
 #include <array>
 #include <cstdint>
@@ -26,6 +27,8 @@ public:
     virtual uint8_t readRegister(uint8_t index) = 0;
     // Debugger view of a register, without clearing flags or moving addresses.
     virtual std::optional<uint8_t> peekRegister(uint8_t index) const = 0;
+    virtual void saveState(StateWriter &) const { throw StateError("this PPU does not support savestates"); }
+    virtual void loadState(StateReader &) { throw StateError("this PPU does not support savestates"); }
 };
 class IApu {
 public:
@@ -37,6 +40,9 @@ public:
     // $4015 read. Bit 5 is not driven by the APU; the bus supplies open bus.
     virtual uint8_t readStatus() = 0;
     virtual uint8_t peekStatus() const = 0;
+    // ST1 savestates; test doubles keep the refusing default.
+    virtual void saveState(StateWriter &) const { throw StateError("this APU does not support savestates"); }
+    virtual void loadState(StateReader &) { throw StateError("this APU does not support savestates"); }
 };
 // Standard pad button mask, in the order the pad shifts them out.
 namespace button {
@@ -53,6 +59,8 @@ public:
     virtual uint8_t peek(unsigned port) const = 0;
     // Frontends only set the held buttons (button::* mask) per port.
     virtual void setButtons(unsigned port, uint8_t mask) = 0;
+    virtual void saveState(StateWriter &) const { throw StateError("these controllers do not support savestates"); }
+    virtual void loadState(StateReader &) { throw StateError("these controllers do not support savestates"); }
 };
 
 // Two standard NES pads (4021 shift registers). While strobe is high the
@@ -80,6 +88,25 @@ public:
         if (_strobe) reload();
     }
     uint8_t held(unsigned port) const { return _held[port & 1u]; }
+    void saveState(StateWriter &out) const override {
+        out.boolean(_strobe);
+        for (unsigned p = 0; p < 2; ++p) {
+            out.u8(_held[p]);
+            out.u16(_shift[p]);
+        }
+    }
+    void loadState(StateReader &in) override {
+        const bool strobe = in.boolean();
+        std::array<uint8_t, 2> held{};
+        std::array<uint16_t, 2> shift{};
+        for (unsigned p = 0; p < 2; ++p) {
+            held[p] = in.u8();
+            shift[p] = in.u16();
+        }
+        _strobe = strobe;
+        _held = held;
+        _shift = shift;
+    }
 private:
     void reload() {
         // Bits beyond the eighth read back as 1 (the serial input is pulled high).

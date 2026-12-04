@@ -65,3 +65,10 @@ pixel("${WORK}/start.ppm" 128 100 air)  # Dark mine air.
 if(lamp STREQUAL "000000" OR rock STREQUAL "000000" OR NOT air STREQUAL "000000")
     message(FATAL_ERROR "Play screen pixels wrong: lamp=${lamp} rock=${rock} air=${air}")
 endif()
+
+# ST1: savestate determinism through the CLI.
+execute_process(COMMAND "${CHECK}" state-verify --rom "${ROM}" --frames 200 --more 100
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 120)
+if(NOT status EQUAL 0 OR NOT stdout MATCHES "state-verify frames=200 more=100 bytes=[0-9]+ hash=([0-9A-F]+) replay=([0-9A-F]+) OK")
+    message(FATAL_ERROR "state-verify failed: ${status} ${stdout}${stderr}")
+endif()

@@ -38,6 +38,8 @@ public:
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override;
     bool irqPending() const override { return _irqPending; }
+    void saveState(StateWriter &out) const override;
+    void loadState(StateReader &in) override;
 
     // Test/debug inspection; no side effects.
     uint16_t irqCounter() const { return _counter; }

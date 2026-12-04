@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include "state_io.h"
 
 namespace matnes {
 
@@ -102,6 +103,19 @@ public:
     }
 
     constexpr uint8_t openBus() const { return _openBus; }
+    // Savestates: internal RAM and the open-bus latch. Wiring (components,
+    // observer) belongs to the machine, not to the state.
+    void saveState(StateWriter &out) const {
+        out.u8(_openBus);
+        out.bytes(_ram);
+    }
+    void loadState(StateReader &in) {
+        const uint8_t openBus = in.u8();
+        std::array<uint8_t, 1024 * 2> ram{};
+        in.bytes(ram);
+        _openBus = openBus;
+        _ram = ram;
+    }
 
 private:
     IBusObserver *_observer = nullptr;

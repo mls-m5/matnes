@@ -23,6 +23,16 @@ public:
     const Pixels &completed() const { return _buffers[1 - _working]; }
     std::uint64_t number() const { return _number; } // 0 before first publish
 
+    // Savestate restore: rewrite both buffers through `pixel(completed, index)`
+    // and set the published-frame count.
+    template <typename F> void restore(std::uint64_t number, F &&pixel) {
+        for (std::size_t i = 0; i < width * height; ++i) {
+            _buffers[_working][i] = pixel(false, i);
+            _buffers[1 - _working][i] = pixel(true, i);
+        }
+        _number = number;
+    }
+
 private:
     std::array<Pixels, 2> _buffers{};
     std::size_t _working = 0;

@@ -28,6 +28,8 @@ public:
     void writeRegister(uint16_t address, uint8_t value) override;
     uint8_t readStatus() override;
     uint8_t peekStatus() const override;
+    void saveState(StateWriter &out) const override;
+    void loadState(StateReader &in) override;
 
     // Debug/test views; no side effects.
     Region region() const { return _region; }
