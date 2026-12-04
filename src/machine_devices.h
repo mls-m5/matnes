@@ -137,7 +137,8 @@ private:
     }
     bool _strobe = false;
     std::array<uint8_t, 2> _held{};
-    std::array<uint16_t, 2> _shift{0xffff, 0xffff};
+    // Power-on: as if latched with no button pressed (eight 0s, then 1s).
+    std::array<uint16_t, 2> _shift{0xff00, 0xff00};
 };
 // Write to $4014. The real transfer and its CPU stall belong to C3.
 class IOamDmaPort {
