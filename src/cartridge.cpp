@@ -1,5 +1,6 @@
 #include "cartridge.h"
 #include "mapper69.h"
+#include "mapper_action53.h"
 #include "mapper_discrete.h"
 #include "mapper_mmc1.h"
 #include "mapper_mmc2.h"
@@ -17,9 +18,11 @@ namespace {
 class NromMapper final : public IMapper {
 public:
     explicit NromMapper(const cartrige::RomData &rom) : _rom(rom) {
-        if (_rom.progRomData.size() != cartrige::romUnits && _rom.progRomData.size() != 2 * cartrige::romUnits) {
-            throw std::runtime_error("NROM requires 16 or 32 KiB of PRG data");
+        const auto prg = _rom.progRomData.size();
+        if (prg != cartrige::romUnits && prg != 2 * cartrige::romUnits && prg != 3 * cartrige::romUnits) {
+            throw std::runtime_error("NROM requires 16, 32 or 48 KiB (NROM-368) of PRG data");
         }
+        _nrom368 = prg == 3 * cartrige::romUnits;
         if (!_rom.charRomData.empty() && _rom.charRomData.size() != cartrige::chRomUnits) {
             throw std::runtime_error("NROM requires zero or 8 KiB of CHR data");
         }
@@ -27,6 +30,7 @@ public:
         if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error("NROM four-screen boards are not supported yet");
     }
     bool write(uint16_t address, uint8_t value) override {
+        if (_nrom368) return address >= nrom368Start; // All ROM: writes are ignored.
         if (address >= 0x6000 && address < 0x8000) {
             _prgRam[address - 0x6000] = value;
             return true;
@@ -35,6 +39,11 @@ public:
     }
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
     std::optional<uint8_t> peek(uint16_t address) const override {
+        // NROM-368: 48 KiB at $4000-$FFFF, of which $4800-$FFFF is visible.
+        if (_nrom368) {
+            if (address < nrom368Start) return std::nullopt;
+            return static_cast<uint8_t>(_rom.progRomData[address - 0x4000u]);
+        }
         if (address >= 0x6000 && address < 0x8000) return _prgRam[address - 0x6000];
         if (address < 0x8000) return std::nullopt;
         return static_cast<uint8_t>(_rom.progRomData[(address - 0x8000) % _rom.progRomData.size()]);
@@ -44,7 +53,9 @@ public:
     bool mappingFollowsWrites() const override { return true; }
     bool clocksCpu() const override { return false; }
     const uint8_t *prgWindow(uint16_t address) const override {
-        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + ((address - 0x8000u) & 0x6000u) % _rom.progRomData.size();
+        const auto *prg = reinterpret_cast<const uint8_t *>(_rom.progRomData.data());
+        if (_nrom368) return prg + ((address - 0x4000u) & 0xe000u);
+        return prg + ((address - 0x8000u) & 0x6000u) % _rom.progRomData.size();
     }
     const uint8_t *chrWindow(uint16_t address) const override {
         const auto offset = static_cast<std::size_t>(address & 0x1c00u);
@@ -75,12 +86,14 @@ public:
         in.bytes(_chrRam);
     }
     std::string describeState() const override {
-        return std::string("NROM-") + (_rom.progRomData.size() > cartrige::romUnits ? "256" : "128") +
+        return std::string("NROM-") + (_nrom368 ? "368" : _rom.progRomData.size() > cartrige::romUnits ? "256" : "128") +
                (_rom.charRomData.empty() ? " CHR-RAM" : " CHR-ROM") +
                ((_rom.header.flags6 & 1u) ? " CIRAM vertical [0,1,0,1]" : " CIRAM horizontal [0,0,1,1]");
     }
 private:
+    static constexpr uint16_t nrom368Start = 0x4800;
     const cartrige::RomData &_rom;
+    bool _nrom368 = false;
     // Preserve the existing diagnostic board's 8 KiB work RAM (never battery-backed).
     std::array<uint8_t, 8192> _prgRam{};
     std::array<uint8_t, 8192> _chrRam{};
@@ -111,6 +124,7 @@ Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile>
     case BoardType::Mmc5: _mapper = std::make_unique<Mmc5Mapper>(_rom, _profile->prgRamSize); break;
     case BoardType::Vrc24: _mapper = std::make_unique<Vrc24Mapper>(_rom, _profile->prgRamSize); break;
     case BoardType::Sunsoft5b: _mapper = std::make_unique<Fme7Mapper>(_rom, _profile->prgRamSize, true); break;
+    case BoardType::Action53: _mapper = std::make_unique<Action53Mapper>(_rom); break;
     }
     cacheMapperShortcuts();
 }
