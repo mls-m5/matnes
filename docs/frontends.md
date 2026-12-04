@@ -66,10 +66,25 @@ huvudlöst med `SDL_VIDEODRIVER=offscreen`:
 
 ## Webb
 
-- Sidan laddar WASM och startar direkt **demon** (WEBBDEMO): det egna
-  CC0-programmet `examples/tests/controller.asm`. CMake bäddar in källtexten
-  (`web_demo_rom.h`), och den assembleras i WASM vid start, så inget
-  värdverktyg behövs i Emscripten-bygget och ingen ROM-fil publiceras.
+- WEBBDEMO program menu: the page loads WASM and starts **Rostbit** at once.
+  A row of buttons (`#program-list`) chooses between Rostbit and the TROM
+  programs (controller, palette, background, scroll, sprites, sprite0, apu,
+  latency, pal-ntsc), each with a one-line description. CMake embeds the
+  sources of `examples/game`, `examples/lib` and `examples/tests` in the WASM
+  file system (`--embed-file`, Python tools excluded), and
+  `matnes_build_program(i)` assembles them with the same assembler and
+  PNG-to-CHR code as `matnes-asm`/`matnes-png2chr` (Rostbit is byte-identical
+  to the native build). No host tool is needed in the Emscripten build and no
+  ROM file is published. The page then starts the bytes like an opened ROM, so
+  the per-game picture rate, sprite limit, recordings and savestates work.
+  API: `matnes_program_count()`, `matnes_program_name(i)`,
+  `matnes_program_about(i)`, `matnes_build_program(i)` (address of the iNES
+  bytes, 0 on error) and `matnes_program_size()`. TROM fme7 is not in the menu
+  because mapper 69 needs an explicit board profile. The older
+  `matnes_load_demo` (controller from `web_demo_rom.h`) stays for the replay
+  API and the tests.
+  `tools/web-smoke.cjs` builds and runs every program and replays
+  `test/rostbit-level1.mnr` in WASM to the won boss fight (score 007630).
 - `requestAnimationFrame` anropar `matnes_frame(t)`, som emulerar enligt
   regulatorn och ritar den senaste hela spelbilden med samma GL-renderare som
   native. Renderaren byggs om vid varje laddning, så att en gammal bild aldrig
