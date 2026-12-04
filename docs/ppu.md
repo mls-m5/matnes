@@ -59,3 +59,83 @@ via `ppuPeek`.
 - `$2002`: `peek` kvitterar inte, läsning nollställer vblank och `w`, och
   bit 4..0 kommer från latchen.
 - OAM-wrap, maskade attributbitar och latchen vid läsning av skrivskyddade register.
+
+## C2: rasterklocka, vblank/NMI och bakgrund
+
+### Klocka
+
+`Machine` ger PPU:n regionens `TimingProfile` via `IPpu::setTiming`.
+PPU:n räknar dot `0..340` och scanline `0..scanlines−1`. Sista raden är
+pre-render (NTSC 261, PAL 311). Efter påslag står PPU:n på pre-render-raden,
+så att första bilden blir hel.
+
+- Vblank sätts på 241:1. Vblank, sprite 0 och overflow rensas på pre-render:1.
+- NMI-linjen är `PPUCTRL.7 && vblank`. `Machine` samplar den efter varje dot,
+  och CPU:n latchar flanken. Att slå på NMI under vblank ger alltså en NMI
+  direkt, och en `$2002`-läsning sänker linjen.
+- NTSC: med rendering på hoppas pre-render-radens sista dot (340) över på udda
+  bilder. Bilderna blir 89342/89341 dots med rendering på och 89342 med den av.
+  PAL har 106392 dots i varje bild och ingen förkortad bild.
+- Kapplöpningen mellan en `$2002`-läsning och vblank-flaggan på exakt 241:1
+  hör till C3:s `ppu_vbl_nmi`-körning.
+
+### Bakgrund
+
+Hämtningar och skiftregister följer nesdev:s
+[PPU rendering](https://www.nesdev.org/wiki/PPU_rendering):
+
+- Dot 1–256 och 321–336: nametable-, attribut- och lågplan/högplan-hämtning i
+  8-dot-cykler, följd av `incrementCoarseX`.
+- Dot 256: `incrementFineY`. Dot 257: horisontell kopia `t→v`.
+- Pre-render dot 280–304: vertikal kopia.
+- Dummyhämtningar på dot 337 och 339.
+
+Varje CHR-hämtning går genom mappern (`ppuRead`), så ett bankbyte mitt i
+bilden syns från nästa hämtning. Scrollfunktionerna (`incrementCoarseX`,
+`incrementFineY`, `copyHorizontal`, `copyVertical`, `attributeAddress`,
+`attributeQuadrant`) är `constexpr`, används av renderaren och testas med
+`static_assert`. En `$2007`-åtkomst under rendering ökar både grov X och Y.
+PPUMASK bit 1 klipper de vänstra 8 bakgrundspixlarna.
+
+Med rendering av visas bakgrundsfärgen `$3F00`. Om `v` pekar in i paletten
+visas den posten i stället ("background palette hack").
+
+### Bild
+
+Bilden är logiskt 256×240 spelpixlar. Varje pixel skrivs som 6-bitars
+färgindex i en indexbild (`completedIndices`, används av tester) och som RGBA i
+`ScreenFrames::scanline(y)`. Den publiceras **en gång per bild på 241:1**,
+alltså av PPU:ns egen timing och aldrig av en webbläsar-callback.
+`frameNumber()` är `ScreenFrames::number()`.
+
+RGB-paletten genereras från en modell av NTSC-kompositsignalen
+(`nesRgbPalette()`), så ingen palettfil behövs. Emphasis-bitarna och PAL:s
+kantblankning (översta raden och kanterna på riktig 2C07) påverkar inte
+spelpixlarna ännu. Kantblankningen hör till presentationen, inte till
+spellogiken eller sprite-0-hit.
+
+### Standardmaskin
+
+`Machine(rom)` bygger nu `NesPpu` och agent3:s `Apu2A03` för vald region.
+`matnes-check` använder också `NesPpu`. Injektionskonstruktorn tar
+fortfarande valfria testdubblar.
+
+### Tester
+
+`test/ppu_render_test.cpp`:
+
+- `static_assert` på scrollaritmetiken och bildlängderna.
+- NTSC: 89342/89341 dots med rendering på och 89342 med den av. PAL: två
+  bilder är 212784 dots både med och utan rendering.
+- Vblank på 241:1 och rensning på 261:1 respektive 311:1, med en
+  publicering per bild.
+- NMI som AND av PPUCTRL.7 och vblank, även när NMI slås på mitt i vblank.
+- CPU-program vars NMI-rutin räknar bilder: 4 NMI på 4 bilder i både NTSC och
+  PAL. En bild är 29780/29781 respektive 33247/33248 CPU-cykler.
+- Egen tile med lågplan `80` och högplan `00`: färg 1 längst till vänster och
+  bakgrundsfärg i nästa pixel. Vänsterklippning testas också.
+- Attributkvadranter (TL/TR/BL/BR) och nästa attributbyte.
+- Fin och grov X-scroll in i nästa nametable, samt basnametable via PPUCTRL.
+- FME-7-bankbyte vid scanline 99 dot 300: rad 99 behåller den gamla CHR-banken
+  och rad 100 använder den nya.
+- Rendering av: bakgrundsfärgen och palettricket. `Machine(rom)` har en `NesPpu`.

@@ -1,6 +1,6 @@
 # TODO – matnes
 
-**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (Europa, PAL – ägarens exemplar; USA/NTSC som referens) i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (Europa, PAL) – bara de europeiska utgåvorna i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
 
 **Implementeringsplan för Sol:** Följ [spelroadmapen](docs/sunsoft-roadmap.md) från A1. Varje etapp beskriver implementation, testfall och godkännandekrav.
 
@@ -43,7 +43,7 @@
 Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföljd och hur varje steg verifieras.
 
 - [ ] Använd en gemensam OpenGL-renderare i C++ (WebGL 2 via Emscripten). Testa med ett rullande mönster som ritas rad för rad i en arbetsbuffert. Byt buffert vid emulerad vblank och visa bara kompletta bilder.
-- [ ] Standard: prioritera jämn bildrytm. Anpassa emuleringens fart marginellt till skärmens uppdateringstakt eller en heltalsdelare (t.ex. 60 NES-bilder/s vid 60 eller 120 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
+- [ ] Standard: lås bildtakten till skärmen utan jitter, en emulerad bild per skärmuppdatering (PAL-spel går då cirka 20 % snabbare på 60 Hz, exakt fart på 50/100 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
 - [ ] Erbjud exakt NES-hastighet som alternativ. Om skärmens frekvens inte passar inom den tillåtna fartjusteringen, behåll NES-hastigheten i stället för att ändra spelfarten markant. Mät presentationsintervall och tappade bilder på både desktop och webb.
 
 ## Webbversion

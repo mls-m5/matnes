@@ -14,10 +14,11 @@ struct MachineClocks {
     uint64_t ppuDots = 0;
 };
 
-// One deterministic machine clock owner. The default peripherals are explicitly
-// counting doubles until real PPU/APU implementations replace those interfaces.
+// One deterministic machine clock owner. Machine(rom) builds the real PPU and
+// APU; the injection constructor takes any devices, e.g. counting test doubles.
 class Machine {
 public:
+    // Real devices: NesPpu and Apu2A03 for the selected region.
     // Region: an explicit argument wins; otherwise the cartridge's board
     // profile (B5: known dump or explicit profile); without a profile, NTSC.
     // Machine never derives the region from the ROM by itself.
@@ -57,6 +58,14 @@ public:
     std::optional<uint8_t> pendingOamDmaPage() const { return _oamDma.page; }
     uint8_t openBus() const { return _cpu.openBus(); }
 private:
+    struct DefaultParts {
+        std::unique_ptr<Cartridge> cartridge;
+        std::unique_ptr<IPpu> ppu;
+        std::unique_ptr<IApu> apu;
+        Region region = Region::Ntsc;
+    };
+    static DefaultParts defaultParts(cartrige::RomData rom, std::optional<Region> region);
+    explicit Machine(DefaultParts parts);
     struct OamDmaRequest final : IOamDmaPort {
         void requestOamDma(uint8_t value) override { page = value; }
         std::optional<uint8_t> page;

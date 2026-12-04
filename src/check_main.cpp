@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "nes_ppu.h"
 #include "apu2a03.h"
 #include "board_profile.h"
 
@@ -127,7 +128,7 @@ int main(int argc, char **argv) {
         }
         std::cerr << "Loaded " << matnes::describeBoard(*cartridge->profile(), cartridge->rom()) << '\n';
         const auto machineRegion = cartridge->profile()->region;
-        matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::PpuClockCounter>(),
+        matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::NesPpu>(),
                                 std::make_unique<matnes::Apu2A03>(machineRegion));
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (!referencePath.empty()) {

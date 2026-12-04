@@ -101,24 +101,30 @@ inofficiella sektioner. Bygginstruktionen repeterades för samtliga 16 källfile
 Körda med GCC 12.2 Release, maxbudget **100000000 cykler per ROM** och dessutom
 60 s yttre processtimeout. Alla avslutade normalt före båda gränserna.
 
-| Test | OFFICIAL_ONLY programcykler | Publicerad original-single, programcykler |
-|---|---:|---:|
-| 01-basics | 324275 | 330200 |
-| 02-implied | 2086496 | ej körd |
-| 03-immediate | 1202607 | ej körd |
-| 04-zero_page | 2182822 | ej körd |
-| 05-zp_xy | 4297282 | ej körd |
-| 06-absolute | 2193872 | ej körd |
-| 07-abs_xy | 5740130 | ej körd |
-| 08-ind_x | 2127523 | ej körd |
-| 09-ind_y | 2124064 | ej körd |
-| 10-branches | 1026610 | 1033403 |
-| 11-stack | 4677515 | 4682775 |
-| 12-jmp_jsr | 316410 | 322670 |
-| 13-rts | 219057 | 223119 |
-| 14-rti | 220956 | 225084 |
-| 15-brk | 536423 | 540320 |
-| 16-special | 151533 | 157793 |
+| Test | OFFICIAL_ONLY programcykler | Med riktig PPU (C2) | Publicerad original-single, programcykler |
+|---|---:|---:|---:|
+| 01-basics | 324275 | 477911 | 330200 |
+| 02-implied | 2086496 | 2231478 | ej körd |
+| 03-immediate | 1202607 | 1338062 | ej körd |
+| 04-zero_page | 2182822 | 2320825 | ej körd |
+| 05-zp_xy | 4297282 | 4435250 | ej körd |
+| 06-absolute | 2193872 | 2320822 | ej körd |
+| 07-abs_xy | 5740130 | 5864721 | ej körd |
+| 08-ind_x | 2127523 | 2261263 | ej körd |
+| 09-ind_y | 2124064 | 2261262 | ej körd |
+| 10-branches | 1026610 | 1159377 | 1033403 |
+| 11-stack | 4677515 | 4822399 | 4682775 |
+| 12-jmp_jsr | 316410 | 444641 | 322670 |
+| 13-rts | 219057 | 355296 | 223119 |
+| 14-rti | 220956 | 355298 | 225084 |
+| 15-brk | 536423 | 682889 | 540320 |
+| 16-special | 151533 | 329004 | 157793 |
+
+Kolumnen *Med riktig PPU* gäller sedan C2, när `matnes-check` och `Machine(rom)`
+använder `NesPpu` med vblank. Testskalet väntar på vblank efter reset, och den
+väntan tog ingen tid mot den tidigare räknardubbeln. Alla 16 passerar fortfarande.
+Skillnaden är 135–154 tusen cykler per ROM, vilket motsvarar några bilder.
+nestest påverkas inte (5003 rader, 14572 cykler).
 
 De åtta angivna publicerade original-single-ROM:arna kördes också separat och
 passerade. Originalen 02–09 blandar officiella och inofficiella instruktioner;

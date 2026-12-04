@@ -28,8 +28,8 @@ Testmönstret använder tills vidare en enkel klocka på ungefär 60 bilder/s. B
 
 ## 3. Mät och ställ in bildrytmen
 
-- [ ] Lägg bildplaneringen i gemensam C++-kod. **Standard: jämn bildrytm.** Anpassa farten marginellt till en stabil skärmfrekvens eller en heltalsdelare av den. Vid 60 Hz visas en ny NTSC-bild per uppdatering; vid 120 Hz visas varje bild två gånger men laddas upp en gång.
-- [ ] Lägg till **exakt NES-hastighet** som val och som reservläge om skärmtakten inte är stabil eller skulle kräva för stor fartjustering. En fast 144 Hz-skärm kan till exempel inte visa ungefär 60 bilder/s med jämn heltalsrytm. Pausa vid behov i en dold flik och nollställ tidsreferensen vid återupptagning, så att emulatorn inte försöker spela ikapp hela pausen.
+- [ ] Lägg bildplaneringen i gemensam C++-kod. **Standard: bildtakten låses till skärmen, utan jitter** (ägarens beslut): en emulerad bild per skärmuppdatering eller per heltalsdelare. Vid 60 Hz visas en ny bild per uppdatering, även för PAL-spel, som då går cirka 20 % snabbare; vid 50/100 Hz går PAL i exakt fart; vid 120 Hz visas varje bild två gånger men laddas upp en gång. Ljudet resamplas efter den faktiska farten.
+- [ ] Lägg till **exakt NES-hastighet** som val (originalfart med upprepade presentationer, lätt ryck) och som reservläge om skärmtakten inte är stabil. En fast 144 Hz-skärm kan till exempel inte visa ungefär 60 bilder/s med jämn heltalsrytm. Pausa vid behov i en dold flik och nollställ tidsreferensen vid återupptagning, så att emulatorn inte försöker spela ikapp hela pausen.
 - [ ] Ändra bara förhållandet mellan emulerad tid och verklig tid, inte den interna CPU-/PPU-timingen. När ljud finns får ljudutmatningen följa fartjusteringen med omsampling.
 - [ ] **Klart när:** automatiska tester med simulerade tidsstämplar verifierar jämn 60/120 Hz-rytm, reservläget och en sen callback. Kör sedan testmönstret på riktig hårdvara och mät tid mellan presentationscallbacks, upprepade bilder, överhoppade bildnummer och texturuppladdningar var för sig. På webben är callback-tiden ett mått på schemaläggning, inte ett bevis på när bilden faktiskt visades.
 

@@ -293,7 +293,7 @@ TEST_CASE("runUntilFrame is bounded and advances devices even through hold") {
     EXPECT_EQ(rig.ppu->frames, 2u);
 }
 
-TEST_CASE("Default peripheral counters never fabricate a completed frame or audio IRQ") {
+TEST_CASE("Default machine completes no frame and raises no IRQ within 20 cycles") {
     Machine machine(testRom());
     EXPECT_TRUE(!machine.runUntilFrame(20));
     EXPECT_EQ(machine.clocks().cpuCycles, 27u);
