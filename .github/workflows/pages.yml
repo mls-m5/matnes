@@ -57,12 +57,16 @@ jobs:
             assert(ptr);
             try {
               wasm.HEAPU8.set(rom, ptr);
-              assert.equal(wasm._matnes_load(ptr, rom.length), 1);
+              assert.equal(wasm._matnes_load(ptr, rom.length, 2), 0); // Unknown region.
+              for (const region of [0, 1]) { // NTSC, PAL: same CPU result.
+                assert.equal(wasm._matnes_load(ptr, rom.length, region), 1);
+                assert.equal(wasm._matnes_region(), region);
+                assert.equal(wasm._matnes_tick(5), 5);
+                assert.equal(wasm._matnes_read_ram(0x10), 0x42);
+              }
             } finally {
               wasm._free(ptr);
             }
-            assert.equal(wasm._matnes_tick(5), 5);
-            assert.equal(wasm._matnes_read_ram(0x10), 0x42);
           }
 
           smokeTest().catch(error => {

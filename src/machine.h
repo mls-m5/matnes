@@ -3,6 +3,7 @@
 #include "cpu.h"
 #include "cpu_io_map.h"
 #include "machine_devices.h"
+#include "timing_profile.h"
 #include <memory>
 
 namespace matnes {
@@ -17,9 +18,12 @@ struct MachineClocks {
 // counting doubles until real PPU/APU implementations replace those interfaces.
 class Machine {
 public:
-    explicit Machine(cartrige::RomData rom);
+    // Region comes from the caller (board profile or an explicit user choice);
+    // Machine never guesses it from the ROM.
+    explicit Machine(cartrige::RomData rom, Region region = Region::Ntsc);
     Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
-            std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers = nullptr);
+            std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers = nullptr,
+            Region region = Region::Ntsc);
     Machine(const Machine &) = delete;
     Machine &operator=(const Machine &) = delete;
     Machine(Machine &&) = delete;
@@ -42,6 +46,9 @@ public:
     const cpu::Cpu &cpu() const { return _cpu; }
     const Cartridge &cartridge() const { return *_cartridge; }
     const MachineClocks &clocks() const { return _clocks; }
+    const TimingProfile &timing() const { return _timing; }
+    // Master-clock remainder carried between CPU cycles, in master/ppuDivider units.
+    uint32_t ppuPhase() const { return _ppuPhase; }
     const IPpu &ppuClock() const { return *_ppu; }
     const IApu &apuClock() const { return *_apu; }
     const IControllerPorts &controllers() const { return *_controllers; }
@@ -61,6 +68,8 @@ private:
     CpuIoMap _io;
     cpu::Cpu _cpu;
     MachineClocks _clocks;
+    const TimingProfile &_timing;
+    uint32_t _ppuPhase = 0;
     uint64_t _stallRemaining = 0;
 };
 } // namespace matnes

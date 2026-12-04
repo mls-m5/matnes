@@ -5,9 +5,9 @@
 #include <utility>
 
 namespace matnes {
-Machine::Machine(cartrige::RomData rom)
+Machine::Machine(cartrige::RomData rom, Region region)
     : Machine(std::make_unique<Cartridge>(std::move(rom)), std::make_unique<PpuClockCounter>(),
-              std::make_unique<ApuClockCounter>()) {}
+              std::make_unique<ApuClockCounter>(), nullptr, region) {}
 
 namespace {
 template <typename T> T &required(const std::unique_ptr<T> &device) {
@@ -20,10 +20,11 @@ std::unique_ptr<IControllerPorts> orDefault(std::unique_ptr<IControllerPorts> co
 }
 
 Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
-                 std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers)
+                 std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers, Region region)
     : _cartridge(std::move(cartridge)), _ppu(std::move(ppu)), _apu(std::move(apu)),
       _controllers(orDefault(std::move(controllers))),
-      _io(required(_cartridge), required(_ppu), required(_apu), *_controllers, _oamDma) {
+      _io(required(_cartridge), required(_ppu), required(_apu), *_controllers, _oamDma),
+      _timing(timingFor(region)) {
     // RAM stays inside Bus; every other CPU address is decoded by _io.
     if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
     _cpu.beginColdStart();
@@ -43,7 +44,9 @@ void Machine::tickCpuCycle() {
     ++_clocks.mapperCycles;
     _apu->clockCpu();
     ++_clocks.apuCycles;
-    for (unsigned dot = 0; dot < 3; ++dot) {
+    // NTSC: exactly 3 dots. PAL: 3 or 4 dots, 16 per 5 CPU cycles.
+    const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
+    for (unsigned dot = 0; dot < dots; ++dot) {
         _ppu->clockDot(*_cartridge);
         ++_clocks.ppuDots;
         // Sample each dot, not just the final level: an asserted/deasserted

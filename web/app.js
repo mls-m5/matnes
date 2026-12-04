@@ -7,6 +7,7 @@ const fileInput = byId("rom");
 const step = byId("step");
 const run = byId("run");
 const status = byId("status");
+const regionSelect = byId("region");
 const maxRomSize = 8 * 1024 * 1024;
 
 let wasm;
@@ -15,7 +16,7 @@ let busy = false;
 let frame = null;
 
 function updateControls() {
-    example.disabled = fileInput.disabled = !wasm || busy;
+    example.disabled = fileInput.disabled = regionSelect.disabled = !wasm || busy;
     step.disabled = !loaded || frame !== null;
     run.disabled = !loaded;
     run.textContent = frame === null ? "Starta" : "Pausa";
@@ -62,13 +63,14 @@ async function loadRom(name, readBytes, isExample = false) {
         if (!address) throw new Error("Inte tillräckligt med minne.");
         try {
             wasm.HEAPU8.set(bytes, address);
-            loaded = wasm._matnes_load(address, bytes.length) === 1;
+            const region = regionSelect.value === "pal" ? 1 : 0;
+            loaded = wasm._matnes_load(address, bytes.length, region) === 1;
         } finally {
             wasm._free(address);
         }
         if (!loaded) throw new Error(wasm.UTF8ToString(wasm._matnes_error()));
         showRegisters();
-        status.textContent = "Laddad: " + name;
+        status.textContent = "Laddad: " + name + " (" + (wasm._matnes_region() === 1 ? "PAL" : "NTSC") + ")";
         if (isExample && tick(5)) {
             status.textContent = wasm._matnes_read_ram(0x10) === 0x42
                 ? "Exemplet godkänt: RAM[$0010] = $42."

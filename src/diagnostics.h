@@ -22,10 +22,15 @@ struct Result {
 cpu::Cpu::InstructionTrace parseReferenceLine(const std::string &line);
 Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCycles);
 
-inline constexpr uint64_t blarggResetDelay = 178978; // ceil(0.1 * NTSC CPU Hz).
+// At least 100 ms of the machine's own CPU clock before a requested reset.
+constexpr uint64_t blarggResetDelayFor(const TimingProfile &timing) { return cpuCyclesForMilliseconds(timing, 100); }
+inline constexpr uint64_t blarggResetDelay = blarggResetDelayFor(ntscTiming);
+static_assert(blarggResetDelay == 178978); // ceil(0.1 * NTSC CPU Hz).
+static_assert(blarggResetDelayFor(palTiming) == 166261); // ceil(0.1 * PAL CPU Hz).
 enum class Action { Wait, Pass, Fail, Reset };
 class BlarggProtocol {
 public:
+    constexpr explicit BlarggProtocol(uint64_t resetDelay = blarggResetDelay) : _resetDelay(resetDelay) {}
     constexpr Action observe(bool signature, uint8_t status, uint64_t cycle) {
         if (!signature) return Action::Wait;
         _seenSignature = true;
@@ -36,7 +41,7 @@ public:
                 _resetWaiting = true;
                 _resetCycle = cycle;
             }
-            if (_resetWaiting && cycle - _resetCycle >= blarggResetDelay) {
+            if (_resetWaiting && cycle - _resetCycle >= _resetDelay) {
                 _resetWaiting = false;
                 _resetSent = true;
                 return Action::Reset;
@@ -47,6 +52,7 @@ public:
     }
     constexpr bool seenSignature() const { return _seenSignature; }
 private:
+    uint64_t _resetDelay;
     bool _seenSignature = false;
     bool _resetWaiting = false;
     bool _resetSent = false;

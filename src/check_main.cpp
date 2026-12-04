@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -51,7 +52,7 @@ int main(int argc, char **argv) {
     try {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
-                                        "[--instructions N | --reference PATH --test-mode nestest]");
+                                        "[--region ntsc|pal] [--instructions N | --reference PATH --test-mode nestest]");
         }
         const std::string_view command(argv[1]);
         std::string_view romPath;
@@ -60,6 +61,7 @@ int main(int argc, char **argv) {
         uint64_t maxCycles = 0;
         uint64_t instructions = 3;
         bool haveInstructions = false;
+        std::optional<matnes::Region> region;
         for (int i = 2; i < argc; i += 2) {
             if (i + 1 == argc) {
                 throw std::invalid_argument("missing option value");
@@ -74,6 +76,9 @@ int main(int argc, char **argv) {
                 referencePath = value;
             } else if (option == "--test-mode" && testMode.empty()) {
                 testMode = value;
+            } else if (option == "--region" && !region) {
+                region = matnes::parseRegion(value);
+                if (!region) throw std::invalid_argument("--region must be ntsc or pal");
             } else if (option == "--instructions" && !haveInstructions) {
                 instructions = positiveNumber(value);
                 haveInstructions = true;
@@ -91,7 +96,14 @@ int main(int argc, char **argv) {
             (referencePath.empty() && !testMode.empty())) {
             throw std::invalid_argument("reference comparison requires --test-mode nestest and no --instructions");
         }
-        matnes::Machine machine(matnes::cartrige::loadRom(std::string(romPath)));
+        if (testMode == "nestest" && region && *region != matnes::Region::Ntsc) {
+            throw std::invalid_argument("the nestest reference log is NTSC");
+        }
+        // Without --region this diagnostic tool runs NTSC; board-profile
+        // detection of known dumps (B5) is not applied here.
+        const auto chosen = region.value_or(matnes::Region::Ntsc);
+        matnes::Machine machine(matnes::cartrige::loadRom(std::string(romPath)), chosen);
+        std::cerr << "region=" << matnes::regionName(chosen) << (region ? " (explicit)" : " (default)") << '\n';
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};

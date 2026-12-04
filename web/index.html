@@ -18,6 +18,12 @@
     <p>Den här versionen kör CPU-kod från iNES 1.0-ROM:ar med mapper 0 (NROM).
       Den visar inte spelgrafik och har ännu inget ljud eller handkontrollstöd.</p>
 
+    <p><label for="region">Region:</label>
+      <select id="region" disabled>
+        <option value="ntsc" selected>NTSC (60 Hz)</option>
+        <option value="pal">PAL (50 Hz)</option>
+      </select>
+      Gäller nästa ROM som öppnas.</p>
     <p><button id="example" type="button" disabled>Kör exempel-ROM</button></p>
     <p><label for="rom">Öppna en egen .nes-fil:</label>
       <input id="rom" type="file" accept=".nes" disabled></p>

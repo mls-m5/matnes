@@ -145,7 +145,7 @@ Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCyc
 Result runBlargg(Machine &machine, uint64_t maxCycles) {
     Result result;
     if (maxCycles == 0) { result.message = "max-cycles must be positive"; return result; }
-    BlarggProtocol protocol;
+    BlarggProtocol protocol(blarggResetDelayFor(machine.timing()));
     const uint64_t firstCycle = machine.cpu().cycles();
     try {
         while (true) {

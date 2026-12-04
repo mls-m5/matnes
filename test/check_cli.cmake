@@ -35,3 +35,22 @@ execute_process(COMMAND "${CHECK}" blargg --rom "${ROM}" --max-cycles 100 --inst
 if(NOT status EQUAL 1)
     message(FATAL_ERROR "Blargg accepted incompatible instruction-count option")
 endif()
+# B6: region is an explicit machine property. CPU timing per CPU cycle is the
+# same, so the five-cycle smoke is unchanged under PAL.
+execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instructions 2 --region pal
+    RESULT_VARIABLE status ERROR_VARIABLE summary TIMEOUT 5 OUTPUT_QUIET)
+if(NOT status EQUAL 0 OR NOT summary MATCHES "region=pal \\(explicit\\)" OR NOT summary MATCHES "2 instructions in 5 cycles; \\$0010=\\$42")
+    message(FATAL_ERROR "PAL smoke failed: ${summary}")
+endif()
+execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instructions 2
+    RESULT_VARIABLE status ERROR_VARIABLE summary TIMEOUT 5 OUTPUT_QUIET)
+if(NOT summary MATCHES "region=ntsc \\(default\\)")
+    message(FATAL_ERROR "Default region not reported: ${summary}")
+endif()
+foreach(args IN ITEMS "--region;secam" "--region;pal;--region;ntsc" "--region;PAL")
+    execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 8 ${args}
+        RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
+    if(NOT status EQUAL 1)
+        message(FATAL_ERROR "Expected region failure for ${args}, got ${status}")
+    endif()
+endforeach()
