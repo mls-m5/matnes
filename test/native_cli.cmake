@@ -61,3 +61,33 @@ file(SIZE "${WORK}/launcher.ppm" size)
 if(NOT status EQUAL 0 OR NOT size EQUAL 184335)
     message(FATAL_ERROR "console ROM list failed: ${status} ${size}: ${err}")
 endif()
+# PI2: the GL renderer uses only the ES 2.0 subset. An ES 2.0 context
+# (MATNES_GLES=2; Mesa is also capped at 2.0, otherwise it hands out a
+# compatible 3.x context) and the default ES 3.0 one draw the same window
+# picture: 768x720, the 256x240 picture at 3x.
+foreach(gles IN ITEMS 2 3)
+    set(ENV{MATNES_GLES} ${gles})
+    if(gles EQUAL 2)
+        set(ENV{MESA_GLES_VERSION_OVERRIDE} 2.0)
+    endif()
+    execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --exit-after 30
+        --screen-snapshot "${WORK}/screen-es${gles}.ppm"
+        RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+    unset(ENV{MESA_GLES_VERSION_OVERRIDE})
+    if(NOT status EQUAL 0 OR NOT err MATCHES "matnes: OpenGL ES [23]")
+        message(FATAL_ERROR "screen snapshot with ES ${gles} failed: ${status}: ${out}${err}")
+    endif()
+    if(gles EQUAL 2 AND err MATCHES "Mesa" AND NOT err MATCHES "OpenGL ES 2\\.0 Mesa")
+        message(FATAL_ERROR "Mesa did not give an ES 2.0 context: ${err}")
+    endif()
+endforeach()
+unset(ENV{MATNES_GLES})
+file(SIZE "${WORK}/screen-es2.ppm" size)
+if(NOT size EQUAL 1658895)
+    message(FATAL_ERROR "screen snapshot has the wrong size: ${size}")
+endif()
+file(SHA256 "${WORK}/screen-es2.ppm" es2)
+file(SHA256 "${WORK}/screen-es3.ppm" es3)
+if(NOT es2 STREQUAL es3)
+    message(FATAL_ERROR "ES 2.0 and ES 3.0 draw different pictures")
+endif()

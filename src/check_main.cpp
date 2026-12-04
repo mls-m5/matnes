@@ -203,6 +203,7 @@ struct RecordingOptions {
     uint64_t recordStart = 0;
     std::optional<matnes::Recording> play;
     std::string_view wavPath; // Optional mono 16-bit 48 kHz WAV of the APU output.
+    std::string_view wavMix = "all"; // all, apu (expansion muted) or 5b (expansion solo).
 };
 
 constexpr unsigned wavRate = 48000;
@@ -211,8 +212,12 @@ constexpr unsigned wavRate = 48000;
 struct WavTap final : matnes::ICycleListener {
     const matnes::Apu2A03 *apu = nullptr;
     matnes::audio::PcmGenerator *pcm = nullptr;
+    const matnes::Cartridge *expansion = nullptr; // Set only for boards with expansion audio.
+    bool apuOn = true;
     matnes::audio::ApuMixer mixer;
-    void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu)); }
+    void onCpuCycle() override {
+        pcm->onCpuCycle((apuOn ? mixer(*apu) : 0.0f) + (expansion ? expansion->expansionAudio() : 0.0f));
+    }
 };
 
 void writeWav(const std::vector<int16_t> &samples, const std::string &path) {
@@ -281,6 +286,8 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         pcm = std::make_unique<matnes::audio::PcmGenerator>(cpuHz, wavRate);
         wavTap.apu = apu;
         wavTap.pcm = pcm.get();
+        if (machine.cartridge().hasExpansionAudio() && recording.wavMix != "apu") wavTap.expansion = &machine.cartridge();
+        wavTap.apuOn = recording.wavMix != "5b";
         machine.setCycleListener(&wavTap);
     }
     for (uint64_t frame = 0; frame < frames; ++frame) {
@@ -348,14 +355,14 @@ int main(int argc, char **argv) {
                          std::string_view(argv[1]) != "state-verify")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--region ntsc|pal] [--board nrom|fme7|5b [--prg-ram-kib N]]\n"
+                                        "[--region ntsc|pal] [--board nrom|fme7|5b|mmc1|uxrom|cnrom|axrom|mmc3 [--prg-ram-kib N]]\n"
                                         "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
                                         "[--board ...]\n"
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
                                         "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]] "
-                                        "[--wav OUT.wav]\n"
+                                        "[--wav OUT.wav [--wav-mix all|apu|5b]]\n"
                                         "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
@@ -414,6 +421,9 @@ int main(int argc, char **argv) {
                 recording.recordPath = value;
             } else if (option == "--wav" && recording.wavPath.empty()) {
                 recording.wavPath = value;
+            } else if (option == "--wav-mix") {
+                if (value != "all" && value != "apu" && value != "5b") throw std::invalid_argument("--wav-mix must be all, apu or 5b");
+                recording.wavMix = value;
             } else if (option == "--play" && recording.playPath.empty()) {
                 recording.playPath = value;
             } else if (option == "--record-start" && !haveRecordStart) {
@@ -426,7 +436,7 @@ int main(int argc, char **argv) {
                 ppmPath = value;
             } else if (option == "--board" && !board) {
                 board = matnes::parseBoardType(value);
-                if (!board) throw std::invalid_argument("--board must be nrom, fme7 or 5b");
+                if (!board) throw std::invalid_argument("--board must be nrom, fme7, 5b, mmc1, uxrom, cnrom, axrom or mmc3");
             } else if (option == "--region" && !region) {
                 region = matnes::parseRegion(value);
                 if (!region) throw std::invalid_argument("--region must be ntsc or pal");

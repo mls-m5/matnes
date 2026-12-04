@@ -152,18 +152,16 @@ TEST_CASE("Unknown mapper 69 dump requires an explicit profile, never a silent g
     EXPECT_TRUE(contains(describeBoard(*cartridge.profile(), cartridge.rom()), "explicit"));
 }
 
-TEST_CASE("Explicit 5B is a representable profile but refused until expansion audio exists") {
+TEST_CASE("Explicit 5B builds an FME-7 with expansion audio; Gimmick! (Japan) is a known 5B dump") {
     auto rom = syntheticDump(128, 128, 0x12345678u);
     const ExplicitProfile manual{BoardType::Sunsoft5b, Region::Ntsc, 8192, false};
     EXPECT_TRUE(selectBoardProfile(rom, manual).type == BoardType::Sunsoft5b);
-    bool caught = false;
-    try {
-        Cartridge cartridge(rom, manual);
-    } catch (const std::runtime_error &error) {
-        caught = true;
-        EXPECT_TRUE(contains(error.what(), "5B"));
-    }
-    EXPECT_TRUE(caught);
+    const Cartridge cartridge(rom, manual);
+    EXPECT_TRUE(cartridge.hasExpansionAudio());
+    const Cartridge plain(syntheticDump(128, 128, 0x12345678u), ExplicitProfile{BoardType::Fme7, Region::Ntsc});
+    EXPECT_TRUE(!plain.hasExpansionAudio());
+    const auto japan = knownBoardProfile(0x0d65e7c7u);
+    EXPECT_TRUE(japan && japan->type == BoardType::Sunsoft5b && japan->region == Region::Ntsc);
 }
 
 TEST_CASE("Known hash with a mismatched header split is an error, not a profile") {
@@ -181,9 +179,9 @@ TEST_CASE("NROM keeps its header profile and mismatched or unsupported mappers f
     EXPECT_THROW(selectBoardProfile(nrom, ExplicitProfile{BoardType::Fme7, Region::Ntsc}), std::runtime_error);
     auto mapper69 = syntheticDump(128, 128, 0x1u);
     EXPECT_THROW(selectBoardProfile(mapper69, ExplicitProfile{BoardType::Nrom, Region::Ntsc}), std::runtime_error);
-    auto mapper1 = nrom;
-    mapper1.header.flags6 = 0x10;
-    EXPECT_THROW(selectBoardProfile(mapper1), std::runtime_error);
+    auto mapper5 = nrom;
+    mapper5.header.flags6 = 0x50; // MMC5: not implemented.
+    EXPECT_THROW(selectBoardProfile(mapper5), std::runtime_error);
 }
 
 TEST_CASE("NES 2.0 header supplies region and RAM for an explicit board but never the board type") {
@@ -249,6 +247,14 @@ TEST_CASE("Profile names parse for CLI and web selection") {
     EXPECT_TRUE(!parseRegion("dendy"));
     EXPECT_EQ(std::string(boardTypeName(BoardType::Sunsoft5b)), std::string("5b"));
     EXPECT_EQ(std::string(regionName(Region::Pal)), std::string("pal"));
+}
+
+TEST_CASE("Both European FME-7 games default to a PAL machine locked to the display") {
+    // Batman (Europe) stage 1-2 counts a split chain in PAL cycles; on the
+    // NTSC machine its last IRQ falls after the NMI and the bands alternate.
+    EXPECT_TRUE(knownBoardProfile(0xba327fd9u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0xa713dd30u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0x03ec46afu)->presentation == PresentationHint::MachineRate);
 }
 
 TEST_SUIT_END

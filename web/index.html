@@ -51,8 +51,8 @@
       /* Simple page: the screen in the middle, a few controls, the drop zone and the
        stored ROMs. Everything else lives in the drawer behind "Menu". */
     header.bar { display: flex; align-items: baseline; justify-content: center; gap: 0.8rem; flex-wrap: wrap; }
-    .stage { width: min(100%, 768px, calc((100vh - 17rem) * 16 / 15)); min-width: min(100%, 320px); margin: 0 auto; }
-    .screen-wrap { position: relative; }
+    .stage { width: min(100%, 1100px, calc((100vh - 17rem) * 16 / 15)); min-width: min(100%, 320px); margin: 0 auto; }
+    .screen-wrap { position: relative; margin: 0 auto; max-width: 100%; }
     .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin: 0.8rem 0 0.2rem; }
     .controls button { min-width: 6.5rem; padding: 0.3rem 0.8rem; }
     #status { text-align: center; min-height: 1.6em; margin: 0.2rem 0; }
@@ -253,6 +253,7 @@
       <summary>Info and debugger</summary>
       <p id="screen-status" class="note">Starting…</p>
       <p id="rom-info" class="note"></p>
+      <p id="gl-info" class="note"></p>
       <p><label><input id="debug-toggle" type="checkbox"> Show debug panel (below the ROM list)</label></p>
     </details>
   </aside>

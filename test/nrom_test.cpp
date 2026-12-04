@@ -42,7 +42,7 @@ TEST_CASE("Reject truncated payload and unsupported mapper") {
     auto parsed = matnes::cartrige::loadRom(input);
     EXPECT_EQ(parsed.header.mapper(), 69u);
     auto unsupported = parsed;
-    unsupported.header.flags6 = 0x10; // Mapper 1 is not implemented.
+    unsupported.header.flags6 = 0x50; // Mapper 5 (MMC5) is not implemented.
     unsupported.header.flags7 = 0;
     EXPECT_THROW(matnes::NromMachine{unsupported}, std::runtime_error);
 

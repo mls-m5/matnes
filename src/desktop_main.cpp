@@ -26,7 +26,8 @@
 #include <vector>
 
 // matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
-//        [--debug-snapshot OUT.ppm]
+//        [--debug-snapshot OUT.ppm] [--screen-snapshot OUT.ppm]
+// MATNES_GLES=2 forces an OpenGL ES 2.0 context (otherwise ES 3.0, falling back to 2.0).
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
 // Without a ROM the window shows the scrolling screen test pattern.
@@ -154,6 +155,7 @@ struct Options {
     std::optional<matnes::RegionMode> region; // Explicit choice; otherwise saved per game, else 60 Hz.
     uint64_t exitAfter = 0;
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
+    std::optional<std::string> screenSnapshot; // PPM of the GL-drawn window at --exit-after (PI2 tests).
     std::optional<std::string> menuSnapshot;  // PPM of the pause menu at --exit-after.
     std::optional<std::string> launcherSnapshot; // PPM of the console ROM list, then exit.
     std::optional<bool> spriteLimit;          // --sprite-limit on|off (saved per game).
@@ -188,6 +190,8 @@ Options parse(int argc, char **argv) {
             options.menuSnapshot = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
             options.debugSnapshot = std::string(argv[++i]);
+        } else if (arg == "--screen-snapshot" && i + 1 < argc) {
+            options.screenSnapshot = std::string(argv[++i]);
         } else if (arg == "--exit-after" && i + 1 < argc) {
             options.exitAfter = std::stoull(argv[++i]);
             if (options.exitAfter == 0) throw std::invalid_argument("--exit-after needs a positive count");
@@ -197,7 +201,8 @@ Options parse(int argc, char **argv) {
             options.rom = std::string(arg);
         } else {
             throw std::invalid_argument("usage: matnes [ROM.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm]");
+                                        "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
+                                        "[--screen-snapshot OUT.ppm]");
         }
     }
     return options;
@@ -510,8 +515,12 @@ int run(const Options &options) {
     if (options.rom) loadGame(*options.rom, true);
 
     const Sdl sdl;
+    // PI2: OpenGL ES 3.0 where available, otherwise ES 2.0 (Pi Zero 2 W, older
+    // drivers). MATNES_GLES=2 forces ES 2.0, e.g. to test that path.
+    const char *forcedGles = std::getenv("MATNES_GLES");
+    const bool onlyGles2 = forcedGles && std::string(forcedGles) == "2";
     setAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    setAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    setAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, onlyGles2 ? 2 : 3);
     setAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     setAttribute(SDL_GL_DOUBLEBUFFER, 1);
     std::string title = std::string("matnes ") + matnes::version + " – " +
@@ -522,9 +531,16 @@ int run(const Options &options) {
                          SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI),
         SDL_DestroyWindow);
     if (!window) throw std::runtime_error(SDL_GetError());
-    const std::unique_ptr<void, decltype(&SDL_GL_DeleteContext)> context(SDL_GL_CreateContext(window.get()),
-                                                                         SDL_GL_DeleteContext);
-    if (!context) throw std::runtime_error(SDL_GetError());
+    std::unique_ptr<void, decltype(&SDL_GL_DeleteContext)> context(SDL_GL_CreateContext(window.get()),
+                                                                   SDL_GL_DeleteContext);
+    if (!context && !onlyGles2) {
+        const std::string first = SDL_GetError();
+        setAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        context.reset(SDL_GL_CreateContext(window.get()));
+        if (!context) throw std::runtime_error("No OpenGL ES 3.0 (" + first + ") or 2.0 context: " + SDL_GetError());
+    }
+    if (!context) throw std::runtime_error(std::string("No OpenGL ES 2.0 context: ") + SDL_GetError());
+    std::fprintf(stderr, "matnes: %s\n", matnes::ScreenRenderer::contextDescription().c_str());
     SDL_GL_SetSwapInterval(1); // Present once per display refresh; the pacer follows it.
 
     matnes::ScreenTestPattern pattern;
@@ -1109,6 +1125,16 @@ int run(const Options &options) {
                     for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
                         out.write(reinterpret_cast<const char *>(&image.rgba[i]), 3);
                     }
+                }
+                if (options.screenSnapshot) {
+                    // The latest picture as the GL renderer draws it (ES 2.0 or 3.0).
+                    int drawableWidth = 0, drawableHeight = 0;
+                    SDL_GL_GetDrawableSize(window.get(), &drawableWidth, &drawableHeight);
+                    renderer->draw(drawableWidth, drawableHeight);
+                    const auto rgba = matnes::ScreenRenderer::readPixels(drawableWidth, drawableHeight);
+                    std::ofstream out(*options.screenSnapshot, std::ios::binary);
+                    out << "P6\n" << drawableWidth << ' ' << drawableHeight << "\n255\n";
+                    for (std::size_t i = 0; i < rgba.size(); i += 4) out.write(reinterpret_cast<const char *>(&rgba[i]), 3);
                 }
                 if (options.debugSnapshot) {
                     const auto image = composeDebug(session, "");

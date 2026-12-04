@@ -29,6 +29,14 @@ public:
     virtual bool mappingFollowsWrites() const { return false; }
     // The 1 KiB CHR block that PPU reads of `address` ($0000-$1FFF) return.
     virtual const uint8_t *chrWindow(uint16_t) const { return nullptr; }
+    // Mappers that watch the PPU address bus (MMC3's A12 IRQ clock): the PPU
+    // reports every address it drives, dot by dot, to ppuAddress().
+    virtual bool watchesPpuAddress() const { return false; }
+    virtual void ppuAddress(uint16_t) {}
+    // Expansion audio (Sunsoft 5B), on the APU mix scale; read once per CPU
+    // cycle after clockCpu(). Boards without it return false / 0.
+    virtual bool hasExpansionAudio() const { return false; }
+    virtual float expansionAudio() const { return 0.0f; }
     // One-line, side-effect-free state summary for debugger panels.
     virtual std::string describeState() const { return {}; }
 };
@@ -64,6 +72,10 @@ public:
     std::optional<uint8_t> ppuPeek(uint16_t address) const { return _mapper->ppuPeek(address); }
     uint8_t ciramPage(uint16_t address) const { return _mapper->ciramPage(address); }
     bool mappingFollowsWrites() const { return _mapper->mappingFollowsWrites(); }
+    bool watchesPpuAddress() const { return _mapper->watchesPpuAddress(); }
+    void ppuAddress(uint16_t address) { _mapper->ppuAddress(address); }
+    bool hasExpansionAudio() const { return _mapper->hasExpansionAudio(); }
+    float expansionAudio() const { return _mapper->expansionAudio(); }
     const uint8_t *chrWindow(uint16_t address) const { return _mapper->chrWindow(address); }
     // Changes after every CPU write to the cartridge and every loadState.
     const uint32_t &mapGeneration() const { return _mapGeneration; }

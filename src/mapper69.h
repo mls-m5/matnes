@@ -1,6 +1,8 @@
 #pragma once
 
 #include "cartridge.h"
+#include "sunsoft5b.h"
+#include <memory>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +29,8 @@ public:
 
     // prgRamSize comes from the board profile: 0 or whole 8 KiB banks
     // (Batman's NES-BTR has 8 KiB, Mr. Gimmick's NES-JLROM none). No battery I/O.
-    explicit Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize = 8 * 1024);
+    // sunsoft5b: the 5B variant, with the PSG at $C000/$E000 (sunsoft5b.h).
+    explicit Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize = 8 * 1024, bool sunsoft5b = false);
 
     bool write(uint16_t address, uint8_t value) override;
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
@@ -44,6 +47,9 @@ public:
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override;
     bool irqPending() const override { return _irqPending; }
+    bool hasExpansionAudio() const override { return _audio != nullptr; }
+    float expansionAudio() const override { return _audio ? _audio->output() : 0.0f; }
+    const Sunsoft5bAudio *audio() const { return _audio.get(); }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
     std::string describeState() const override;
@@ -79,5 +85,6 @@ private:
     bool _counterEnabled = false;
     bool _irqEnabled = false;
     bool _irqPending = false;
+    std::unique_ptr<Sunsoft5bAudio> _audio; // Sunsoft 5B only.
 };
 } // namespace matnes
