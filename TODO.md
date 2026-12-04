@@ -54,6 +54,8 @@ Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföl
 
 ## 5. Mät på Pi och utvärdera ESP32-S3
 
+Se PI1–PI4 i [spelroadmapen](docs/sunsoft-roadmap.md): aarch64-bygge, GLES 2.0 för Pi Zero 2 W, prestanda och Pi som spelkonsol.
+
 - [ ] Mät emuleringstid och bildöverföring var för sig på Pi Zero 2 W. Sikta på stabil PAL- respektive NTSC-hastighet (cirka 20,0 respektive 16,6 ms per bildruta) utan avbrott i ljudet. Mät även emulerade bildrutor per sekund utan bildutmatning eller fartbegränsning.
 - [ ] Återanvänd bildbuffert och textur i Pi-versionen i stället för att skapa dem vid varje omritning. Optimera sedan utifrån mätningarna.
 - [ ] Prova en separat ESP32-S3-frontend. Mät RAM, skärmens bandbredd och ljud på det faktiska kortet. Utvärdera RGB565 och radbuffertar om en hel bildbuffert tar för mycket RAM.
