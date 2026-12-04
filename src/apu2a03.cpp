@@ -185,6 +185,7 @@ uint8_t Apu2A03::triangleOutput() const { return _triangle.output(); }
 uint8_t Apu2A03::noiseOutput() const { return _noise.output(); }
 
 void Apu2A03::writeRegister(uint16_t address, uint8_t value) {
+    ++_outputVersion;
     switch (address) {
     case 0x4000: case 0x4004: {
         auto &pulse = _pulse[(address >> 2) & 1u];
@@ -354,6 +355,7 @@ void Apu2A03::clockFrameCounter() {
         _fiveStepMode = (_pendingFrameValue & 0x80u) != 0;
         _frameCycle = 0;
         refreshFrameEvent();
+        ++_outputVersion;
         if (_fiveStepMode) {
             quarterFrame();
             halfFrame();
@@ -361,6 +363,7 @@ void Apu2A03::clockFrameCounter() {
         return;
     }
     if (++_frameCycle < _nextFrameEvent) return; // Common case: no step this cycle.
+    ++_outputVersion;
     const auto &steps = _fiveStepMode ? _fiveStep : _fourStep;
     const auto setIrq = [this] {
         if (!_fiveStepMode && !_irqInhibit) _frameIrq = true;
@@ -386,8 +389,12 @@ void Apu2A03::clockFrameCounter() {
 void Apu2A03::clockCpu() {
     if (_dmc.startDelay != 0) --_dmc.startDelay;
     clockFrameCounter();
+    // A timer at zero reloads and steps its sequencer; a pending length
+    // reload may change a length counter.
+    if (_triangle.timer == 0 && _triangle.linear > 0 && _triangle.length.value > 0) ++_outputVersion;
     _triangle.clockTimer();
     if ((_cycle & 1u) != 0) {
+        if ((_pulse[0].timer == 0) | (_pulse[1].timer == 0) | (_noise.timer == 0)) ++_outputVersion;
         _pulse[0].clockTimer();
         _pulse[1].clockTimer();
         _noise.clockTimer();
@@ -395,8 +402,11 @@ void Apu2A03::clockCpu() {
         // The DMC timer also counts APU cycles, but its reader requests DMA
         // on the other half, so a sample fetch stalls the CPU 4 cycles
         // (halt, dummy, alignment, get): blargg sync_dmc relies on this.
+        if (_dmc.timer == 0) ++_outputVersion;
         _dmc.clockTimer();
     }
+    if ((_pulse[0].length.reload | _pulse[1].length.reload | _triangle.length.reload | _noise.length.reload) != 0)
+        ++_outputVersion;
     _pulse[0].length.apply();
     _pulse[1].length.apply();
     _triangle.length.apply();
@@ -560,6 +570,7 @@ void Apu2A03::loadState(StateReader &in) {
     for (auto &pulse : next._pulse) pulse.refreshMute();
     next.refreshFrameEvent();
     next._dmcRequest = !next._dmc.bufferFull && next._dmc.bytesRemaining != 0 && next._dmc.startDelay == 0;
+    ++next._outputVersion;
     *this = next;
 }
 } // namespace matnes

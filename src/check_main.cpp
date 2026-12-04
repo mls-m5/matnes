@@ -211,7 +211,8 @@ constexpr unsigned wavRate = 48000;
 struct WavTap final : matnes::ICycleListener {
     const matnes::Apu2A03 *apu = nullptr;
     matnes::audio::PcmGenerator *pcm = nullptr;
-    void onCpuCycle() override { pcm->onCpuCycle(matnes::audio::mixApu(*apu)); }
+    matnes::audio::ApuMixer mixer;
+    void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu)); }
 };
 
 void writeWav(const std::vector<int16_t> &samples, const std::string &path) {
