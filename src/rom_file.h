@@ -47,6 +47,11 @@ std::string read(const std::filesystem::path &reference);
 // itself, or for ARCHIVE.zip/ENTRY.nes the path ARCHIVE.zip.ENTRY.nes.
 std::string sideFileBase(const std::filesystem::path &reference);
 
+// True for an unpacked .nes that is a mapper 69 dump the profile table does
+// not know (FME-7 or Sunsoft 5B, NTSC or PAL cannot be told from the file):
+// the frontend asks the player and loads with an explicit profile.
+bool needsBoardChoice(std::string_view nesBytes);
+
 // True for names ending in .nes or .zip (any case): what the launcher lists.
 bool isRomName(std::string_view name);
 

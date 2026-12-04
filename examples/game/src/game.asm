@@ -149,6 +149,7 @@ game_update:
     BEQ @live
     JMP draw_all
 @live:
+    JSR time_attack_tick
     INC tick
     LDA dead_timer
     BEQ @alive
@@ -253,7 +254,10 @@ player_die:
     STA energy
     STA charge
     STA invuln
+    LDA time_attack   ; Time attack: deaths cost time, not lives.
+    BNE @no_life
     DEC lives
+@no_life:
     LDA #DEATH_FRAMES
     STA dead_timer
     JSR event_death

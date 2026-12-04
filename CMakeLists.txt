@@ -385,6 +385,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     if(MATNES_BUILD_GUI)
         add_test(NAME native_cli COMMAND ${CMAKE_COMMAND}
             -DMATNES=$<TARGET_FILE:matnes> -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
+            -DPNG2CHR=${matnes_png2chr_tool} -DTESTS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests
             -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
             -DCONTROLLER=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}

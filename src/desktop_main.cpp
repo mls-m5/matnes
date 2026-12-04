@@ -164,13 +164,20 @@ struct Options {
     bool console = false;                     // --console: fullscreen ROM list (PI4).
     std::vector<std::string> romDirectories;  // --console DIR...: where to look for ROMs.
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
+    std::optional<matnes::BoardType> board;   // --board fme7|5b for an unknown mapper 69 dump.
 };
 
 Options parse(int argc, char **argv) {
     Options options;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "--region" && i + 1 < argc) {
+        if (arg == "--board" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            options.board = matnes::parseBoardType(value);
+            if (!options.board || (*options.board != matnes::BoardType::Fme7 && *options.board != matnes::BoardType::Sunsoft5b)) {
+                throw std::invalid_argument("--board must be fme7 or 5b (for mapper 69 dumps that are not known)");
+            }
+        } else if (arg == "--region" && i + 1 < argc) {
             options.region = parseMode(argv[++i]);
             if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
@@ -202,7 +209,7 @@ Options parse(int argc, char **argv) {
             options.rom = std::string(arg);
         } else {
             throw std::invalid_argument("usage: matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
+                                        "[--board fme7|5b] [--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
                                         "[--screen-snapshot OUT.ppm]");
         }
     }
@@ -458,6 +465,35 @@ void saveSpriteLimit(const std::string &crc, bool hardware) {
     saveText("sprite-limits.txt", text);
 }
 
+// Board and region chosen for unknown mapper 69 dumps, per PRG+CHR CRC:
+// "CRC fme7 pal" lines in boards.txt.
+std::map<std::string, matnes::ExplicitProfile> readBoards() {
+    std::map<std::string, matnes::ExplicitProfile> boards;
+    std::ifstream in(configFile("boards.txt"));
+    std::string crc, board, region;
+    while (in >> crc >> board >> region) {
+        const auto type = matnes::parseBoardType(board);
+        const auto machine = matnes::parseRegion(region);
+        if (type && machine) boards[crc] = matnes::ExplicitProfile{*type, *machine, std::nullopt, std::nullopt};
+    }
+    return boards;
+}
+void saveBoard(const std::string &crc, const matnes::ExplicitProfile &profile) {
+    auto boards = readBoards();
+    boards[crc] = profile;
+    std::string text;
+    for (const auto &[key, value] : boards) {
+        text += key + " " + matnes::boardTypeName(value.type) + " " +
+                matnes::regionName(value.region.value_or(matnes::Region::Ntsc)) + "\n";
+    }
+    saveText("boards.txt", text);
+}
+
+// An unknown mapper 69 dump without a remembered or given board.
+class BoardChoiceNeeded : public std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 std::string romCrc(const std::vector<uint8_t> &bytes) {
     std::istringstream in(std::string(bytes.begin(), bytes.end()), std::ios::binary);
     char text[9];
@@ -475,14 +511,38 @@ int run(const Options &options) {
     std::string crc;
     matnes::RegionMode mode = matnes::RegionMode::Auto; // Board profile's presentation hint.
     std::string romPath;
+    std::optional<matnes::ExplicitProfile> gameProfile; // Chosen board of an unknown mapper 69 dump.
     // Loads a game; command-line choices (--region, --sprite-limit, --play)
     // apply to the first game only, later ones use what is saved per game.
-    const auto loadGame = [&](const std::string &path, bool useFlags) {
+    const auto loadGame = [&](const std::string &path, bool useFlags,
+                              std::optional<matnes::ExplicitProfile> profile = std::nullopt) {
         // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes: always the unpacked .nes,
         // so per-game choices and savestates use the same CRC either way.
         const std::string bytes = matnes::romfile::read(path);
         romBytes.assign(bytes.begin(), bytes.end());
         crc = romCrc(romBytes);
+        // FME-7 or Sunsoft 5B, NTSC or PAL: chosen by the player for unknown
+        // mapper 69 dumps (launcher, --board/--region) and remembered per game.
+        if (!profile && matnes::romfile::needsBoardChoice(bytes)) {
+            if (useFlags && options.board) {
+                const auto chosenMode = options.region.value_or(matnes::RegionMode::Auto);
+                if (chosenMode == matnes::RegionMode::Auto || chosenMode == matnes::RegionMode::Profile) {
+                    throw std::invalid_argument("--board needs --region ntsc or pal");
+                }
+                const bool pal = chosenMode == matnes::RegionMode::Pal50 || chosenMode == matnes::RegionMode::PalLocked;
+                profile = matnes::ExplicitProfile{*options.board, pal ? matnes::Region::Pal : matnes::Region::Ntsc,
+                                                  std::nullopt, std::nullopt};
+            } else if (const auto boards = readBoards(); boards.count(crc)) {
+                profile = boards.at(crc);
+            } else {
+                throw BoardChoiceNeeded("unknown mapper 69 dump (PRG+CHR CRC32 " + crc +
+                                        "): FME-7 and Sunsoft 5B share the mapper number and the file has no region. "
+                                        "Choose them, e.g. matnes --board fme7 --region ntsc \"" + path +
+                                        "\" (or --board 5b, --region pal); the choice is remembered for this game");
+            }
+        }
+        if (profile) saveBoard(crc, *profile);
+        gameProfile = profile;
         mode = matnes::RegionMode::Auto;
         const char *source = "default";
         if (useFlags && options.region) {
@@ -493,7 +553,14 @@ int run(const Options &options) {
             mode = parseMode(saved.at(crc)).value_or(matnes::RegionMode::Hz60);
             source = "saved for this game";
         }
-        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+        if (profile) {
+            std::istringstream input(bytes, std::ios::binary);
+            if (!session.load(matnes::cartrige::loadRom(input), *profile)) throw std::runtime_error(session.error());
+            std::fprintf(stderr, "matnes: board %s %s (chosen for this game)\n", matnes::boardTypeName(profile->type),
+                         matnes::regionName(profile->region.value_or(matnes::Region::Ntsc)));
+        } else if (!session.load(romBytes, mode)) {
+            throw std::runtime_error(session.error());
+        }
         std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(session.mode()), source);
         // Sprite limit: off (all sprites drawn) unless chosen for this game.
         bool hardwareLimit = false;
@@ -654,10 +721,18 @@ int run(const Options &options) {
     const auto cycleMode = [&] {
         if (!session.loaded() || romBytes.empty()) return;
         // NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz; restarts, remembered per game.
-        mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
-               : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
-                                                       : matnes::RegionMode::Hz60;
-        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+        if (gameProfile) {
+            // A chosen board: M switches its machine between NTSC and PAL (remembered).
+            gameProfile->region = gameProfile->region == matnes::Region::Pal ? matnes::Region::Ntsc : matnes::Region::Pal;
+            saveBoard(crc, *gameProfile);
+            std::istringstream input(std::string(romBytes.begin(), romBytes.end()), std::ios::binary);
+            if (!session.load(matnes::cartrige::loadRom(input), *gameProfile)) throw std::runtime_error(session.error());
+        } else {
+            mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
+                   : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
+                                                           : matnes::RegionMode::Hz60;
+            if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+        }
         session.setAudioRate(AudioOut::rate);
         session.setDebugging(debugWindow != nullptr);
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
@@ -665,10 +740,18 @@ int run(const Options &options) {
         audioOut.clear();
         log.reset();
         infoPictures = 0;
-        saveChoice(crc, mode);
         info.clear();
-        menuMessage = std::string("MODE ") + modeName(mode) + ": RESTARTED";
-        setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
+        if (gameProfile) {
+            const std::string machine = matnes::regionName(gameProfile->region.value_or(matnes::Region::Ntsc));
+            std::string upperMachine = machine;
+            for (char &c : upperMachine) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            menuMessage = "MACHINE " + upperMachine + ": RESTARTED";
+            setTitle(machine + " machine (restarted, saved for this board)");
+        } else {
+            saveChoice(crc, mode);
+            menuMessage = std::string("MODE ") + modeName(mode) + ": RESTARTED";
+            setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
+        }
     };
     const auto toggleFullscreen = [&] {
         fullscreen = !fullscreen;
@@ -798,9 +881,12 @@ int run(const Options &options) {
         inLauncher = !session.loaded();
         if (!options.launcherSnapshot && !options.exitAfter) toggleFullscreen();
     }
-    const auto startGame = [&](const std::filesystem::path &path) {
+    const auto startGame = [&](const std::filesystem::path &path, std::optional<matnes::ExplicitProfile> profile) {
         try {
-            loadGame(path.string(), false);
+            loadGame(path.string(), false, profile);
+        } catch (const BoardChoiceNeeded &) {
+            launcher->askBoard(path); // FME-7/5B x NTSC/PAL rows; Select comes back here.
+            return;
         } catch (const std::exception &e) {
             launcherMessage = std::string("CANNOT START: ") + e.what();
             return;
@@ -828,7 +914,7 @@ int run(const Options &options) {
         const auto command = launcher->handle(input);
         using A = matnes::launcher::Action;
         switch (command.action) {
-        case A::Start: startGame(command.rom); break;
+        case A::Start: startGame(command.rom, command.profile); break;
         case A::Rescan: launcherMessage = "FOUND " + std::to_string(launcher->roms().size()) + " GAMES"; break;
         case A::Shutdown: {
             // Safe shut down from the controller (Pi on a TV).
