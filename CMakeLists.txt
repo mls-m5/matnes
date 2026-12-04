@@ -19,6 +19,8 @@ add_library(matnes_core STATIC
     src/diagnostics.cpp
     src/assembler.cpp
     src/assembler_rom.cpp
+    src/symbols.cpp
+    src/debug_tools.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
@@ -107,6 +109,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             board_profile
             nes2_header
             apu2a03
+            debug_tools
             timing
             ppu_registers
             ppu_render
@@ -147,6 +150,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom.cmake)
         set_tests_properties(trom_${trom} PROPERTIES TIMEOUT 120)
     endforeach()
+    target_compile_definitions(debug_tools_test PRIVATE
+        MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
+    add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/dbg-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/dbg_cli.cmake)
+    set_tests_properties(dbg_cli PROPERTIES TIMEOUT 120)
     target_compile_definitions(apu2a03_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
 endif()
