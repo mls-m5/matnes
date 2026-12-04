@@ -264,6 +264,8 @@ EMSCRIPTEN_KEEPALIVE void matnes_set_sprite_limit(int hardware) {
     session.setSpriteLimit(spriteLimit);
 }
 EMSCRIPTEN_KEEPALIVE int matnes_sprite_limit() { return session.spriteLimit() ? 1 : 0; }
+// LAT: run-ahead 0..2 pictures (kept across loads).
+EMSCRIPTEN_KEEPALIVE void matnes_set_run_ahead(int pictures) { session.setRunAhead(pictures); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }

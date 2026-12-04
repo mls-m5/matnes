@@ -17,7 +17,8 @@ namespace matnes::menu {
 enum class MenuInput { Up, Down, Left, Right, Select, Back };
 
 enum class CommandKind {
-    None, Resume, Quit, CycleMode, ToggleFullscreen, ToggleScale, ToggleSpriteLimit, SaveSlot, LoadSlot, ResetGame,
+    None, Resume, Quit, CycleMode, ToggleFullscreen, ToggleScale, ToggleSpriteLimit, CycleRunAhead, ToggleAudioLatency,
+    SaveSlot, LoadSlot, ResetGame,
     StartCapture,   // The frontend should capture the next key or joystick input.
     BindingsChanged // `bindings` was edited (reset to defaults); save it.
 };
@@ -37,6 +38,9 @@ struct Status {
     bool fullscreen = false;
     bool integerScale = true;
     bool spriteLimit = false; // true = hardware 8 per line.
+    int runAhead = 0;
+    bool lowLatencyAudio = false;
+    double latencyMs = 0;     // Measured input poll to finished swap.
     std::string message;   // One line of feedback ("SAVED IN SLOT 3").
     std::string buildType; // Release, Debug, ...
     std::string warning;   // Shown in red, e.g. the emulation cannot keep up.

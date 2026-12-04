@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 
 namespace matnes::menu {
 namespace {
 // Main page rows.
 enum MainRow : std::size_t {
-    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Sprites, Reset, Quit, MainCount
+    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Sprites, RunAhead, AudioLatency, Reset,
+    Quit, MainCount
 };
 // Buttons page rows: device, 8 NES buttons, restore defaults, back.
 constexpr std::size_t deviceRow = 0, firstButtonRow = 1, defaultsRow = 9, backRow = 10, buttonsCount = 11;
@@ -84,6 +86,8 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
         case Fullscreen: return {CommandKind::ToggleFullscreen};
         case Scale: return {CommandKind::ToggleScale};
         case Sprites: return {CommandKind::ToggleSpriteLimit};
+        case RunAhead: return {CommandKind::CycleRunAhead};
+        case AudioLatency: return {CommandKind::ToggleAudioLatency};
         case Reset: _open = false; return {CommandKind::ResetGame};
         default: return {CommandKind::Quit};
         }
@@ -143,6 +147,9 @@ std::vector<std::string> PauseMenu::lines(const Status &status, const input::Bin
                std::string("FULLSCREEN: ") + (status.fullscreen ? "ON" : "OFF"),
                std::string("SCALING: ") + (status.integerScale ? "INTEGER" : "FILL"),
                std::string("SPRITES: ") + (status.spriteLimit ? "8 PER LINE (HARDWARE)" : "ALL (NO FLICKER)"),
+               "RUN-AHEAD: " + (status.runAhead == 0 ? std::string("OFF") : std::to_string(status.runAhead) + " PICTURE" +
+                                                                                  (status.runAhead > 1 ? "S" : "")),
+               std::string("AUDIO DELAY: ") + (status.lowLatencyAudio ? "25 MS (LOW)" : "50 MS"),
                "RESET GAME",
                "QUIT"};
         return out;
@@ -182,15 +189,23 @@ void PauseMenu::draw(debugview::Image &picture, const Status &status, const inpu
                                                   : "BUTTONS PLAYER " + std::to_string(_player + 1);
     debugview::drawText(picture, 18, 16, title, frame);
     const auto rows = lines(status, bindings, keyName);
-    int y = 30;
+    int y = 28;
     for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (i == _cursor) picture.fill(14, y - 2, 228, 11, bar);
+        if (i == _cursor) picture.fill(14, y - 2, 228, 10, bar);
         debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + rows[i], i == _cursor ? frame : text);
-        y += 12;
+        y += 10;
     }
-    if (_page == Page::Main && _cursor == Sprites) {
-        // Games that hide sprites on purpose with the limit need it on.
-        debugview::drawText(picture, 18, 175, "GAMES HIDING SPRITES NEED IT ON", dim);
+    if (_page == Page::Main) {
+        // Notes for the highlighted line; otherwise the measured latency.
+        std::string note;
+        if (_cursor == Sprites) note = "GAMES HIDING SPRITES NEED IT ON";
+        else if (_cursor == RunAhead) note = "SHOWS PRESSES EARLIER, COSTS CPU";
+        else if (status.latencyMs > 0) {
+            char line[40];
+            std::snprintf(line, sizeof line, "INPUT TO SCREEN %.1f MS + TV", status.latencyMs);
+            note = line;
+        }
+        debugview::drawText(picture, 18, 175, note, dim);
     }
     std::string help = _capture ? (_capture->keyboard ? "ESC CANCELS. P R M F TAB 0-9 F1-F12 ARE RESERVED"
                                                       : "ESC CANCELS")

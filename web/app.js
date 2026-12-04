@@ -667,6 +667,22 @@ byId("sprite-limit").addEventListener("change", () => {
         // Not remembered.
     }
 });
+function loadRunAhead() {
+    try {
+        return localStorage.getItem("matnes-run-ahead") || "0";
+    } catch (error) {
+        return "0";
+    }
+}
+byId("run-ahead").value = loadRunAhead();
+byId("run-ahead").addEventListener("change", () => {
+    if (wasm) wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
+    try {
+        localStorage.setItem("matnes-run-ahead", byId("run-ahead").value);
+    } catch (error) {
+        // Not remembered.
+    }
+});
 byId("binding-player").addEventListener("change", renderBindings);
 byId("bindings-reset").addEventListener("click", () => {
     const player = Number(byId("binding-player").value);
@@ -691,6 +707,7 @@ async function init() {
     byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version()) + " (" +
         wasm.UTF8ToString(wasm._matnes_build_type()) + ")";
     wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
+    wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
     renderBindings();
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     window.addEventListener("resize", resizeScreen);

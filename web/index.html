@@ -76,6 +76,9 @@
       <p><button id="fullscreen" type="button">Helskärm</button>
         <label for="scale">Skalning:</label>
         <select id="scale"><option value="integer" selected>Heltal med svarta kanter</option><option value="fill">Fyll</option></select></p>
+      <p><label for="run-ahead">Run-ahead:</label>
+        <select id="run-ahead"><option value="0" selected>Av</option><option value="1">1 bild</option><option value="2">2 bilder</option></select>
+        <span class="note">Visar knapptryck 1–2 bilder tidigare utan att ändra spelet; kostar processorkraft.</span></p>
       <p><label><input id="sprite-limit" type="checkbox"> Max 8 sprites per rad (som hårdvaran)</label><br>
         <span class="note">Av: alla sprites ritas, utan flimmer. Spel som medvetet döljer sprites med gränsen
         behöver den på. Valet sparas per spel. Spellogiken påverkas inte.</span></p>

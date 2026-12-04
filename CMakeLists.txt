@@ -204,6 +204,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             checkpoints
             input_config
             frontend_menu
+            latency
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -233,7 +234,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(assembler_rom PROPERTIES FIXTURES_REQUIRED assembled_rom)
 
     # TROM: CC0 per-feature test programs in examples/tests/.
-    foreach(trom IN ITEMS apu controller palette background scroll sprites sprite0)
+    foreach(trom IN ITEMS apu controller palette background scroll sprites sprite0 latency)
         add_test(NAME trom_${trom} COMMAND ${CMAKE_COMMAND}
             -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DNAME=${trom}
             -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm
@@ -309,6 +310,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/replay-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/replay_cli.cmake)
     set_tests_properties(replay_cli PROPERTIES TIMEOUT 90)
+    target_compile_definitions(latency_test PRIVATE
+        MATNES_TROM_LATENCY="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/latency.asm")
     target_compile_definitions(presentation_test PRIVATE
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     target_compile_definitions(audio_output_test PRIVATE

@@ -179,6 +179,22 @@ bool EmulatorSession::stepPicture() {
             _ramSearch.apply(*_machine); // Value locks hold between pictures.
             afterPicture();
             if (_betweenPictures) _betweenPictures(*this);
+            if (_runAhead == 0) {
+                present();
+                return true;
+            }
+            // Run-ahead: look N pictures into the future with the same input,
+            // show that picture, then go back. Nothing of it is kept.
+            const std::string state = saveMachineState(*_machine);
+            _machine->setCycleListener(nullptr); // No audio from the future.
+            _machine->observeBus(nullptr);       // No debug port output twice.
+            for (int i = 0; i < _runAhead; ++i) {
+                if (!_machine->runUntilFrame(2 * 33248)) throw std::runtime_error("run-ahead: no picture");
+            }
+            present();
+            loadMachineState(*_machine, state);
+            if (_audio) _machine->setCycleListener(&_audioTap);
+            if (_debugging) _machine->observeBus(&_debugPort);
             return true;
         }
         _error = "no picture within the cycle budget";
@@ -433,10 +449,21 @@ void EmulatorSession::reset() {
     _machine->requestReset();
 }
 
-const ScreenFrames *EmulatorSession::frames() const {
-    if (!_machine) return nullptr;
+const ScreenFrames *EmulatorSession::frames() const { return _machine ? &_presented : nullptr; }
+
+void EmulatorSession::setRunAhead(int pictures) { _runAhead = std::clamp(pictures, 0, 2); }
+
+// Copies the PPU's newest picture into the presented frames (one publish).
+void EmulatorSession::present() {
     const auto *ppu = dynamic_cast<const NesPpu *>(&_machine->ppuClock());
-    return ppu ? &ppu->frames() : nullptr;
+    if (!ppu) return;
+    const auto &picture = ppu->frames().completed();
+    for (std::size_t y = 0; y < ScreenFrames::height; ++y) {
+        auto line = _presented.scanline(y);
+        std::copy_n(picture.begin() + static_cast<std::ptrdiff_t>(y * ScreenFrames::width), ScreenFrames::width,
+                    line.begin());
+    }
+    _presented.publish();
 }
 
 uint64_t EmulatorSession::pictureNumber() const { return _machine ? _machine->ppuClock().frameNumber() : 0; }

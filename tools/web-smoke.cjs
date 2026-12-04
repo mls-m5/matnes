@@ -61,6 +61,10 @@ async function smokeTest() {
   assert.equal(wasm._matnes_step_pictures(1), 1);
   assert(wasm._matnes_search_filter(2, 0) >= 1); // Increased.
   assert.match(wasm.UTF8ToString(wasm._matnes_search_results()), /0013=/);
+  // LAT: run-ahead on and off again while the demo runs.
+  wasm._matnes_set_run_ahead(2);
+  assert.equal(wasm._matnes_step_pictures(3), 3);
+  wasm._matnes_set_run_ahead(0);
   wasm._matnes_lock(0x13, 0x40);
   assert.equal(wasm._matnes_step_pictures(2), 2);
   assert.equal(wasm._matnes_read_ram(0x13), 0x40);

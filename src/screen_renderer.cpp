@@ -127,4 +127,6 @@ void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
+void ScreenRenderer::finish() { glFinish(); }
+
 } // namespace matnes

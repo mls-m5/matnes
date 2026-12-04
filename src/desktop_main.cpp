@@ -33,7 +33,10 @@
 // Escape opens the pause menu (buttons, mode, slots, fullscreen, scaling,
 // version); on a controller Select+Start or Guide. P = pause, R = reset,
 // F or Alt+Enter = fullscreen (mouse pointer hidden), L = sprite limit
-// (off by default: all sprites drawn; --sprite-limit on|off, per game). Every USB
+// (off by default: all sprites drawn; --sprite-limit on|off, per game).
+// Latency (LAT): input is read just before each picture, at most one picture
+// is queued (glFinish after the swap), run-ahead 0-2 (menu, --run-ahead) and a
+// 25 ms audio mode; the menu shows the measured input-to-screen time. Every USB
 // controller works: known ones with SDL's standard layout, others through raw
 // joystick bindings; the first two go to players 1 and 2, with hotplug.
 // Debugger (DBG2): F1 opens/closes the debug window; F2 pause/continue,
@@ -147,6 +150,7 @@ struct Options {
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
     std::optional<std::string> menuSnapshot;  // PPM of the pause menu at --exit-after.
     std::optional<bool> spriteLimit;          // --sprite-limit on|off (saved per game).
+    std::optional<int> runAhead;              // --run-ahead 0|1|2 (saved).
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
 };
 
@@ -159,6 +163,10 @@ Options parse(int argc, char **argv) {
             if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
             options.play = std::string(argv[++i]);
+        } else if (arg == "--run-ahead" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            if (value != "0" && value != "1" && value != "2") throw std::invalid_argument("--run-ahead must be 0, 1 or 2");
+            options.runAhead = value[0] - '0';
         } else if (arg == "--sprite-limit" && i + 1 < argc) {
             const std::string_view value(argv[++i]);
             if (value != "on" && value != "off") throw std::invalid_argument("--sprite-limit must be on or off");
@@ -174,7 +182,7 @@ Options parse(int argc, char **argv) {
             options.rom = std::string(arg);
         } else {
             throw std::invalid_argument("usage: matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--sprite-limit on|off] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm]");
+                                        "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm]");
         }
     }
     return options;
@@ -287,7 +295,8 @@ matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const st
 class AudioOut {
 public:
     static constexpr unsigned rate = 48000;
-    static constexpr std::size_t target = rate / 20; // ~50 ms queued.
+    std::size_t target = rate / 20; // ~50 ms queued; 25 ms in the low-latency mode.
+    void setLowLatency(bool low) { target = low ? rate / 40 : rate / 20; }
     AudioOut() {
         SDL_AudioSpec want{};
         want.freq = rate;
@@ -373,13 +382,27 @@ void saveText(const char *name, const std::string &text) {
     std::ofstream out(path, std::ios::trunc);
     out << text;
 }
-bool loadIntegerScale() {
+// Global display/latency settings (display.txt: "key value" lines).
+struct DisplaySettings {
+    bool integerScale = true;
+    int runAhead = 0;
+    bool lowLatencyAudio = false;
+};
+DisplaySettings loadDisplaySettings() {
+    DisplaySettings settings;
     std::ifstream in(configFile("display.txt"));
     std::string key, value;
     while (in >> key >> value) {
-        if (key == "scale") return value != "fill";
+        if (key == "scale") settings.integerScale = value != "fill";
+        if (key == "run-ahead") settings.runAhead = std::clamp(std::atoi(value.c_str()), 0, 2);
+        if (key == "audio") settings.lowLatencyAudio = value == "low";
     }
-    return true;
+    return settings;
+}
+void saveDisplaySettings(const DisplaySettings &settings) {
+    saveText("display.txt", std::string("scale ") + (settings.integerScale ? "integer" : "fill") + "\nrun-ahead " +
+                                std::to_string(settings.runAhead) + "\naudio " +
+                                (settings.lowLatencyAudio ? "low" : "normal") + "\n");
 }
 std::map<std::string, std::string> readChoices() {
     std::map<std::string, std::string> choices;
@@ -490,7 +513,13 @@ int run(const Options &options) {
     matnes::ScreenFrames menuFrames;
     auto menuRenderer = std::make_unique<matnes::ScreenRenderer>(menuFrames);
     bool fullscreen = false;
-    bool integerScale = loadIntegerScale();
+    DisplaySettings display = loadDisplaySettings();
+    if (options.runAhead) {
+        display.runAhead = *options.runAhead;
+        saveDisplaySettings(display);
+    }
+    bool integerScale = display.integerScale;
+    session.setRunAhead(display.runAhead);
     renderer->setIntegerScale(integerScale);
     menuRenderer->setIntegerScale(integerScale);
     std::string menuMessage;
@@ -502,7 +531,10 @@ int run(const Options &options) {
     double windowEmulateMs = 0;
     uint64_t windowPictures = 0;
     AudioOut audioOut;
+    audioOut.setLowLatency(display.lowLatencyAudio);
     session.setAudioRate(AudioOut::rate);
+    double inputPolled = 0;    // When this refresh's input was read (LAT).
+    double latencyMs = 0;      // Smoothed input poll -> finished swap.
     std::unique_ptr<DebugWindow> debugWindow;
     if (options.debugSnapshot) session.setDebugging(true);
     std::string searchNote;
@@ -613,7 +645,8 @@ int run(const Options &options) {
         integerScale = !integerScale;
         renderer->setIntegerScale(integerScale);
         menuRenderer->setIntegerScale(integerScale);
-        saveText("display.txt", std::string("scale ") + (integerScale ? "integer" : "fill") + "\n");
+        display.integerScale = integerScale;
+        saveDisplaySettings(display);
     };
     const auto openMenu = [&] {
         menu.show();
@@ -643,6 +676,9 @@ int run(const Options &options) {
         status.fullscreen = fullscreen;
         status.integerScale = integerScale;
         status.spriteLimit = session.spriteLimit();
+        status.runAhead = session.runAhead();
+        status.lowLatencyAudio = display.lowLatencyAudio;
+        status.latencyMs = latencyMs;
         status.message = menuMessage;
         status.buildType = matnes::buildType;
         status.warning = slowWarning;
@@ -657,6 +693,18 @@ int run(const Options &options) {
         case K::ToggleFullscreen: toggleFullscreen(); break;
         case K::ToggleScale: toggleScale(); break;
         case K::ToggleSpriteLimit: toggleSpriteLimit(); break;
+        case K::CycleRunAhead:
+            display.runAhead = (display.runAhead + 1) % 3;
+            session.setRunAhead(display.runAhead);
+            saveDisplaySettings(display);
+            menuMessage = display.runAhead == 0 ? "RUN-AHEAD OFF" : "RUN-AHEAD " + std::to_string(display.runAhead);
+            break;
+        case K::ToggleAudioLatency:
+            display.lowLatencyAudio = !display.lowLatencyAudio;
+            audioOut.setLowLatency(display.lowLatencyAudio);
+            audioOut.clear();
+            saveDisplaySettings(display);
+            break;
         case K::SaveSlot: if (session.loaded() && options.rom) saveSlot(); break;
         case K::LoadSlot: if (session.loaded() && options.rom) { loadSlot(); session.setPaused(true); } break;
         case K::ResetGame: session.reset(); closeMenu(); break;
@@ -914,6 +962,8 @@ int run(const Options &options) {
         if (chord && !menuChord && !menu.open() && !menu.capturing()) openMenu();
         menuChord = chord;
         if (session.loaded() && !menu.open()) {
+            // LAT: input is read here, as late as possible before emulating.
+            inputPolled = seconds();
             const bool focused = SDL_GetKeyboardFocus() == window.get();
             for (unsigned player = 0; player < 2; ++player) {
                 uint8_t mask = focused ? keyboardButtons(bindings.players[player]) : 0;
@@ -1010,7 +1060,12 @@ int run(const Options &options) {
         const double swapStart = seconds();
         timing.draw.add((swapStart - drawStart) * 1000);
         SDL_GL_SwapWindow(window.get()); // Present; blocks until the next refresh with vsync.
+        matnes::ScreenRenderer::finish();  // LAT: at most one picture queued in the driver.
         const double swapEnd = seconds();
+        if (inputPolled > 0 && !menu.open()) {
+            const double ms = (swapEnd - inputPolled) * 1000;
+            latencyMs = latencyMs == 0 ? ms : latencyMs + 0.05 * (ms - latencyMs);
+        }
         timing.swap.add((swapEnd - swapStart) * 1000);
         if (lastSwap > 0) {
             const double interval = swapEnd - lastSwap;

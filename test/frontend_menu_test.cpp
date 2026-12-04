@@ -21,6 +21,8 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_EQ(rows[2], "SLOT: 1 (EMPTY)");
     EXPECT_EQ(rows[8], "SCALING: INTEGER");
     EXPECT_EQ(rows[9], "SPRITES: ALL (NO FLICKER)");
+    EXPECT_EQ(rows[10], "RUN-AHEAD: OFF");
+    EXPECT_EQ(rows[11], "AUDIO DELAY: 50 MS");
     menu.handle(MenuInput::Down, slot);
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleMode);
     menu.handle(MenuInput::Down, slot);
