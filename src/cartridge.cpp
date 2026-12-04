@@ -33,6 +33,12 @@ public:
         return static_cast<uint8_t>(_rom.progRomData[(address - 0x8000) % _rom.progRomData.size()]);
     }
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
+    bool mappingFollowsWrites() const override { return true; }
+    const uint8_t *chrWindow(uint16_t address) const override {
+        const auto offset = static_cast<std::size_t>(address & 0x1c00u);
+        if (_rom.charRomData.empty()) return _chrRam.data() + offset;
+        return reinterpret_cast<const uint8_t *>(_rom.charRomData.data()) + offset;
+    }
     std::optional<uint8_t> ppuPeek(uint16_t address) const override {
         if (address >= 0x2000) return std::nullopt;
         if (_rom.charRomData.empty()) return _chrRam[address];
@@ -86,7 +92,10 @@ Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)
     : _rom(std::move(rom)), _mapper(std::move(mapper)) {
     if (!_mapper) throw std::invalid_argument("Cartridge requires a mapper");
 }
-bool Cartridge::write(uint16_t address, uint8_t value) { return _mapper->write(address, value); }
+bool Cartridge::write(uint16_t address, uint8_t value) {
+    ++_mapGeneration;
+    return _mapper->write(address, value);
+}
 std::optional<uint8_t> Cartridge::read(uint16_t address) { return _mapper->read(address); }
 std::optional<uint8_t> Cartridge::peek(uint16_t address) const { return _mapper->peek(address); }
 } // namespace matnes

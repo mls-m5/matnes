@@ -1,113 +1,113 @@
-# matnes på Raspberry Pi
+# matnes on Raspberry Pi
 
-Målet är en **Raspberry Pi 4** (eller 5) med 64-bitars Raspberry Pi OS
-(bookworm), kopplad till en TV. Pi Zero 2 W fungerar på samma sätt men är
-långsammare (se [prestanda](performance.md)).
+The target is a **Raspberry Pi 4** (or 5) with 64-bit Raspberry Pi OS
+(bookworm), connected to a TV. The Pi Zero 2 W works the same way but is
+slower (see [performance](performance.md)).
 
-## Bygga direkt på Pi:n (PI1)
+## Building directly on the Pi (PI1)
 
 ```sh
 sudo apt install build-essential cmake git libsdl2-dev libgles-dev
 git clone --recursive <repo> matnes && cd matnes
-cmake -S . -B build                  # Release är standard
-cmake --build build -j4              # Pi 4: några minuter; Zero 2 W: -j2 och gärna mer swap
-ctest --test-dir build -j4           # valfritt
+cmake -S . -B build                  # Release is the default
+cmake --build build -j4              # Pi 4: a few minutes; Zero 2 W: -j2 and preferably more swap
+ctest --test-dir build -j4           # optional
 build/matnes --version
 ```
 
-## Korskompilera från en x86-dator (PI1)
+## Cross-compiling from an x86 computer (PI1)
 
 ```sh
 sudo apt install g++-aarch64-linux-gnu qemu-user-static
 cmake -S . -B build/pi -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
   -DMATNES_BUILD_GUI=OFF -DMATNES_STATIC=ON
 cmake --build build/pi --parallel
-ctest --test-dir build/pi -j4        # körs i qemu på x86
+ctest --test-dir build/pi -j4        # runs in qemu on x86, no binfmt needed
 scp build/pi/matnes-check pi@raspberrypi.local:
 ```
 
-- `MATNES_STATIC=ON` länkar programmen statiskt, så att de inte behöver några
-  aarch64-bibliotek på byggdatorn eller rätt glibc på Pi:n.
-- Fönstret `matnes` (SDL2 och GLES) byggs enklast direkt på Pi:n. Vid
-  korskompilering behövs aarch64-versionerna av `libsdl2-dev` och
-  `libgles-dev` (multiarch `:arm64`).
-- Koden har ingen arkitekturspecifik del. Formaten (savestates, inspelningar)
-  är uttryckligen little endian, och kärnan förutsätter inte att `char` är
-  signerad. Hela testsviten körs också med `-funsigned-char` som på aarch64.
+- `MATNES_STATIC=ON` links the programs statically, so they need no
+  aarch64 libraries on the build computer and no matching glibc on the Pi.
+- The `matnes` window (SDL2 and GLES) is easiest to build directly on the Pi. When
+  cross-compiling, the aarch64 versions of `libsdl2-dev` and
+  `libgles-dev` (multiarch `:arm64`) are needed.
+- The code has no architecture-specific part. The formats (savestates, recordings)
+  are explicitly little endian, and the core does not assume that `char` is
+  signed. The whole test suite is also run with `-funsigned-char` as on aarch64.
 
-CI (`.github/workflows/ci.yml`, jobbet `aarch64`) korskompilerar kärnan och
-CLI:t statiskt för aarch64 och kör hela CTest i qemu vid varje push och PR,
-så att Pi-bygget aldrig går sönder obemärkt.
+CI (`.github/workflows/ci.yml`, the `aarch64` job) cross-compiles the core and
+the CLI statically for aarch64 and runs the full CTest in qemu on every push and PR,
+so the Pi build never breaks unnoticed.
 
-## Mäta
+## Measuring
 
-Se [prestanda](performance.md#köra-benchen-på-en-raspberry-pi-zero-2-w).
-Kommandona är desamma på en Pi 4.
+See [performance](performance.md#running-the-bench-on-a-raspberry-pi-zero-2-w).
+The commands are the same on a Pi 4.
 
-## Spelkonsol på TV:n (PI4)
+## Game console on the TV (PI4)
 
 ```sh
-matnes --console                  # ROM:ar från ~/roms och USB-minnen
-matnes --console /media/pi/SPEL   # eller valfria mappar
+matnes --console                  # ROMs from ~/roms and USB sticks
+matnes --console /media/pi/GAMES   # or any folders
 ```
 
-- **Start:** konsolläget startar i helskärm i en ROM-lista i pixeltemat. Den
-  hittar `.nes`-filer i `~/roms`, `~/ROMs`, på USB-minnen under `/media/$USER`
-  och `/mnt` (även en mappnivå ned), eller i mapparna som anges.
-- **Styrning:** D-pad eller spak flyttar, A eller den nedre knappen startar,
-  och tangentbordet fungerar också. *Rescan* läser om efter att ett USB-minne
-  satts i.
-- **Under spel:** Select+Start (eller Guide/Esc) öppnar pausmenyn: spara och
-  ladda plats, knappinställningar med handkontrollen, bildtakt, run-ahead och
-  sprites. *Back to ROM list* går tillbaka till listan.
-- **Säker avstängning:** *Shut down* i listan, och sedan A en gång till som
-  bekräftelse. Kör `systemctl poweroff` (kan ändras med
-  `MATNES_SHUTDOWN_COMMAND`). Spara först om du vill behålla läget.
-- **Ljud:** går till systemets standardutgång, vanligen HDMI. För USB-ljud,
-  välj enheten i Raspberry Pi OS ljudinställningar (eller `raspi-config` →
-  System Options → Audio), eller starta med `SDL_AUDIODRIVER=alsa
+- **Start:** console mode starts fullscreen in a ROM list in the pixel theme. It
+  finds `.nes` files in `~/roms`, `~/ROMs`, on USB sticks under `/media/$USER`
+  and `/mnt` (also one folder level down), or in the folders given.
+- **Controls:** the D-pad or stick moves, A or the bottom button starts,
+  and the keyboard works too. *Rescan* rereads after a USB stick
+  has been inserted.
+- **In game:** Select+Start (or Guide/Esc) opens the pause menu: save and
+  load slot, button settings with the controller, picture rate, run-ahead and
+  sprites. *Back to ROM list* returns to the list.
+- **Safe shutdown:** *Shut down* in the list, then A once more as
+  confirmation. Runs `systemctl poweroff` (can be changed with
+  `MATNES_SHUTDOWN_COMMAND`). Save first if you want to keep your progress.
+- **Audio:** goes to the system's default output, usually HDMI. For USB audio,
+  choose the device in the Raspberry Pi OS sound settings (or `raspi-config` →
+  System Options → Audio), or start with `SDL_AUDIODRIVER=alsa
   AUDIODEV=hw:1,0 matnes --console`.
 
-### Starta direkt utan skrivbord
+### Starting directly without a desktop
 
-Kör matnes direkt på skärmen via KMS/DRM. Det ger minst fördröjning och inget
-skrivbord.
+Run matnes directly on the display via KMS/DRM. This gives the lowest latency and no
+desktop.
 
 1. `sudo raspi-config` → System Options → Boot / Auto Login → **Console Autologin**.
-2. Lägg sist i `~/.bash_profile`:
+2. Add at the end of `~/.bash_profile`:
 
    ```sh
    if [ "$(tty)" = /dev/tty1 ]; then
        SDL_VIDEODRIVER=kmsdrm exec ~/matnes/build/matnes --console
    fi
    ```
-3. Starta om. Efter *Shut down* stängs Pi:n av. Med *Quit to desktop* hamnar
-   man i terminalen.
+3. Reboot. After *Shut down* the Pi powers off. With *Quit to desktop* you
+   end up in the terminal.
 
-Med skrivbord fungerar `matnes --console` som vanligt program, till exempel
-via en autostart-post.
+With a desktop, `matnes --console` works as an ordinary program, for example
+via an autostart entry.
 
-### TV-inställningar som avgör hur det känns
+### TV settings that decide how it feels
 
-- **Spelläge (Game mode):** slå på det på HDMI-ingången. Annars lägger TV:ns
-  bildbehandling ofta till 50–150 ms. Det är den vanligaste orsaken till att
-  emulatorer "laggar konstigt". Mät gärna med `examples/tests/latency.asm`, se
-  [fördröjning](latency.md).
-- **HDMI 50 eller 60 Hz:**
-  - *60 Hz* passar standardlägena: Batman i 60 Hz på NTSC-maskin, och Gimmick
-    i *PAL låst* (en PAL-bild per uppdatering, cirka 20 % snabbare).
-  - För originalfart i *exakt PAL 50 Hz* utan ryck, sätt TV-utgången till
-    50 Hz, till exempel genom att lägga till
-    `video=HDMI-A-1:1920x1080@50` i `/boot/firmware/cmdline.txt`
-    (på samma rad). Ta bort det för att gå tillbaka till 60 Hz.
-  - Pausmenyns *Mode* väljer läge per spel. Fönstertiteln och
-    felsökningsvyn visar uppmätt skärmfrekvens.
-- **Överskanning:** om bildkanterna saknas, stäng av "overscan" eller välj
-  "Just scan"/"Screen fit" på TV:n.
+- **Game mode:** turn it on for the HDMI input. Otherwise the TV's
+  picture processing often adds 50–150 ms. It is the most common reason
+  emulators "lag strangely". Measure it with `examples/tests/latency.asm` if you like, see
+  [latency](latency.md).
+- **HDMI 50 or 60 Hz:**
+  - *60 Hz* suits the default modes: Batman at 60 Hz on an NTSC machine, and Gimmick
+    in *PAL locked* (one PAL picture per refresh, about 20 % faster).
+  - For original speed in *exact PAL 50 Hz* without judder, set the TV output to
+    50 Hz, for example by adding
+    `video=HDMI-A-1:1920x1080@50` to `/boot/firmware/cmdline.txt`
+    (on the same line). Remove it to go back to 60 Hz.
+  - The pause menu's *Mode* chooses the mode per game. The window title and
+    the debug view show the measured display rate.
+- **Overscan:** if the picture edges are missing, turn off "overscan" or choose
+  "Just scan"/"Screen fit" on the TV.
 
 ### Status
 
-Allt ovan är byggt och testat utan skärm (ROM-listan, pausmenyn och
-inställningarna har tester och bildutskrifter). På en riktig Pi 4 med TV är
-det **EJ PROVAT**, eftersom hårdvara saknas här. KMS/DRM-vägen kräver OpenGL
-ES 3.0, vilket Pi 4 har. Pi Zero 2 W (ES 2.0) kommer med PI2.
+Everything above is built and tested without a display (the ROM list, the pause menu and
+the settings have tests and picture outputs). On a real Pi 4 with a TV it is
+**NOT TRIED**, since hardware is missing here. The KMS/DRM path requires OpenGL
+ES 3.0, which the Pi 4 has. The Pi Zero 2 W (ES 2.0) comes with PI2.

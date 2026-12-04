@@ -234,8 +234,29 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
         )
     endforeach()
+    # The CMake-script tests start the tools themselves. When cross-compiling
+    # they get small wrappers that run each tool through
+    # CMAKE_CROSSCOMPILING_EMULATOR (qemu), so no binfmt registration is needed.
+    function(matnes_tool_path out target)
+        if(CMAKE_CROSSCOMPILING AND CMAKE_CROSSCOMPILING_EMULATOR)
+            set(emulator "")
+            foreach(part IN LISTS CMAKE_CROSSCOMPILING_EMULATOR)
+                string(APPEND emulator " \"${part}\"")
+            endforeach()
+            set(wrapper "${CMAKE_CURRENT_BINARY_DIR}/emulated/${target}")
+            file(GENERATE OUTPUT "${wrapper}"
+                CONTENT "#!/bin/sh\nexec${emulator} \"$<TARGET_FILE:${target}>\" \"$@\"\n"
+                FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+            set(${out} "${wrapper}" PARENT_SCOPE)
+        else()
+            set(${out} "$<TARGET_FILE:${target}>" PARENT_SCOPE)
+        endif()
+    endfunction()
+    matnes_tool_path(matnes_check_tool matnes-check)
+    matnes_tool_path(matnes_asm_tool matnes-asm)
+    matnes_tool_path(matnes_png2chr_tool matnes-png2chr)
     add_test(NAME check_cli COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check>
+        -DCHECK=${matnes_check_tool}
         -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/check_cli.cmake)
     set_tests_properties(check_cli PROPERTIES TIMEOUT 10)
@@ -245,7 +266,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_compile_definitions(assembler_rom_test PRIVATE MATNES_GENERATED_ROM="${asm_test_rom}")
     add_dependencies(assembler_rom_test matnes-asm)
     add_test(NAME assembler_cli COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm>
+        -DASM=${matnes_asm_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/ram-smoke.asm
         -DWORK=${asm_test_work} -DOUTPUT=${asm_test_rom}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/assembler_cli.cmake)
@@ -255,7 +276,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     # TROM: CC0 per-feature test programs in examples/tests/.
     foreach(trom IN ITEMS apu controller palette background scroll sprites sprite0 latency)
         add_test(NAME trom_${trom} COMMAND ${CMAKE_COMMAND}
-            -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DNAME=${trom}
+            -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool} -DNAME=${trom}
             -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom.cmake)
@@ -265,42 +286,42 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_compile_definitions(debug_tools_test PRIVATE
         MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
     add_test(NAME trom_pixels COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-pixels
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_pixels.cmake)
     set_tests_properties(trom_pixels PROPERTIES TIMEOUT 300)
     add_test(NAME wav_cli COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm -DWORK=${CMAKE_CURRENT_BINARY_DIR}/wav-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/wav_cli.cmake)
     set_tests_properties(wav_cli PROPERTIES TIMEOUT 120)
     add_test(NAME trom_fme7 COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool} -DPNG2CHR=${matnes_png2chr_tool}
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-fme7
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_fme7.cmake)
     set_tests_properties(trom_fme7 PROPERTIES TIMEOUT 120)
     add_test(NAME trom_pal_ntsc COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool} -DPNG2CHR=${matnes_png2chr_tool}
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-pal-ntsc
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_pal_ntsc.cmake)
     set_tests_properties(trom_pal_ntsc PROPERTIES TIMEOUT 120)
     add_test(NAME asm5_cli COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool} -DPNG2CHR=${matnes_png2chr_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.asm
         -DPNG=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.png
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/asm5-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/asm5_cli.cmake)
     set_tests_properties(asm5_cli PROPERTIES TIMEOUT 120)
     add_test(NAME rostbit COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-test
+        -DCHECK=${matnes_check_tool} -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit.cmake)
     set_tests_properties(rostbit PROPERTIES TIMEOUT 600)
     add_test(NAME rostbit_game COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-game-test
+        -DCHECK=${matnes_check_tool} -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-game-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit_game.cmake)
     set_tests_properties(rostbit_game PROPERTIES TIMEOUT 600)
     add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
-        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/dbg-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/dbg_cli.cmake)
@@ -309,7 +330,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     if(MATNES_BUILD_GUI)
         add_test(NAME native_cli COMMAND ${CMAKE_COMMAND}
-            -DMATNES=$<TARGET_FILE:matnes> -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+            -DMATNES=$<TARGET_FILE:matnes> -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
             -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
             -DCONTROLLER=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}
@@ -319,14 +340,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_compile_definitions(session_state_test PRIVATE
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     add_test(NAME state_cli COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check> -DASM=$<TARGET_FILE:matnes-asm>
+        -DCHECK=${matnes_check_tool} -DASM=${matnes_asm_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
         -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/state-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/state_cli.cmake)
     set_tests_properties(state_cli PROPERTIES TIMEOUT 60)
     add_test(NAME replay_cli COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check> -DASM=$<TARGET_FILE:matnes-asm>
+        -DCHECK=${matnes_check_tool} -DASM=${matnes_asm_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
         -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
         -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/test/data

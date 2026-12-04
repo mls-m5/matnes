@@ -58,7 +58,7 @@ jobs:
 
   aarch64:
     # PI1: Raspberry Pi OS 64-bit. Cross-compiled core and CLI, statically
-    # linked, with the whole CTest suite run under qemu (binfmt).
+    # linked, with the whole CTest suite run under qemu (the tools run through generated qemu wrappers, so binfmt is not needed).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -74,7 +74,7 @@ jobs:
       - name: Install the aarch64 cross compiler and qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user-static binfmt-support
+          sudo apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user-static
 
       - name: Cross-compile and test under qemu
         run: |

@@ -1,88 +1,88 @@
-# DBG2: felsökningsvy i native och webb
+# DBG2: debug view in native and web
 
-All data kommer från sidoeffektsfria vyer: `peek`, `NesPpu::peekVram`,
-`oam()`, `paletteRam()`, `scroll()` och mapperns/APU:ns inspektionsfunktioner.
-Inga panelanrop klockar maskinen, gör busscykler eller ändrar öppen buss;
-`test/debug_view_test.cpp` kontrollerar det. Det enda som skriver är
-RAM-sökningens **lås**, som uttryckliga debuggerskrivningar till internt RAM
-mellan bilder (`Machine::pokeRam`, ingen busscykel).
+All data comes from side-effect-free views: `peek`, `NesPpu::peekVram`,
+`oam()`, `paletteRam()`, `scroll()` and the mapper's/APU's inspection functions.
+No panel call clocks the machine, makes bus cycles or changes open bus;
+`test/debug_view_test.cpp` checks this. The only thing that writes is
+the RAM search's **locks**, as explicit debugger writes to internal RAM
+between pictures (`Machine::pokeRam`, no bus cycle).
 
-## Gemensam modell: `src/debug_view.*`
+## Shared model: `src/debug_view.*`
 
-- **Bilder:**
-  - `patternTables(ppu, palett)`: 256×128, båda tabellerna, med vald palett 0–7.
-  - `nametables(ppu)`: 512×480, med scrollfönstret från `t` och fin X utritat
-    i rött (wrappar).
-  - `paletteSwatches(ppu)`: de 32 palettposterna.
+- **Pictures:**
+  - `patternTables(ppu, palette)`: 256×128, both tables, with the chosen palette 0–7.
+  - `nametables(ppu)`: 512×480, with the scroll window from `t` and fine X drawn
+    in red (wrapping).
+  - `paletteSwatches(ppu)`: the 32 palette entries.
 - **Text:**
-  - `cpuText`: PC, A, X, Y, P med flaggorna `NV-BDIZC`, SP, cykel och bild.
-  - `ppuText`: CTRL, MASK, STATUS, `v`/`t`/`x`/`w`, rad/dot och OAMADDR.
-  - `oamText`: 64 rader.
-  - `mapperText`: `IMapper::describeState()`. FME-7 visar kommando, `$6000`,
-    PRG- och CHR-banker, CIRAM-läge och IRQ-räknare/-flaggor; NROM visar sin
-    profil.
-  - `apuText`: kanalernas utnivå, längd, period och IRQ-flaggor.
-- **RAM:** `ramText` visar hex med `[..]` runt bytes som ändrats sedan förra
-  bilden. Sessionen tar en RAM-ögonblicksbild före varje bild när felsökning
-  är på.
-- **RAM-sökning** (`RamSearch`, ST3:s sökdel):
-  - Start med alla 2048 adresser.
-  - Filtren ändrats, oförändrad, ökat, minskat och lika med ett värde, alltid
-    jämfört med föregående filtrerings ögonblicksbild (mellan bilder eller
-    steg).
-  - Lås: `lock(adress, värde)` håller ett värde efter varje bild.
-- **Stegning** i `EmulatorSession`: `stepInstruction()` kör CPU-cykler till
-  nästa instruktionsgräns (även genom DMA), och `stepPicture()` kör en bild.
-- **Debugporten** (`$401B`, DBG1) kopplas till sessionen när felsökning är
-  på, och texten visas i panelen.
-- En egen 5×7-font (`drawText`, siffror, A–Z och vanliga tecken) används i
-  native. Den är egen, så den har inga licensfrågor.
+  - `cpuText`: PC, A, X, Y, P with the flags `NV-BDIZC`, SP, cycle and picture.
+  - `ppuText`: CTRL, MASK, STATUS, `v`/`t`/`x`/`w`, line/dot and OAMADDR.
+  - `oamText`: 64 lines.
+  - `mapperText`: `IMapper::describeState()`. FME-7 shows command, `$6000`,
+    PRG and CHR banks, CIRAM mode and IRQ counter/flags; NROM shows its
+    profile.
+  - `apuText`: the channels' output level, length, period and IRQ flags.
+- **RAM:** `ramText` shows hex with `[..]` around bytes that changed since the previous
+  picture. The session takes a RAM snapshot before every picture when debugging
+  is on.
+- **RAM search** (`RamSearch`, ST3's search part):
+  - Starts with all 2048 addresses.
+  - The filters changed, unchanged, increased, decreased and equal to a value, always
+    compared with the previous filtering's snapshot (between pictures or
+    steps).
+  - Lock: `lock(address, value)` holds a value after every picture.
+- **Stepping** in `EmulatorSession`: `stepInstruction()` runs CPU cycles to
+  the next instruction boundary (even through DMA), and `stepPicture()` runs one picture.
+- **The debug port** (`$401B`, DBG1) is connected to the session when debugging is
+  on, and its text is shown in the panel.
+- A custom 5×7 font (`drawText`, digits, A–Z and common characters) is used in
+  native. It is the project's own, so it has no licensing issues.
 
 ## Native
 
-| Tangent | Funktion |
+| Key | Function |
 |---|---|
-| F1 | öppna/stäng felsökningsfönstret (separat SDL-fönster) |
-| F2 / P | paus/fortsätt |
-| F3 | ett steg (instruktion) |
-| F4 | en bild framåt |
-| F6 | ny RAM-sökning |
-| F7 / F8 / F9 / F10 | filtrera ökat / minskat / ändrats / oförändrad |
+| F1 | open/close the debug window (separate SDL window) |
+| F2 / P | pause/resume |
+| F3 | one step (instruction) |
+| F4 | one picture forward |
+| F6 | new RAM search |
+| F7 / F8 / F9 / F10 | filter increased / decreased / changed / unchanged |
 
-Fönstret visar CPU, PPU, mapper, APU, RAM `$0000–$01FF` med ändringar,
-sökträffar, debugportens text, OAM i fyra spalter, paletten, mönstertabellerna
-(2×) och nametables med scrollfönstret. Det uppdateras fyra gånger per sekund
-under körning och direkt efter ett steg. Lås finns i webbpanelen och i API:t
-men ännu inte som tangent i native.
+The window shows CPU, PPU, mapper, APU, RAM `$0000–$01FF` with changes,
+search hits, the debug port's text, OAM in four columns, the palette, the pattern tables
+(2×) and nametables with the scroll window. It updates four times per second
+while running and immediately after a step. Locks are in the web panel and the API
+but not yet on a key in native.
 
-`matnes ROM --exit-after N --debug-snapshot UT.ppm` skriver samma
-fönsterbild till en fil. Det gör att fönstret kan kontrolleras utan skärm.
+`matnes ROM --exit-after N --debug-snapshot OUT.ppm` writes the same
+window picture to a file. This lets the window be checked without a display.
 
-## Webb
+## Web
 
-Kryssrutan *Visa felsökningspanel* öppnar en HTML-sidopanel med samma
-innehåll:
-- Paus, ett steg, en bild framåt och fortsätt.
-- Palett, mönstertabeller med valbar palett och nametables som canvas.
-- Text för CPU, PPU, OAM, mapper, APU, RAM och debugporten.
-- RAM-sökning med filter, värde, lås och lås upp.
+The checkbox *Show debug panel* opens an HTML side panel with the same
+content:
+- Pause, one step, one picture forward and resume.
+- Palette, pattern tables with a selectable palette and nametables as canvases.
+- Text for CPU, PPU, OAM, mapper, APU, RAM and the debug port.
+- RAM search with filters, value, lock and unlock.
 
-Panelen läses 4 gånger per sekund under körning och direkt efter steg.
-WASM-API:t är `matnes_set_debugging`, `matnes_step_instruction`,
-`matnes_debug_text(0..6)`, `matnes_debug_image(0..2, palett)` med bredd och
-höjd, `matnes_search_start`, `matnes_search_filter`,
-`matnes_search_results`, `matnes_lock` och `matnes_unlock`.
-Pages-rökskriptet testar API:t: texter, bildstorlekar, ett steg, en sökning
-som hittar sprite-X `$13` när B hålls, och ett lås som håller `$40`.
-Webbsidan är inte provad i en riktig webbläsare här, eftersom Chromium saknar
-systembibliotek.
+The panel is read 4 times per second while running and immediately after steps.
+The WASM API is `matnes_set_debugging`, `matnes_step_instruction`,
+`matnes_debug_text(0..6)`, `matnes_debug_image(0..2, palette)` with width and
+height, `matnes_search_start`, `matnes_search_filter`,
+`matnes_search_results`, `matnes_lock` and `matnes_unlock`.
+The Pages smoke script tests the API: texts, picture sizes, one step, a search
+that finds sprite X `$13` when B is held, and a lock that holds `$40`.
+The web page has not been tried in a real browser here, since Chromium lacks
+system libraries.
 
-## Tester
+## Tests
 
 `test/debug_view_test.cpp`:
-- Panelerna lämnar klockor och öppen buss orörda.
-- RAM-markeringen av ändrade byte.
-- Sökning som hittar en ökande räknare (`$20`), en minskande (`$22`) och ett
-  likhetsvärde, samt lås som håller och släpper.
-- Instruktionssteg.
-- Scrollramen och fonten.
+- The panels leave clocks and open bus untouched.
+- RAM highlighting of changed bytes.
+- A search that finds an increasing counter (`$20`), a decreasing one (`$22`) and an
+  equality value, plus locks that hold and release.
+- Instruction steps.
+- The scroll frame and the font.

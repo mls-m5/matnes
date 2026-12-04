@@ -1,56 +1,56 @@
-# LAT: låg och jämn fördröjning
+# LAT: low and steady latency
 
-## Var fördröjningen uppstår
+## Where the latency comes from
 
-1. **Spelets egen logik:** de flesta spel uppdaterar bilden i vblank från förra
-   bildens tillstånd och läser handkontrollen efteråt. Ett tryck syns därför
-   tidigast i den **andra** bilden, även på riktig NES.
-2. **Emulatorn:** när input läses, hur många bilder som ligger i kö till
-   skärmen, och ljudsynk som drar i farten.
-3. **TV:n:** bildbehandling (rörelseutjämning, brusreducering) kan lägga till
-   flera bilder. TV:ns **spelläge** (Game mode) stänger av den. Guiden för
-   konsolläget (PI4) tar upp detta.
+1. **The game's own logic:** most games update the picture in vblank from the previous
+   picture's state and read the controller afterwards. A press is therefore visible
+   at the earliest in the **second** picture, even on a real NES.
+2. **The emulator:** when input is read, how many pictures are queued for
+   the display, and audio sync pulling on the speed.
+3. **The TV:** picture processing (motion smoothing, noise reduction) can add
+   several pictures. The TV's **Game mode** turns it off. The guide for
+   console mode (PI4) covers this.
 
-## Vad matnes gör
+## What matnes does
 
-- **Sen input:** native och webben läser tangentbord och handkontroller precis
-  före varje `advance()`/`matnes_frame`, alltså efter föregående
-  presentation. Sessionen sätter knapparna före varje emulerad bild.
-- **Högst en bild i kö:** native kör `glFinish()` direkt efter
-  `SDL_GL_SwapWindow` (`ScreenRenderer::finish`), så att drivrutinen inte
-  buffrar upp flera bilder i förväg. Ingen trippelbuffring.
-- **Run-ahead 0–2 bilder** (`EmulatorSession::setRunAhead`; pausmenyn,
-  `--run-ahead N`, webbens inställningar): efter varje riktig bild sparas
-  tillståndet (ST1). Sessionen kör N bilder till med samma input, utan ljud,
-  debugport, krokar eller lås, och visar den sista. Därefter laddas tillståndet
-  tillbaka. Den riktiga tidslinjen, ljudet, replays och G-kontrollpunkter är
-  oförändrade. Kostnaden är N extra bilder plus en sparning och en laddning per
-  bild.
-- **Kort ljudkö:** 25 ms i stället för 50 ms (pausmenyn, "AUDIO DELAY"). Sparas
-  i `display.txt` tillsammans med run-ahead och skalning.
-- **Uppmätt fördröjning:** pausmenyn visar "INPUT TO SCREEN x MS + TV", ett
-  glidande medel från inputavläsning till färdig swap. TV:ns egen fördröjning
-  tillkommer och måste mätas med kamera.
+- **Late input:** native and the web read keyboard and controllers just
+  before each `advance()`/`matnes_frame`, i.e. after the previous
+  presentation. The session sets the buttons before every emulated picture.
+- **At most one picture queued:** native runs `glFinish()` directly after
+  `SDL_GL_SwapWindow` (`ScreenRenderer::finish`), so the driver does not
+  buffer up several pictures in advance. No triple buffering.
+- **Run-ahead 0–2 pictures** (`EmulatorSession::setRunAhead`; the pause menu,
+  `--run-ahead N`, the web settings): after every real picture the state is
+  saved (ST1). The session runs N more pictures with the same input, without audio,
+  debug port, hooks or locks, and shows the last one. Then the state is loaded
+  back. The real timeline, audio, replays and G checkpoints are
+  unchanged. The cost is N extra pictures plus one save and one load per
+  picture.
+- **Short audio queue:** 25 ms instead of 50 ms (the pause menu, "AUDIO DELAY"). Saved
+  in `display.txt` together with run-ahead and scaling.
+- **Measured latency:** the pause menu shows "INPUT TO SCREEN x MS + TV", a
+  moving average from input reading to completed swap. The TV's own latency
+  comes on top and must be measured with a camera.
 
-## Test-ROM och mätning
+## Test ROM and measurement
 
-`examples/tests/latency.asm` (CC0, TROM `latency`) gör hela skärmen vit medan A
-hålls på handkontroll 1 och svart annars. NMI:n uppdaterar först bakgrunden
-från förra bildens tillstånd och läser sedan handkontrollen, precis som ett
-vanligt spel.
+`examples/tests/latency.asm` (CC0, TROM `latency`) makes the whole screen white while A
+is held on controller 1 and black otherwise. The NMI first updates the background
+from the previous picture's state and then reads the controller, just like an
+ordinary game.
 
-`test/latency_test.cpp` mäter genom samma session som frontenderna:
+`test/latency_test.cpp` measures through the same session as the frontends:
 
-| Run-ahead | Första vita bild efter trycket |
+| Run-ahead | First white picture after the press |
 |---|---|
-| av | **2** (som på hårdvara för ett sådant spel) |
+| off | **2** (as on hardware for such a game) |
 | 1 | **1** |
-| 2 | **1** (tidigare än den första bilden efter trycket går inte) |
+| 2 | **1** (earlier than the first picture after the press is not possible) |
 
-Samma test visar att run-ahead 0, 1 och 2 ger **identisk** maskinhash och
-lika många ljudsamples efter samma 120 bilder med växlande input.
+The same test shows that run-ahead 0, 1 and 2 give an **identical** machine hash and
+the same number of audio samples after the same 120 pictures with changing input.
 
-**På TV med kamera:** starta `latency.nes` i matnes på TV:n, filma skärmen och
-handkontrollen med en mobil i 120 eller 240 bilder/s, tryck A några gånger och
-räkna bilder från knapptrycket till vit skärm. Gör det med TV:ns spelläge av
-och på. EJ MÄTT här, eftersom det saknas hårdvara.
+**On a TV with a camera:** start `latency.nes` in matnes on the TV, film the screen and
+the controller with a phone at 120 or 240 pictures/s, press A a few times and
+count pictures from the button press to the white screen. Do it with the TV's game mode off
+and on. NOT MEASURED here, since hardware is missing.

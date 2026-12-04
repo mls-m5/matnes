@@ -19,7 +19,7 @@ const maxRomSize = 8 * 1024 * 1024;
 
 // ---- Input: keyboard and gamepads, two players, rebindable --------------
 // NES button order = mask bits: A, B, Select, Start, Up, Down, Left, Right.
-const buttonLabels = ["A", "B", "Select", "Start", "Upp", "Ner", "Vänster", "Höger"];
+const buttonLabels = ["A", "B", "Select", "Start", "Up", "Down", "Left", "Right"];
 // Same layout as the native frontend: WASD + arrows, K = A, J = B for player 1,
 // the keypad for player 2. F is fullscreen and never a NES button.
 function defaultBindings() {
@@ -108,7 +108,7 @@ function pollInput() {
             if (!player.pad) player.pad = standardLayout();
             player.pad = player.pad.map((input) => (sameInput(input, fresh) ? null : input));
             player.pad[capture.button] = fresh;
-            finishCapture("Knappen sparad.");
+            finishCapture("Button saved.");
             break;
         }
         if (capture) capture.baseline = pads.flatMap(padInputs);
@@ -124,7 +124,7 @@ function standardLayout() {
 }
 function inputName(input) {
     if (!input) return "–";
-    return input.type === "button" ? "Knapp " + input.index : "Spak " + input.index + (input.dir > 0 ? "+" : "−");
+    return input.type === "button" ? "Button " + input.index : "Stick " + input.index + (input.dir > 0 ? "+" : "−");
 }
 const keyName = (code) => (code ? code.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "Num ") : "–");
 
@@ -142,7 +142,7 @@ function renderBindings() {
             cell.className = "cell";
             const active = capture && capture.player === player && capture.button === i && capture.kind === kind;
             if (active) cell.classList.add("capturing");
-            cell.textContent = active ? (kind === "pad" ? "Tryck en knapp…" : "Tryck en tangent…")
+            cell.textContent = active ? (kind === "pad" ? "Press a button…" : "Press a key…")
                 : kind === "pad" ? (b.pad ? inputName(b.pad[i]) : "Standard")
                 : keyName(kind === "key" ? b.keys[i] : b.alt[i]);
             cell.addEventListener("click", () => {
@@ -160,9 +160,9 @@ function finishCapture(message) {
     byId("binding-help").textContent = message;
 }
 function captureKey(code) {
-    if (code === "Escape") return finishCapture("Avbrutet.");
+    if (code === "Escape") return finishCapture("Cancelled.");
     if (reservedCodes.has(code)) {
-        byId("binding-help").textContent = code + " är reserverad (helskärm/meny). Välj en annan tangent.";
+        byId("binding-help").textContent = code + " is reserved (fullscreen/menu). Choose another key.";
         return;
     }
     // A key belongs to one NES button: clear it everywhere first.
@@ -171,7 +171,7 @@ function captureKey(code) {
         p.alt = p.alt.map((c) => (c === code ? null : c));
     }
     bindings.players[capture.player][capture.kind === "key" ? "keys" : "alt"][capture.button] = code;
-    finishCapture("Tangenten sparad.");
+    finishCapture("Key saved.");
 }
 
 let wasm;
@@ -190,7 +190,7 @@ let currentRom = null; // {name, bytes, crc}; stays in the page.
 let slowSeconds = 0;
 
 const regionChoice = () => ({auto: 0, "60hz": 1, "pal-locked": 2, pal: 3, profile: 4}[regionSelect.value] ?? 0);
-const modeLabels = {1: "60 Hz NTSC", 2: "PAL låst", 3: "exakt PAL", 4: "profil"};
+const modeLabels = {1: "60 Hz NTSC", 2: "PAL locked", 3: "exact PAL", 4: "profile"};
 
 const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
 
@@ -198,9 +198,9 @@ function updateControls() {
     fileInput.disabled = regionSelect.disabled = !wasm || busy;
     for (const button of programButtons) button.disabled = !wasm || busy;
     for (const id of stateControls) byId(id).disabled = !running;
-    byId("record").textContent = wasm && wasm._matnes_recording() ? "Stoppa inspelning och ladda ned" : "Spela in";
+    byId("record").textContent = wasm && wasm._matnes_recording() ? "Stop recording and download" : "Record";
     pauseButton.disabled = resetButton.disabled = !running;
-    pauseButton.textContent = paused ? "Fortsätt" : "Pausa";
+    pauseButton.textContent = paused ? "Continue" : "Pause";
 }
 
 // Releases everything (load, pause, lost focus): the next poll sets it again.
@@ -217,9 +217,9 @@ function describe() {
     const region = wasm._matnes_region() === 1 ? "PAL" : "NTSC";
     const rate = wasm._matnes_pictures_per_second().toFixed(2);
     const mode = modeLabels[wasm._matnes_mode()] ?? "";
-    screenStatus.textContent = `${region}-maskin (${mode}) ${rate} bilder/s · skärm ${(1 / displayInterval).toFixed(1)} Hz · ` +
-        `fart ${speedFactor.toFixed(3)} · emulering ${emulateMs.toFixed(2)} ms · bild ${wasm._matnes_picture_number()}` +
-        (paused ? " (pausad)" : "");
+    screenStatus.textContent = `${region} machine (${mode}) ${rate} pictures/s · display ${(1 / displayInterval).toFixed(1)} Hz · ` +
+        `speed ${speedFactor.toFixed(3)} · emulation ${emulateMs.toFixed(2)} ms · picture ${wasm._matnes_picture_number()}` +
+        (paused ? " (paused)" : "");
 }
 
 // Region choice per game (PRG+CHR CRC) in localStorage; falls back to the select.
@@ -310,20 +310,20 @@ async function withHeap(file, use) {
 }
 
 byId("save-slot").addEventListener("click", () => {
-    status.textContent = wasm._matnes_save_slot(slot()) ? `Sparat på plats ${slot()}.` : "Kunde inte spara.";
+    status.textContent = wasm._matnes_save_slot(slot()) ? `Saved in slot ${slot()}.` : "Could not save.";
 });
 byId("load-slot").addEventListener("click", () => {
     flushAudio();
-    status.textContent = wasm._matnes_load_slot(slot()) ? `Laddade plats ${slot()}.` : `Plats ${slot()} är tom.`;
+    status.textContent = wasm._matnes_load_slot(slot()) ? `Loaded slot ${slot()}.` : `Slot ${slot()} is empty.`;
     debugDirty = true;
 });
 byId("download-slot").addEventListener("click", () => {
     const size = wasm._matnes_slot_size(slot());
     if (!size) {
-        status.textContent = `Plats ${slot()} är tom.`;
+        status.textContent = `Slot ${slot()} is empty.`;
         return;
     }
-    download(`matnes-plats${slot()}.mnss`, wasm.HEAPU8.slice(wasm._matnes_slot_data(slot()),
+    download(`matnes-slot${slot()}.mnss`, wasm.HEAPU8.slice(wasm._matnes_slot_data(slot()),
                                                              wasm._matnes_slot_data(slot()) + size),
              "application/octet-stream");
 });
@@ -333,8 +333,8 @@ byId("upload-slot").addEventListener("change", async (event) => {
     if (!file) return;
     flushAudio();
     const ok = await withHeap(file, (address, length) => wasm._matnes_import_slot(slot(), address, length));
-    status.textContent = ok ? `Laddade ${file.name} på plats ${slot()}.`
-                            : "Tillståndet passar inte: " + wasm.UTF8ToString(wasm._matnes_error());
+    status.textContent = ok ? `Loaded ${file.name} into slot ${slot()}.`
+                            : "The state does not fit: " + wasm.UTF8ToString(wasm._matnes_error());
     debugDirty = true;
 });
 let rewindTimer = null;
@@ -348,7 +348,7 @@ byId("rewind").addEventListener("pointerdown", () => {
     if (!running || rewindTimer !== null) return;
     setPaused(true);
     const step = () => {
-        status.textContent = wasm._matnes_rewind_step() ? "Spolar tillbaka…" : "Inget äldre tillstånd.";
+        status.textContent = wasm._matnes_rewind_step() ? "Rewinding…" : "No older state.";
         debugDirty = true;
     };
     step();
@@ -358,10 +358,10 @@ for (const type of ["pointerup", "pointerleave", "pointercancel"]) byId("rewind"
 byId("record").addEventListener("click", () => {
     if (wasm._matnes_recording()) {
         const text = wasm.UTF8ToString(wasm._matnes_stop_recording());
-        download("matnes-inspelning.mnr", text, "text/plain");
-        status.textContent = "Inspelningen laddades ned.";
+        download("matnes-recording.mnr", text, "text/plain");
+        status.textContent = "The recording was downloaded.";
     } else {
-        status.textContent = wasm._matnes_start_recording() ? "Spelar in…" : "Kunde inte börja spela in.";
+        status.textContent = wasm._matnes_start_recording() ? "Recording…" : "Could not start recording.";
     }
     updateControls();
 });
@@ -371,8 +371,8 @@ byId("play-recording").addEventListener("change", async (event) => {
     if (!file) return;
     flushAudio();
     const ok = await withHeap(file, (address, length) => wasm._matnes_play_recording(address, length));
-    status.textContent = ok ? "Spelar upp " + file.name + "."
-                            : "Inspelningen passar inte: " + wasm.UTF8ToString(wasm._matnes_error());
+    status.textContent = ok ? "Playing " + file.name + "."
+                            : "The recording does not fit: " + wasm.UTF8ToString(wasm._matnes_error());
 });
 
 // ---- DBG2 side panel ---------------------------------------------------
@@ -442,13 +442,13 @@ byId("dbg-picture").addEventListener("click", () => {
 });
 byId("dbg-pattern-palette").addEventListener("change", () => { debugDirty = true; });
 byId("search-start").addEventListener("click", () => {
-    status.textContent = "RAM-sökning: " + wasm._matnes_search_start() + " kandidater.";
+    status.textContent = "RAM search: " + wasm._matnes_search_start() + " candidates.";
     debugDirty = true;
 });
 byId("search-filter").addEventListener("click", () => {
     const count = wasm._matnes_search_filter(Number(byId("search-kind").value),
                                              Number(byId("search-value").value) & 0xff);
-    status.textContent = "RAM-sökning: " + count + " kandidater kvar.";
+    status.textContent = "RAM search: " + count + " candidates left.";
     debugDirty = true;
 });
 byId("lock").addEventListener("click", () => {
@@ -488,8 +488,8 @@ function frame(timestamp) {
         const warning = byId("warning");
         warning.hidden = slowSeconds < 2;
         if (!warning.hidden) {
-            warning.textContent = `Emuleringen hinner inte med (Debug-bygge?) ${emulateMs.toFixed(1)} ms per bild, ` +
-                `fart ${speedFactor.toFixed(2)}`;
+            warning.textContent = `Emulation cannot keep up (Debug build?) ${emulateMs.toFixed(1)} ms per picture, ` +
+                `speed ${speedFactor.toFixed(2)}`;
         }
     }
     pumpAudio();
@@ -500,7 +500,7 @@ function frame(timestamp) {
     }
     if (result < 0) {
         running = false;
-        status.textContent = "Emuleringen stannade: " + wasm.UTF8ToString(wasm._matnes_error());
+        status.textContent = "The emulation stopped: " + wasm.UTF8ToString(wasm._matnes_error());
         updateControls();
     }
     if (timestamp - lastStatus > 500) {
@@ -515,8 +515,8 @@ function started(name) {
     paused = false;
     setButtons(0);
     status.textContent = running
-        ? "Kör " + name + ": " + wasm.UTF8ToString(wasm._matnes_description())
-        : "Kunde inte starta " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
+        ? "Running " + name + ": " + wasm.UTF8ToString(wasm._matnes_description())
+        : "Could not start " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
     updateControls();
     screenCanvas.focus();
 }
@@ -563,15 +563,15 @@ async function loadRom(name, readBytes) {
     running = false;
     wasm._matnes_unload(); // Old machine, pictures and input go away before reading.
     updateControls();
-    status.textContent = "Läser " + name + "…";
+    status.textContent = "Reading " + name + "…";
     try {
         const bytes = new Uint8Array(await readBytes());
-        if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Ogiltig ROM-storlek (max 8 MiB).");
+        if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Invalid ROM size (at most 8 MiB).");
         markProgram(-1);
         startRomBytes(name, bytes, true);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
     } catch (error) {
-        status.textContent = "Kunde inte öppna " + name + ": " + error.message;
+        status.textContent = "Could not open " + name + ": " + error.message;
     } finally {
         busy = false;
         updateControls();
@@ -581,7 +581,7 @@ async function loadRom(name, readBytes) {
 // Loads ROM bytes with the per-game choice (or the select for a new game).
 function startRomBytes(name, bytes, preferSaved) {
     const address = wasm._malloc(bytes.length);
-    if (!address) throw new Error("Inte tillräckligt med minne.");
+    if (!address) throw new Error("Not enough memory.");
     try {
         wasm.HEAPU8.set(bytes, address);
         const crc = wasm._matnes_rom_crc(address, bytes.length);
@@ -613,7 +613,7 @@ fileInput.addEventListener("change", () => {
     if (!file) return;
     fileInput.value = "";
     loadRom(file.name, () => {
-        if (file.size > maxRomSize) throw new Error("Filen är större än 8 MiB.");
+        if (file.size > maxRomSize) throw new Error("The file is larger than 8 MiB.");
         return file.arrayBuffer();
     });
 });
@@ -632,7 +632,7 @@ window.addEventListener("keydown", (event) => {
         captureKey(event.code);
         return;
     }
-    if (capture && event.code === "Escape") return finishCapture("Avbrutet.");
+    if (capture && event.code === "Escape") return finishCapture("Cancelled.");
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     if (event.code === "KeyF" || (event.code === "Enter" && event.altKey)) {
         event.preventDefault();
@@ -656,7 +656,7 @@ function toggleFullscreen() {
         document.exitFullscreen();
     } else if (screenCanvas.requestFullscreen) {
         screenCanvas.requestFullscreen().catch(() => {
-            status.textContent = "Helskärm tillåts inte här.";
+            status.textContent = "Fullscreen is not allowed here.";
         });
     }
 }
@@ -718,21 +718,21 @@ byId("binding-player").addEventListener("change", renderBindings);
 byId("bindings-reset").addEventListener("click", () => {
     const player = Number(byId("binding-player").value);
     bindings.players[player] = defaultBindings().players[player];
-    finishCapture("Standard återställd för spelare " + (player + 1) + ".");
+    finishCapture("Defaults restored for player " + (player + 1) + ".");
 });
 
 function resizeScreen() {
     const bounds = screenCanvas.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
     const error = wasm._matnes_draw_screen(Math.round(bounds.width * ratio), Math.round(bounds.height * ratio));
-    if (error) screenStatus.textContent = "Bilden kunde inte visas: " + wasm.UTF8ToString(error);
+    if (error) screenStatus.textContent = "The picture could not be shown: " + wasm.UTF8ToString(error);
 }
 
 async function init() {
     try {
         wasm = await createMatnes();
     } catch (error) {
-        status.textContent = "WebAssembly kunde inte starta: " + error.message;
+        status.textContent = "WebAssembly could not start: " + error.message;
         return;
     }
     byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version()) + " (" +
