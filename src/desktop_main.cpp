@@ -3,6 +3,7 @@
 #include "frontend_menu.h"
 #include "input_config.h"
 #include "launcher.h"
+#include "rom_file.h"
 #include "matnes_version.h"
 #include "nes_ppu.h"
 #include "screen_renderer.h"
@@ -25,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-// matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
+// matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
 //        [--debug-snapshot OUT.ppm] [--screen-snapshot OUT.ppm]
 // MATNES_GLES=2 forces an OpenGL ES 2.0 context (otherwise ES 3.0, falling back to 2.0).
 // --exit-after quits after N emulated pictures and prints the picture count,
@@ -200,7 +201,7 @@ Options parse(int argc, char **argv) {
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
+            throw std::invalid_argument("usage: matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
                                         "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
                                         "[--screen-snapshot OUT.ppm]");
         }
@@ -477,9 +478,10 @@ int run(const Options &options) {
     // Loads a game; command-line choices (--region, --sprite-limit, --play)
     // apply to the first game only, later ones use what is saved per game.
     const auto loadGame = [&](const std::string &path, bool useFlags) {
-        std::ifstream file(path, std::ios::binary);
-        if (!file) throw std::runtime_error("cannot open " + path);
-        romBytes.assign(std::istreambuf_iterator<char>(file), {});
+        // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes: always the unpacked .nes,
+        // so per-game choices and savestates use the same CRC either way.
+        const std::string bytes = matnes::romfile::read(path);
+        romBytes.assign(bytes.begin(), bytes.end());
         crc = romCrc(romBytes);
         mode = matnes::RegionMode::Auto;
         const char *source = "default";
@@ -503,7 +505,7 @@ int run(const Options &options) {
         }
         session.setSpriteLimit(hardwareLimit);
         mode = session.mode();
-        romPath = path;
+        romPath = matnes::romfile::sideFileBase(path); // Slots and recordings go next to the ROM or zip.
         if (useFlags && options.play) {
             std::ifstream in(*options.play);
             if (!in) throw std::runtime_error("cannot open " + *options.play);

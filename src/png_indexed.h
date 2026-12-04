@@ -1,5 +1,7 @@
 #pragma once
 
+#include "inflate.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -20,6 +22,5 @@ struct IndexedImage {
 
 IndexedImage decodeIndexedPng(std::string_view file);
 
-// RFC 1950/1951 zlib stream decoder (used by the PNG reader; tested separately).
-std::string inflateZlib(std::string_view stream);
+// inflateZlib (used by the PNG reader) lives in inflate.h.
 } // namespace matnes

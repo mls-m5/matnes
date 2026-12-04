@@ -1,8 +1,12 @@
 #include "launcher.h"
 
+#include "rom_file.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <system_error>
 
@@ -10,10 +14,29 @@ namespace matnes::launcher {
 namespace {
 bool isRom(const std::filesystem::directory_entry &entry) {
     std::error_code error;
-    if (!entry.is_regular_file(error)) return false;
-    std::string extension = entry.path().extension().string();
+    return entry.is_regular_file(error) && romfile::isRomName(entry.path().filename().string());
+}
+
+// A .nes file as it is; a zip as itself when it holds one .nes, or one
+// ARCHIVE.zip/ENTRY.nes row per .nes inside. Unreadable zips are left out.
+void addRom(std::set<std::filesystem::path> &found, const std::filesystem::path &path) {
+    std::string extension = path.extension().string();
     for (char &c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return extension == ".nes";
+    if (extension != ".zip") {
+        found.insert(path);
+        return;
+    }
+    try {
+        std::error_code error;
+        if (std::filesystem::file_size(path, error) > romfile::maxArchiveSize || error) return;
+        std::ifstream file(path, std::ios::binary);
+        const std::string bytes{std::istreambuf_iterator<char>(file), {}};
+        const auto entries = romfile::nesEntries(bytes);
+        if (entries.size() == 1) found.insert(path);
+        else for (const auto &entry : entries) found.insert(path / entry);
+    } catch (const std::exception &) {
+        // Not a usable zip: not listed.
+    }
 }
 
 std::string upper(std::string text) {
@@ -30,11 +53,11 @@ std::vector<std::filesystem::path> findRoms(const std::vector<std::filesystem::p
         std::error_code error;
         for (const auto &entry : std::filesystem::directory_iterator(directory, error)) {
             if (isRom(entry)) {
-                found.insert(entry.path());
+                addRom(found, entry.path());
             } else if (entry.is_directory(error)) {
                 // One level down: a USB stick's top-level folders.
                 for (const auto &inner : std::filesystem::directory_iterator(entry.path(), error)) {
-                    if (isRom(inner)) found.insert(inner.path());
+                    if (isRom(inner)) addRom(found, inner.path());
                 }
             }
         }
@@ -122,7 +145,7 @@ void Launcher::draw(debugview::Image &picture, const std::string &version, const
         debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + name, colour);
         y += 10;
     }
-    if (_roms.empty()) debugview::drawText(picture, 18, 180, "NO .NES FILES IN ~/ROMS OR ON USB", red);
+    if (_roms.empty()) debugview::drawText(picture, 18, 180, "NO GAMES (.NES, .ZIP) IN ~/ROMS OR USB", red);
     if (!message.empty()) debugview::drawText(picture, 18, 194, message.substr(0, 37), frame);
     debugview::drawText(picture, 18, 206, "D-PAD MOVE, A START, SELECT+START MENU", dim);
     debugview::drawText(picture, 18, 220, "VERSION " + version, dim);

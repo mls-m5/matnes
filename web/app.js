@@ -18,7 +18,8 @@ const regionSelect = byId("region");
 const dropZone = byId("drop-zone");
 const drawer = byId("drawer");
 const menuButton = byId("menu-button");
-const maxRomSize = 8 * 1024 * 1024;
+const maxRomSize = 8 * 1024 * 1024;   // Unpacked .nes.
+const maxFileSize = 64 * 1024 * 1024; // A .zip as read from disk.
 
 // ---- Input: keyboard and gamepads, two players, rebindable --------------
 // NES button order = mask bits: A, B, Select, Start, Up, Down, Left, Right.
@@ -591,22 +592,99 @@ function startProgram(index) {
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
 }
 
+// A NUL-terminated UTF-8 copy on the WASM heap (free it with _free).
+function heapString(text) {
+    const bytes = new TextEncoder().encode(text);
+    const address = wasm._malloc(bytes.length + 1);
+    wasm.HEAPU8.set(bytes, address);
+    wasm.HEAPU8[address + bytes.length] = 0;
+    return address;
+}
+
+// .nes or .zip bytes -> {label, bytes} of the .nes, or null when the player
+// cancels the choice between several games in one zip. Unpacking is C++
+// (rom_file.h), the same code as matnes and matnes-check.
+async function unpackRom(name, bytes) {
+    const address = wasm._malloc(bytes.length);
+    try {
+        wasm.HEAPU8.set(bytes, address);
+        const list = wasm._matnes_zip_entries(address, bytes.length);
+        if (!list) throw new Error(wasm.UTF8ToString(wasm._matnes_error()));
+        const entries = wasm.UTF8ToString(list).split("\n").filter(Boolean);
+        let entry = "";
+        if (entries.length > 1) {
+            entry = await chooseZipEntry(name, entries);
+            if (entry === null) return null;
+        }
+        const namePointer = heapString(name), entryPointer = heapString(entry);
+        try {
+            const result = wasm._matnes_unpack_rom(address, bytes.length, namePointer, entryPointer);
+            if (!result) throw new Error(wasm.UTF8ToString(wasm._matnes_error()));
+            const unpacked = wasm.HEAPU8.slice(result, result + wasm._matnes_unpacked_size());
+            // Shown and stored under the zip's name (plus the game when it had several).
+            const label = entry ? name + ": " + entry.replace(/^.*\//, "") : name;
+            return {label, bytes: unpacked};
+        } finally {
+            wasm._free(namePointer);
+            wasm._free(entryPointer);
+        }
+    } finally {
+        wasm._free(address);
+    }
+}
+
+// Several .nes files in one zip: a small chooser over the screen.
+function chooseZipEntry(name, entries) {
+    return new Promise((resolve) => {
+        const box = byId("zip-choice"), list = byId("zip-choice-list");
+        byId("zip-choice-name").textContent = name;
+        list.textContent = "";
+        const finish = (value) => {
+            box.hidden = true;
+            zipChoiceCancel = null;
+            resolve(value);
+        };
+        for (const entry of entries) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = entry.replace(/^.*\//, "").replace(/\.nes$/i, "");
+            button.title = entry;
+            button.addEventListener("click", () => finish(entry));
+            list.appendChild(button);
+        }
+        zipChoiceCancel = () => finish(null);
+        box.hidden = false;
+        list.querySelector("button").focus();
+    });
+}
+let zipChoiceCancel = null;
+byId("zip-choice-cancel").addEventListener("click", () => zipChoiceCancel && zipChoiceCancel());
+
 async function loadRom(name, readBytes) {
     if (busy) return;
     busy = true;
-    running = false;
-    wasm._matnes_unload(); // Old machine, pictures and input go away before reading.
     updateControls();
     status.textContent = "Reading " + name + "…";
     try {
-        const bytes = new Uint8Array(await readBytes());
+        const file = new Uint8Array(await readBytes());
+        if (file.length > maxFileSize) throw new Error("The file is larger than 64 MiB.");
+        const rom = await unpackRom(name, file);
+        if (!rom) {
+            status.textContent = "No game chosen.";
+            return; // The running game goes on.
+        }
+        const bytes = rom.bytes;
         if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Invalid ROM size (at most 8 MiB).");
+        running = false;
+        wasm._matnes_unload(); // Old machine, pictures and input go away.
         markProgram(-1);
-        startRomBytes(name, bytes, true);
+        startRomBytes(rom.label, bytes, true);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
         // Every valid iNES file is kept, also one whose mapper is not done yet.
         if (currentRom && currentRom.crc >= 0) rememberRom(currentRom);
     } catch (error) {
+        running = false;
+        wasm._matnes_unload(); // Never leave the old game looking as if the new one ran.
         showLoadError(name, error.message);
     } finally {
         busy = false;
@@ -646,7 +724,7 @@ regionSelect.addEventListener("change", () => {
 
 function openFile(file) {
     loadRom(file.name, () => {
-        if (file.size > maxRomSize) throw new Error("The file is larger than 8 MiB.");
+        if (file.size > maxFileSize) throw new Error("The file is larger than 64 MiB.");
         return file.arrayBuffer();
     });
 }
@@ -737,7 +815,7 @@ async function renderRomList() {
         const play = document.createElement("button");
         play.type = "button";
         play.className = "play";
-        play.textContent = rom.name.replace(/\.nes$/i, "");
+        play.textContent = rom.name.replace(/\.(nes|zip)$/i, "");
         play.title = "Play " + rom.name;
         play.addEventListener("click", () => {
             loadRom(rom.name, async () => rom.bytes.buffer.slice(rom.bytes.byteOffset, rom.bytes.byteOffset + rom.bytes.byteLength));
@@ -792,7 +870,8 @@ window.addEventListener("keydown", (event) => {
     if (capture && event.code === "Escape") return finishCapture("Cancelled.");
     if (event.code === "Escape") {
         event.preventDefault();
-        if (!byId("load-error").hidden) hideLoadError();
+        if (zipChoiceCancel) zipChoiceCancel();
+        else if (!byId("load-error").hidden) hideLoadError();
         else setMenu(drawer.hidden);
         return;
     }

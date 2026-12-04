@@ -181,6 +181,22 @@ public:
     void setSpriteLimit(bool hardware);
     bool spriteLimit() const { return _spriteLimit; }
 
+    // Battery saves (the frontend owns the files, see save_ram.h): after
+    // load(), loadBatteryRam() with the .sav bytes; write batteryRam() when
+    // batteryRamDirty() (on unload, quit and periodically), then
+    // markBatteryRamSaved(). Savestates keep containing the RAM as before.
+    bool hasBatteryRam() const { return _machine && _machine->cartridge().hasBatteryRam(); }
+    std::span<const uint8_t> batteryRam() const {
+        return _machine ? _machine->cartridge().batteryRam() : std::span<const uint8_t>{};
+    }
+    bool batteryRamDirty() const { return _machine && _machine->cartridge().batteryRamDirty(); }
+    void markBatteryRamSaved() {
+        if (_machine) _machine->mutableCartridge().markBatteryRamSaved();
+    }
+    bool loadBatteryRam(std::span<const uint8_t> bytes) {
+        return _machine && _machine->mutableCartridge().loadBatteryRam(bytes);
+    }
+
     void setPaused(bool paused);
     bool paused() const { return _paused; }
     // Held buttons (button::*) per pad; also cleared on load, pause and unload.

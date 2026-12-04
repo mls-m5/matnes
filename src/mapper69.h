@@ -28,7 +28,8 @@ public:
     static constexpr std::size_t prgRamBankSize = 8 * 1024;
 
     // prgRamSize comes from the board profile: 0 or whole 8 KiB banks
-    // (Batman's NES-BTR has 8 KiB, Mr. Gimmick's NES-JLROM none). No battery I/O.
+    // (Batman's NES-BTR has 8 KiB, Mr. Gimmick's NES-JLROM none). Battery
+    // saves go through Cartridge::batteryRam().
     // sunsoft5b: the 5B variant, with the PSG at $C000/$E000 (sunsoft5b.h).
     explicit Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize = 8 * 1024, bool sunsoft5b = false);
 
@@ -36,6 +37,7 @@ public:
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
+    std::span<uint8_t> workRam() override { return _prgRam; }
     const uint8_t *chrWindow(uint16_t address) const override {
         const auto offset = _chrOffset[(address >> 10) & 7u];
         if (_chrIsRam) return _chrRam.data() + offset;

@@ -42,6 +42,7 @@ add_library(matnes_core STATIC
     src/mapper_discrete.cpp
     src/mapper_mmc3.cpp
     src/sunsoft5b.cpp
+    src/save_ram.cpp
     src/apu2a03.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
@@ -61,6 +62,9 @@ add_library(matnes_core STATIC
     src/symbols.cpp
     src/debug_tools.cpp
     src/png_indexed.cpp
+    src/inflate.cpp
+    src/zip_reader.cpp
+    src/rom_file.cpp
     src/chr_tiles.cpp
     src/savestate.cpp
     src/recording.cpp
@@ -224,6 +228,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper_discrete
             mapper_mmc3
             sunsoft5b
+            save_ram
             board_profile
             nes2_header
             apu2a03
@@ -250,6 +255,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             frontend_menu
             latency
             launcher
+            zip
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -296,6 +302,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/check_cli.cmake)
     set_tests_properties(check_cli PROPERTIES TIMEOUT 10)
+    add_test(NAME zip_cli COMMAND ${CMAKE_COMMAND}
+        -DCHECK=${matnes_check_tool}
+        -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/zip-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/zip_cli.cmake)
+    set_tests_properties(zip_cli PROPERTIES TIMEOUT 30)
 
     set(asm_test_work "${CMAKE_CURRENT_BINARY_DIR}/asm-cli-fixture")
     set(asm_test_rom "${asm_test_work}/ram-smoke.nes")

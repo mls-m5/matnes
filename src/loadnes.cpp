@@ -1,5 +1,9 @@
 #include "loadnes.h"
 
+#include "rom_file.h"
+
+#include <sstream>
+
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -54,10 +58,8 @@ RomData loadRom(std::istream &stream) {
 }
 
 RomData loadRom(std::filesystem::path path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        throw std::runtime_error(path.string() + " could not be opened");
-    }
+    // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes (see rom_file.h).
+    std::istringstream file(romfile::read(path), std::ios::binary);
     return loadRom(file);
 }
 
