@@ -244,6 +244,10 @@ update_camera:
 
 ; cam = player x - 112, clamped to the level.
 camera_follow:
+    JSR boss_camera   ; Locked onto the boss room during the fight.
+    BCC @follow
+    JMP @store
+@follow:
     SEC
     LDA px_lo
     SBC #112

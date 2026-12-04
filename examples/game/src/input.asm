@@ -1,14 +1,11 @@
 ; Rostbit: controller and recorded attract-demo input.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
 
+; The pad is read in the demo too: Start there ends the demo, and the title
+; then sees a fresh Start press and begins a game.
 read_input:
     LDA buttons
     STA prev_buttons
-    LDA demo_mode
-    BEQ @pad
-    JSR demo_input
-    JMP @edges
-@pad:
     LDA #1
     STA JOY1
     LDA #0
@@ -20,6 +17,15 @@ read_input:
     ROL buttons
     DEX
     BNE @bit
+    LDA demo_mode
+    BEQ @edges
+    LDA buttons
+    AND #BTN_START
+    BEQ @script
+    LDA #1
+    STA demo_done
+@script:
+    JSR demo_input
 @edges:
     LDA prev_buttons
     EOR #$FF

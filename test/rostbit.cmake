@@ -214,3 +214,4 @@ pixel("${WORK}/spel2-ntsc.ppm" 16 21 air)     # Beside it: dark mine air.
 if(pip STREQUAL "000000" OR NOT air STREQUAL "000000")
     message(FATAL_ERROR "SPEL2 HUD pixels wrong: pip=${pip} air=${air}")
 endif()
+

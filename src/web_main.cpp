@@ -27,6 +27,8 @@ std::unique_ptr<matnes::ScreenRenderer> renderer;
 const matnes::ScreenFrames *rendererSource = nullptr;
 unsigned generation = 0;         // Bumped on every load/unload.
 unsigned rendererGeneration = ~0u;
+bool integerScale = true;
+bool spriteLimit = false; // Web default: all sprites drawn (drawing only).
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
 int screenWidth = 0;
 int screenHeight = 0;
@@ -66,6 +68,7 @@ const char *draw() {
             rendererSource = source;
             rendererGeneration = generation;
         }
+        renderer->setIntegerScale(integerScale);
         renderer->draw(screenWidth, screenHeight);
         return nullptr;
     } catch (const std::exception &e) {
@@ -148,6 +151,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
         error = "Invalid region choice";
         return 0;
     }
+    session.setSpriteLimit(spriteLimit);
     if (!session.load({reinterpret_cast<const uint8_t *>(data), size}, regionMode(choice))) {
         error = session.error();
         return 0;
@@ -202,6 +206,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     session.unload();
     try {
         std::istringstream source(matnes::webDemoSource);
+        session.setSpriteLimit(spriteLimit);
         if (session.load(matnes::assembleNrom(source), regionMode(choice))) return 1;
         error = session.error();
     } catch (const std::exception &e) {
@@ -250,6 +255,17 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
     return sum;
 }
 EMSCRIPTEN_KEEPALIVE const char *matnes_version() { return matnes::version; }
+EMSCRIPTEN_KEEPALIVE const char *matnes_build_type() { return matnes::buildType; }
+EMSCRIPTEN_KEEPALIVE void matnes_set_integer_scale(int integer) { integerScale = integer != 0; }
+// 1 = hardware 8 sprites per line, 0 = all sprites (drawing only; CPU-visible
+// behaviour is always the hardware's). Kept for later loads too.
+EMSCRIPTEN_KEEPALIVE void matnes_set_sprite_limit(int hardware) {
+    spriteLimit = hardware != 0;
+    session.setSpriteLimit(spriteLimit);
+}
+EMSCRIPTEN_KEEPALIVE int matnes_sprite_limit() { return session.spriteLimit() ? 1 : 0; }
+// LAT: run-ahead 0..2 pictures (kept across loads).
+EMSCRIPTEN_KEEPALIVE void matnes_set_run_ahead(int pictures) { session.setRunAhead(pictures); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }

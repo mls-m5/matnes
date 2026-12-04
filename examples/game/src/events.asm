@@ -1,8 +1,11 @@
-; Rostbit: attract demo script and debug-port event lines.
+; Rostbit: attract demo script and debug-port event lines. The game events
+; also start their sound effects here.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
 
 ; "JUMP k X=xxxx Y=yy" with k = tmp0 (G ground, C coyote, B buffered).
-event_jump:
+event_jump:    LDA #SFX_JUMP
+    JSR play_sfx
+
     LDA #<event_jump_text
     LDX #>event_jump_text
     JSR dbg_print
@@ -57,7 +60,14 @@ event_end:
     JMP dbg_newline
 
 ; "FIRE k X=xxxx Y=yy" with k = S (spark) or C (charged); X = shot slot.
-event_fire:
+event_fire:    LDA #SFX_SPARK
+    LDY SHOT_KIND,X
+    CPY #SHOT_SPARK
+    BEQ @sound
+    LDA #SFX_CHARGED
+@sound:
+    JSR play_sfx
+
     STX tmp4
     LDA #<event_fire_text
     LDX #>event_fire_text
@@ -85,7 +95,9 @@ event_fire:
     RTS
 
 ; "HIT k HP=hh": actor act_i was hit and survives.
-event_hit:
+event_hit:    LDA #SFX_HIT
+    JSR play_sfx
+
     LDA #<event_hit_text
     LDX #>event_hit_text
     JSR dbg_print
@@ -101,7 +113,9 @@ event_hit:
     RTS
 
 ; "KILL k X=xxxx SCORE=dddddd": actor act_i destroyed.
-event_kill:
+event_kill:    LDA #SFX_EXPLODE
+    JSR play_sfx
+
     LDA #<event_kill_text
     LDX #>event_kill_text
     JSR dbg_print
@@ -143,7 +157,9 @@ print_score:
     RTS
 
 ; "HURT E=ee X=xxxx Y=yy"
-event_hurt:
+event_hurt:    LDA #SFX_HURT
+    JSR play_sfx
+
     LDA #<event_hurt_text
     LDX #>event_hurt_text
     JSR dbg_print
@@ -159,7 +175,9 @@ print_energy:
     JMP dbg_hex
 
 ; "PICK B BOLTS=bb SCORE=dddddd" or "PICK E E=ee"
-event_pick_bolt:
+event_pick_bolt:    LDA #SFX_BOLT
+    JSR play_sfx
+
     LDA #<event_pick_bolt_text
     LDX #>event_pick_bolt_text
     JSR dbg_print
@@ -168,7 +186,9 @@ event_pick_bolt:
     JSR print_score
     JMP dbg_newline
 
-event_pick_energy:
+event_pick_energy:    LDA #SFX_ENERGY
+    JSR play_sfx
+
     LDA #<event_pick_energy_text
     LDX #>event_pick_energy_text
     JSR dbg_print
@@ -176,7 +196,9 @@ event_pick_energy:
     JMP dbg_newline
 
 ; "1UP L=ll"
-event_extra_life:
+event_extra_life:    LDA #SFX_1UP
+    JSR play_sfx
+
     LDA #<event_1up_text
     LDX #>event_1up_text
     JSR dbg_print
@@ -191,7 +213,9 @@ print_lives:
     JMP dbg_hex
 
 ; "CHECKPOINT X=xxxx Y=yy": the restart point moved.
-event_checkpoint:
+event_checkpoint:    LDA #SFX_CHECKPOINT
+    JSR play_sfx
+
     LDA #<event_checkpoint_text
     LDX #>event_checkpoint_text
     JSR dbg_print
@@ -210,7 +234,9 @@ event_checkpoint:
     JMP dbg_newline
 
 ; "DEATH L=ll X=xxxx Y=yy" (lives left after this one)
-event_death:
+event_death:    LDA #SFX_DEATH
+    JSR play_sfx
+
     LDA #<event_death_text
     LDX #>event_death_text
     JSR dbg_print
@@ -256,6 +282,67 @@ event_status:
     JSR dbg_hex
     JSR print_position
     JMP dbg_newline
+
+; "BOSS STUCK X=xxxx": Borren drilled itself into a wall.
+event_boss_stuck:    LDA #SFX_RUMBLE
+    JSR play_sfx
+
+    LDA #<event_boss_stuck_text
+    LDX #>event_boss_stuck_text
+    JSR dbg_print
+    LDA BOSS_XH
+    JSR dbg_hex
+    LDA BOSS_XL
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "BOSS HIT HP=hh"
+event_boss_hit:    LDA #SFX_HIT
+    JSR play_sfx
+
+    LDA #<event_boss_hit_text
+    LDX #>event_boss_hit_text
+    JSR dbg_print
+    LDA BOSS_HEALTH
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "BOSS DOWN SCORE=dddddd" and "WIN SCORE=dddddd"
+event_boss_down:    LDA #SFX_EXPLODE
+    JSR play_sfx
+
+    LDA #<event_boss_down_text
+    LDX #>event_boss_down_text
+    JSR dbg_print
+    JSR print_score
+    JMP dbg_newline
+
+event_win:
+    LDA #<event_win_text
+    LDX #>event_win_text
+    JSR dbg_print
+    JSR print_score
+    JMP dbg_newline
+
+; "PAUSE" / "RESUME"
+event_pause:    LDA #SFX_PAUSE
+    JSR play_sfx
+    LDA paused
+    BEQ @resume
+    JSR music_pause
+    JMP @text
+@resume:
+    JSR music_resume
+@text:
+
+    LDA #<event_pause_text
+    LDX #>event_pause_text
+    LDY paused
+    BNE @print
+    LDA #<event_resume_text
+    LDX #>event_resume_text
+@print:
+    JMP dbg_print
 
 ; " X=xxxx Y=yy" for the player.
 print_position:
@@ -310,6 +397,20 @@ event_respawn_text:
     .byte "RESPAWN", 0
 event_game_over_text:
     .byte "GAMEOVER", 0
+event_boss_start_text:
+    .byte "BOSS START\n", 0
+event_boss_stuck_text:
+    .byte "BOSS STUCK X=", 0
+event_boss_hit_text:
+    .byte "BOSS HIT HP=", 0
+event_boss_down_text:
+    .byte "BOSS DOWN", 0
+event_win_text:
+    .byte "WIN", 0
+event_pause_text:
+    .byte "PAUSE\n", 0
+event_resume_text:
+    .byte "RESUME\n", 0
 event_status_text:
     .byte "STATUS", 0
 event_bolts_text:
@@ -327,7 +428,7 @@ event_lives_text:
 shot_letters:
     .byte "-SC"
 actor_letters:
-    .byte "-KSFTBELP"
+    .byte "-KSFTRBELPM"
 event_x_text:
     .byte " X=", 0
 event_y_text:

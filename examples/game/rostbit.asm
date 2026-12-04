@@ -7,8 +7,8 @@
 ;   matnes-asm rostbit.asm -o rostbit.nes --nrom 256 --chr rostbit.chr \
 ;              --mirroring vertical --symbols rostbit.sym
 ; With `matnes-check ... --debug-port` the game reports events (TITLE, DEMO,
-; JUMP, LAND, FIRE, HIT, KILL, HURT, PICK, CHECKPOINT, DEATH, ...) on stderr;
-; see README.md.
+; JUMP, LAND, FIRE, HIT, KILL, HURT, PICK, CHECKPOINT, DEATH, BOSS, WIN, ...)
+; on stderr; see README.md.
 
 ; --- Hardware -----------------------------------------------------------
 PPUCTRL = $2000
@@ -54,7 +54,7 @@ oam_ptr = $0F         ; Next free byte in shadow OAM.
 
 frame = $10
 nmi_ready = $11
-state = $12           ; 0 title, 1 playing
+state = $12           ; 0 title, 1 playing, 2 victory
 buttons = $13
 prev_buttons = $14
 pressed = $15
@@ -79,6 +79,25 @@ coyote = $2B
 jump_buffer = $2C
 facing = $2D          ; 0 right, 1 left
 peak_y = $2E
+
+sfx_req_p = $70       ; Sound (sound.asm): effect requests from the game,
+sfx_req_n = $71       ; the rest belongs to sound_update in the NMI.
+sp_ptr = $72          ; 2 bytes
+sp_left = $74
+sp_hi = $75
+sn_ptr = $76          ; 2 bytes
+sn_left = $78
+mus_on = $79
+mus_tempo = $7A
+mus_ptr0 = $7B        ; 2 bytes
+mus_ptr1 = $7D        ; 2 bytes
+mus_start0 = $7F      ; 2 bytes
+mus_start1 = $81      ; 2 bytes
+mus_wait0 = $83
+mus_wait1 = $84
+mus_vol = $85
+snd_pal = $86         ; 1 on PAL (period table), from detect_region.
+snd_t0 = $87
 
 cam_lo = $30
 cam_hi = $31
@@ -121,6 +140,7 @@ oam_full = $5F
 sx_lo = $60           ; Screen x of the object being drawn (signed 16-bit).
 sx_hi = $61
 lag_frames = $62      ; NMIs that found the frame unfinished during play.
+paused = $64
 tick = $63            ; Play frames since the last (re)start: drives enemies,
                       ; so NTSC and PAL agree (frame differs from power-on).
 
@@ -161,6 +181,13 @@ BUL_Y = $058C
 BUL_DX = $0590        ; Signed pixels per frame.
 BUL_DY = $0594
 SPAWNF = $0600        ; Flags per spawn-list entry (SPAWN_ACTIVE/WAIT/GONE).
+BOSS_STATE = $0700    ; Borren (boss.asm).
+BOSS_XL = $0701
+BOSS_XH = $0702
+BOSS_DIR = $0703
+BOSS_HEALTH = $0704
+BOSS_TIMER = $0705
+BOSS_FLASH = $0706
 
 .org $8000
 
@@ -191,12 +218,14 @@ reset:
     INX
     BNE @clear
     JSR hide_sprites
+    JSR sound_init
 @vblank2:
     BIT PPUSTATUS
     BPL @vblank2
     LDA #CTRL_BASE
     STA scroll_ctrl
     STA PPUCTRL
+    JSR detect_region
     JSR enter_title
 
 main_loop:
@@ -206,6 +235,11 @@ main_loop:
     JSR title_update
     JMP @frame_done
 @play:
+    CMP #2
+    BNE @game
+    JSR victory_update
+    JMP @frame_done
+@game:
     JSR game_update
 @frame_done:
     LDA #1
@@ -216,7 +250,7 @@ main_loop:
     JMP main_loop
 
 ; NMI: sprite DMA, at most one streamed column, scroll. Touches the PPU only
-; when the main loop has finished a frame (nmi_ready = 1).
+; when the main loop has finished a frame (nmi_ready = 1). Sound every frame.
 nmi:
     PHA
     TXA
@@ -249,6 +283,7 @@ nmi:
     STA nmi_ready
 @skip:
     INC frame
+    JSR sound_update
     PLA
     TAY
     PLA
@@ -267,6 +302,9 @@ irq:
 .include "src/sprites.asm"
 .include "src/gun.asm"
 .include "src/actors.asm"
+.include "src/boss.asm"
+.include "src/sound.asm"
+.include "sound.inc"
 .include "../lib/debug.asm"
 .include "level1.inc"
 

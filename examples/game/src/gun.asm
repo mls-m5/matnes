@@ -122,7 +122,15 @@ shot_step:
     JSR solid_at
     LDX act_i
     BCS @remove
-    JMP shot_hit_actors
+    JSR shot_hit_actors
+    LDX act_i
+    LDA SHOT_KIND,X
+    BEQ @done
+    JSR shot_hit_boss ; Box A is still the shot.
+    LDX act_i
+    BCS @remove
+@done:
+    RTS
 @remove:
     LDA #0
     STA SHOT_KIND,X

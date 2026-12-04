@@ -22,8 +22,13 @@ draw_all:
     LDA #0
     STA oam_ptr
     STA oam_full
+    LDA paused
+    BEQ @hud
+    JSR draw_pause
+@hud:
     JSR draw_hud
     JSR draw_player
+    JSR draw_boss
     JSR draw_shots
     JSR draw_actors
     JSR draw_bullets
@@ -107,6 +112,30 @@ put_block16:
     INC spr_tile
     INC spr_tile
     JMP put_pair
+
+; "PAUS" in the middle of the screen.
+TILE_PAUSE = $5A
+draw_pause:
+    LDA #PAL_WARM
+    STA spr_attr
+    LDA #111
+    STA spr_y
+    LDA #112
+    STA spr_x
+    LDX #0
+@letter:
+    TXA
+    CLC
+    ADC #TILE_PAUSE
+    JSR put_sprite
+    LDA spr_x
+    CLC
+    ADC #8
+    STA spr_x
+    INX
+    CPX #4
+    BNE @letter
+    RTS
 
 ; Energy as four 2-step pips, lives as one digit, score as six digits.
 draw_hud:

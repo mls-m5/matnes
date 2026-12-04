@@ -147,6 +147,26 @@ TEST_CASE("At most eight sprites per line in OAM order, with the overflow flag f
     EXPECT_EQ(nine.at(128, 51), 0x0f); // The ninth sprite is not drawn.
 }
 
+TEST_CASE("Sprite limit off draws every sprite on a line, yet $2002 overflow and sprite 0 hit stay as on hardware") {
+    for (bool hardware : {true, false}) {
+        Bench b;
+        b.ppu.setSpriteLimit(hardware);
+        b.fillNametable(2);
+        b.hideAll();
+        for (uint8_t i = 0; i < 12; ++i) b.sprite(i, 50, 2, 0, static_cast<uint8_t>(i * 16));
+        b.ppu.writeRegister(0, 0);
+        b.ppu.writeRegister(1, 0x1e);
+        b.runTo(52, 0);
+        EXPECT_EQ((b.ppu.status() & 0x20), 0x20); // Overflow, as on hardware, in both modes.
+        b.runTo(NesPpu::vblankLine, 2);
+        EXPECT_EQ(b.at(112, 51), 0x11);           // Eighth sprite.
+        EXPECT_EQ(b.at(128, 51), (hardware ? 0x01 : 0x11)); // Ninth: background with the limit, sprite without.
+        EXPECT_EQ(b.at(176, 51), (hardware ? 0x01 : 0x11)); // Twelfth.
+        EXPECT_EQ((b.ppu.status() & 0x40), 0x40); // Sprite 0 hit unchanged.
+        EXPECT_EQ(b.ppu.spriteZeroHitDot().value(), 51u * 341u + 1u);
+    }
+}
+
 TEST_CASE("Lower OAM index wins even when it is behind the background") {
     Bench b;
     b.fillNametable(2); // Opaque background everywhere.

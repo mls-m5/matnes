@@ -172,6 +172,11 @@ public:
     using PictureHook = std::function<void(EmulatorSession &)>;
     void setBetweenPictures(PictureHook hook) { _betweenPictures = std::move(hook); }
 
+    // Drawing option for NesPpu (see NesPpu::setSpriteLimit); applied now and
+    // to every later load. Default: hardware limit, as tests and replays need.
+    void setSpriteLimit(bool hardware);
+    bool spriteLimit() const { return _spriteLimit; }
+
     void setPaused(bool paused);
     bool paused() const { return _paused; }
     // Held buttons (button::*) per pad; also cleared on load, pause and unload.
@@ -179,7 +184,18 @@ public:
     void releaseButtons();
     void reset();
 
-    const ScreenFrames *frames() const; // Null without a machine.
+    // The picture to show (null without a machine). It is the session's own
+    // copy of the newest PPU picture, or with run-ahead the picture N frames
+    // ahead; one publish per emulated picture, stable across loads.
+    const ScreenFrames *frames() const;
+
+    // LAT: run-ahead 0..2. After each real picture the session saves the
+    // state, emulates N more pictures with the same input (no audio, no debug
+    // port, no hooks), shows the last of them and restores the state. The
+    // real timeline, audio and replays are unchanged; a press shows N
+    // pictures earlier. Costs N extra pictures plus a save and load each.
+    void setRunAhead(int pictures);
+    int runAhead() const { return _runAhead; }
     uint64_t pictureNumber() const;
     const Machine *machine() const { return _machine.get(); }
     Region region() const;
@@ -198,6 +214,10 @@ private:
     double lockedAudioSpeed();
     PictureHook _betweenPictures;
     RegionMode _mode = RegionMode::Hz60;
+    int _runAhead = 0;
+    ScreenFrames _presented;
+    void present();
+    bool _spriteLimit = true;
     bool _debugging = false;
     debugview::Ram _previousRam{};
     debugview::RamSearch _ramSearch;
