@@ -126,6 +126,17 @@ if(EMSCRIPTEN)
         -sMIN_WEBGL_VERSION=2
         -sMAX_WEBGL_VERSION=2
     )
+    # WEBBDEMO menu: sources of Rostbit and the TROM programs, assembled in the
+    # browser (web_main.cpp matnes_build_program). Includes stay relative.
+    foreach(dir IN ITEMS game lib tests)
+        target_link_options(matnes PRIVATE
+            "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/examples/${dir}@/programs/${dir}")
+    endforeach()
+    target_link_options(matnes PRIVATE "SHELL:--exclude-file *.py")
+    file(GLOB_RECURSE web_program_files CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/*" "${CMAKE_CURRENT_SOURCE_DIR}/examples/lib/*"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/*")
+    set_target_properties(matnes PROPERTIES LINK_DEPENDS "${web_program_files}")
     foreach(asset IN ITEMS index.html app.js matnes-pixel.ttf examples/ram-smoke.nes)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()

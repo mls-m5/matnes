@@ -120,6 +120,51 @@ async function smokeTest() {
   assert.equal(wasm._matnes_read_ram(0x13), endX);
 }
 
+// WEBBDEMO menu: every own program is assembled in WASM and runs; Rostbit's
+// level-1 recording reaches the won boss fight with the native score.
+async function programTest() {
+  const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
+  const count = wasm._matnes_program_count();
+  assert(count >= 10, 'programs ' + count);
+  assert.equal(wasm.UTF8ToString(wasm._matnes_program_name(0)), 'Rostbit');
+  assert.equal(wasm._matnes_build_program(count), 0);
+  let rostbit = null;
+  for (let index = 0; index < count; ++index) {
+    const name = wasm.UTF8ToString(wasm._matnes_program_name(index));
+    assert(wasm.UTF8ToString(wasm._matnes_program_about(index)).length > 0, name);
+    const address = wasm._matnes_build_program(index);
+    assert(address, name + ': ' + wasm.UTF8ToString(wasm._matnes_error()));
+    const bytes = wasm.HEAPU8.slice(address, address + wasm._matnes_program_size());
+    if (index === 0) rostbit = bytes;
+    const at = wasm._malloc(bytes.length);
+    wasm.HEAPU8.set(bytes, at);
+    assert.equal(wasm._matnes_load(at, bytes.length, 0), 1, name);
+    wasm._free(at);
+    assert.equal(wasm._matnes_step_pictures(120), 120, name);
+    if (name !== 'latency') assert(wasm._matnes_picture_checksum() > 0, name + ' draws nothing');
+  }
+  const at = wasm._malloc(rostbit.length);
+  wasm.HEAPU8.set(rostbit, at);
+  const crc = (wasm._matnes_rom_crc(at, rostbit.length) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  assert.equal(wasm._matnes_load(at, rostbit.length, 0), 1);
+  wasm._free(at);
+  const text = fs.readFileSync('test/rostbit-level1.mnr', 'utf8').replace('rom-crc 00000000', 'rom-crc ' + crc);
+  const bytes = Buffer.from(text);
+  const rec = wasm._malloc(bytes.length);
+  wasm.HEAPU8.set(bytes, rec);
+  assert.equal(wasm._matnes_play_recording(rec, bytes.length), 1, wasm.UTF8ToString(wasm._matnes_error()));
+  wasm._free(rec);
+  assert.equal(wasm._matnes_step_pictures(3799), 3799);
+  assert.equal(wasm._matnes_read_ram(0x12), 2); // End screen.
+  const score = [0, 1, 2, 3, 4, 5].map((i) => wasm._matnes_read_ram(0x44 + i)).join('');
+  assert.equal(score, '007630');
+}
+
+programTest().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
 // G: the same replay with checkpoints gives the native golden status.
 async function replayTest() {
   const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
