@@ -12,7 +12,9 @@ bool CpuIoMap::write(uint16_t address, uint8_t value) {
     case CpuPort::ApuRegister: _apu.writeRegister(address, value); return true;
     case CpuPort::OamDma: _dma.requestOamDma(value); return true;
     case CpuPort::ControllerStrobe: _controllers.writeStrobe(value); return true;
-    case CpuPort::Cartridge: return _cartridge.write(address, value);
+    case CpuPort::Cartridge:
+        _ppu.sync(); // A mapper write may switch CHR banks or mirroring.
+        return _cartridge.write(address, value);
     default: return false;
     }
 }

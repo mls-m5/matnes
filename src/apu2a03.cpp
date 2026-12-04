@@ -381,6 +381,7 @@ void Apu2A03::clockCpu() {
     _pulse[1].length.apply();
     _triangle.length.apply();
     _noise.length.apply();
+    _dmcRequest = !_dmc.bufferFull && _dmc.bytesRemaining != 0 && _dmc.startDelay == 0;
     ++_cycle;
 }
 namespace {
@@ -536,6 +537,7 @@ void Apu2A03::loadState(StateReader &in) {
     next._frameCycle = StateReader::bounded<uint32_t>(in.u32(), next._fiveStep[5], "frame counter cycle");
     next._pendingFrameValue = in.u8();
     next._frameWriteDelay = StateReader::bounded<uint8_t>(in.u8(), 4, "frame counter delay");
+    next._dmcRequest = !next._dmc.bufferFull && next._dmc.bytesRemaining != 0 && next._dmc.startDelay == 0;
     *this = next;
 }
 } // namespace matnes

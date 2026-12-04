@@ -124,6 +124,15 @@ public:
     void attachCartridge(Cartridge &cartridge) override { _cartridge = &cartridge; }
     void setTiming(const TimingProfile &timing) override;
     void clockDot(Cartridge &cartridge) override;
+    // PI3 catch-up: on visible lines (0-239) dots are only counted and run
+    // later in one batch (sync()). Nothing can observe or change the PPU in
+    // between without passing through sync(): register access, mapper writes
+    // (CpuIoMap), savestates and the accessors below all catch up first. The
+    // NMI line cannot change on those lines, so the per-dot levels are exact.
+    unsigned clockDots(Cartridge &cartridge, unsigned count) override;
+    void sync() override {
+        if (_pendingDots != 0) catchUp();
+    }
     // NMI output = PPUCTRL.7 AND vblank, but only from the second dot after the
     // flag is set; a $2002 read inside that window clears the flag first, so
     // no NMI happens (nesdev "NMI" / ppu_vbl_nmi 05 and 06).
@@ -141,9 +150,9 @@ public:
     void loadState(StateReader &in) override;
 
     // Raster position of the next dot to run; the pre-render line is lines-1.
-    int scanline() const { return _scanline; }
-    int dot() const { return _dot; }
-    bool oddFrame() const { return _oddFrame; }
+    int scanline() const { syncView(); return _scanline; }
+    int dot() const { syncView(); return _dot; }
+    bool oddFrame() const { syncView(); return _oddFrame; }
     int preRenderLine() const { return _lines - 1; }
     bool renderingEnabled() const { return (_mask & 0x18u) != 0; }
 
@@ -156,24 +165,30 @@ public:
     // Side-effect-free views for tests and debugger panels (DBG1/DBG2).
     // PPU address space $0000..3FFF: CHR via mapper, CIRAM via mapper page, palette.
     uint8_t peekVram(uint16_t address) const;
-    const PpuScroll &scroll() const { return _scroll; }
+    const PpuScroll &scroll() const { syncView(); return _scroll; }
     uint8_t control() const { return _control; }
     uint8_t mask() const { return _mask; }
-    uint8_t status() const { return _status; }
-    uint8_t oamAddress() const { return _oamAddress; }
+    uint8_t status() const { syncView(); return _status; }
+    uint8_t oamAddress() const { syncView(); return _oamAddress; }
     const std::array<uint8_t, 256> &oam() const { return _oam; }
     const std::array<uint8_t, 32> &paletteRam() const { return _palette; }
     const std::array<uint8_t, 2048> &ciram() const { return _ciram; }
     uint8_t readBuffer() const { return _readBuffer; }
     uint8_t ioLatch() const { return _ioLatch; }
 
-    void setStatusForTest(uint8_t status) { _status = status; }
+    void setStatusForTest(uint8_t status) { sync(); _status = status; }
     // Sprites the current scanline is drawing (evaluated on the line before).
-    std::span<const LineSprite> lineSprites() const { return {_lineSprites.data(), _lineSpriteCount}; }
+    std::span<const LineSprite> lineSprites() const { syncView(); return {_lineSprites.data(), _lineSpriteCount}; }
     // Dot (scanline * 341 + dot) of this frame's sprite-0 hit, if any.
-    std::optional<uint32_t> spriteZeroHitDot() const { return _spriteZeroHitDot; }
+    std::optional<uint32_t> spriteZeroHitDot() const { syncView(); return _spriteZeroHitDot; }
 
 private:
+    // Catching up is invisible to the emulated program, so const views may do it.
+    void syncView() const { const_cast<NesPpu *>(this)->sync(); }
+    void catchUp();
+    void stepDot();
+    void renderVisibleSpan();
+    uint32_t _pendingDots = 0;
     uint8_t readVram(uint16_t address);
     void writeVram(uint16_t address, uint8_t value);
     uint16_t ciramOffset(uint16_t address) const;

@@ -35,6 +35,7 @@ public:
     // (current mapping) and hands the byte back.
     std::optional<uint16_t> dmcDmaRequest() const override;
     void dmcDmaComplete(uint8_t value) override;
+    const bool *dmcDmaRequestFlag() const override { return &_dmcRequest; }
 
     // Debug/test views; no side effects.
     Region region() const { return _region; }
@@ -176,6 +177,7 @@ private:
     bool _irqInhibit = false;
     bool _frameIrq = false;
     bool _dmcIrq = false;
+    bool _dmcRequest = false; // dmcDmaRequest().has_value(), refreshed each clockCpu().
     uint32_t _frameCycle = 0;
     uint8_t _pendingFrameValue = 0;
     uint8_t _frameWriteDelay = 0; // CPU cycles until a $4017 write takes effect.

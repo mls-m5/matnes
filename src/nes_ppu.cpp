@@ -118,6 +118,7 @@ void NesPpu::incrementAfterData() {
 }
 
 void NesPpu::writeRegister(uint8_t index, uint8_t value) {
+    sync();
     _ioLatch = value;
     switch (index & 7u) {
     case 0:
@@ -153,6 +154,7 @@ uint8_t NesPpu::dataRead() const {
 }
 
 uint8_t NesPpu::readRegister(uint8_t index) {
+    sync();
     uint8_t value = _ioLatch;
     switch (index & 7u) {
     case 2:
@@ -184,6 +186,7 @@ uint8_t NesPpu::readRegister(uint8_t index) {
 }
 
 std::optional<uint8_t> NesPpu::peekRegister(uint8_t index) const {
+    syncView();
     switch (index & 7u) {
     case 2: return statusRead();
     case 4:
@@ -248,9 +251,66 @@ void NesPpu::fetchSprite(unsigned slot) {
 
 void NesPpu::clockDot(Cartridge &cartridge) {
     if (!_cartridge) _cartridge = &cartridge;
+    sync();
+    stepDot();
+}
+
+void NesPpu::stepDot() {
     if (_dataReadCooldown > 0) --_dataReadCooldown;
     renderDot();
     advance();
+}
+
+unsigned NesPpu::clockDots(Cartridge &cartridge, unsigned count) {
+    if (!_cartridge) _cartridge = &cartridge;
+    // Defer while every dot, pending ones included, stays on visible lines.
+    const uint32_t position = static_cast<uint32_t>(_scanline * dotsPerLine + _dot) + _pendingDots + count;
+    if (_scanline < visibleLines && position < static_cast<uint32_t>(visibleLines * dotsPerLine)) {
+        _pendingDots += count;
+        return nmiAsserted() ? (1u << count) - 1u : 0u;
+    }
+    sync();
+    unsigned levels = 0;
+    for (unsigned dot = 0; dot < count; ++dot) {
+        stepDot();
+        if (nmiAsserted()) levels |= 1u << dot;
+    }
+    return levels;
+}
+
+void NesPpu::catchUp() {
+    while (_pendingDots != 0) {
+        if (_dot == 1 && _pendingDots >= 256 && _scanline < visibleLines && renderingEnabled()) {
+            renderVisibleSpan();
+            _pendingDots -= 256;
+        } else {
+            stepDot();
+            --_pendingDots;
+        }
+    }
+}
+
+// Dots 1-256 of a visible line with rendering on: exactly what renderDot()
+// and advance() do there (shift, fetch, fine Y at 256, pixel), without the
+// per-dot range checks for the other parts of the line.
+void NesPpu::renderVisibleSpan() {
+    const bool shiftBackground = (_mask & maskBackground) != 0;
+    const bool vblank = (_status & statusVblank) != 0;
+    for (int dot = 1; dot <= 256; ++dot) {
+        _dot = dot;
+        if (_dataReadCooldown > 0) --_dataReadCooldown;
+        if (vblank) ++_vblankAge;
+        if (dot >= 2 && shiftBackground) {
+            _patternLow = static_cast<uint16_t>(_patternLow << 1);
+            _patternHigh = static_cast<uint16_t>(_patternHigh << 1);
+            _attributeLow = static_cast<uint16_t>(_attributeLow << 1);
+            _attributeHigh = static_cast<uint16_t>(_attributeHigh << 1);
+        }
+        fetchBackground();
+        if (dot == 256) _scroll.v = incrementFineY(_scroll.v);
+        outputPixel();
+    }
+    _dot = 257;
 }
 
 void NesPpu::loadShifters() {
@@ -410,6 +470,7 @@ void NesPpu::advance() {
     _oddFrame = !_oddFrame;
 }
 void NesPpu::saveState(StateWriter &out) const {
+    syncView();
     out.u16(_scroll.v);
     out.u16(_scroll.t);
     out.u8(_scroll.x);
@@ -471,6 +532,7 @@ void NesPpu::loadState(StateReader &in) {
     // Parse into a scratch copy of the plain state first; the machine stays
     // untouched if anything is malformed.
     auto next = std::make_unique<NesPpu>(*this);
+    next->_pendingDots = 0; // A savestate is always taken after a catch-up.
     next->_scroll.v = StateReader::bounded<uint16_t>(in.u16(), 0x7fff, "PPU v");
     next->_scroll.t = StateReader::bounded<uint16_t>(in.u16(), 0x7fff, "PPU t");
     next->_scroll.x = StateReader::bounded<uint8_t>(in.u8(), 7, "PPU fine x");
