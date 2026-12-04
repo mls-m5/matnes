@@ -137,8 +137,13 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_draw_screen(int width, int height) {
         attributes.antialias = false;
         attributes.depth = false;
         attributes.stencil = false;
-        const auto created = emscripten_webgl_create_context(canvasSelector, &attributes);
-        if (created <= 0) return "WebGL 2 is unavailable";
+        auto created = emscripten_webgl_create_context(canvasSelector, &attributes);
+        if (created <= 0) {
+            // PI2: the renderer only needs the ES 2.0 subset, so WebGL 1 works too.
+            attributes.majorVersion = 1;
+            created = emscripten_webgl_create_context(canvasSelector, &attributes);
+        }
+        if (created <= 0) return "WebGL is unavailable";
         context = created;
     }
     int canvasWidth = 0, canvasHeight = 0;
@@ -339,6 +344,17 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
 }
 EMSCRIPTEN_KEEPALIVE const char *matnes_version() { return matnes::version; }
 EMSCRIPTEN_KEEPALIVE const char *matnes_build_type() { return matnes::buildType; }
+
+// PI2: the WebGL context in use ("WebGL 2.0 (OpenGL ES 3.0 ...)" or WebGL 1),
+// empty before the first matnes_draw_screen.
+EMSCRIPTEN_KEEPALIVE const char *matnes_gl_description() {
+    static std::string text;
+    text.clear();
+    if (context && emscripten_webgl_make_context_current(context) == EMSCRIPTEN_RESULT_SUCCESS) {
+        text = matnes::ScreenRenderer::contextDescription();
+    }
+    return text.c_str();
+}
 EMSCRIPTEN_KEEPALIVE void matnes_set_integer_scale(int integer) { integerScale = integer != 0; }
 // 1 = hardware 8 sprites per line, 0 = all sprites (drawing only; CPU-visible
 // behaviour is always the hardware's). Kept for later loads too.

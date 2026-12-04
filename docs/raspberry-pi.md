@@ -109,5 +109,27 @@ via an autostart entry.
 
 Everything above is built and tested without a display (the ROM list, the pause menu and
 the settings have tests and picture outputs). On a real Pi 4 with a TV it is
-**NOT TRIED**, since hardware is missing here. The KMS/DRM path requires OpenGL
-ES 3.0, which the Pi 4 has. The Pi Zero 2 W (ES 2.0) comes with PI2.
+**NOT TRIED**, since hardware is missing here.
+
+### Graphics: OpenGL ES 3.0 or 2.0 (PI2)
+
+The renderer uses only the OpenGL ES 2.0 subset (GLSL ES 1.00, an RGBA
+texture, a vertex buffer, no VAO or texture storage). It therefore runs on the
+Pi 4 (V3D, ES 3.1) as well as on the Pi Zero 2 W and older Pis (VideoCore IV,
+ES 2.0), and on the web with WebGL 2 or WebGL 1.
+
+- `matnes` asks for an ES 3.0 context and falls back to ES 2.0 if that fails.
+  `MATNES_GLES=2` asks for ES 2.0 directly. The context in use is printed at
+  start, e.g. `matnes: OpenGL ES 2.0 Mesa ...`; the web page shows it under
+  *Info and debugger*.
+- Without a desktop, `SDL_VIDEODRIVER=kmsdrm` (see above) runs fullscreen at
+  the display's current mode, with vsync to the HDMI rate. Choose 50 or 60 Hz
+  with `video=` as described under the TV settings; the picture pacing follows
+  the measured rate.
+- Tested here with Mesa's software renderer (llvmpipe), capped to a real ES
+  2.0 context with `MESA_GLES_VERSION_OVERRIDE=2.0`: CTest `native_cli` draws
+  the controller TROM through ES 2.0 and through ES 3.x, and both window
+  pictures (`--screen-snapshot`, 768×720) are byte-identical. They also match
+  the core's own picture pixel for pixel at 3×. In headless Chromium the page
+  runs with WebGL 2 and, with `webgl2` hidden, with WebGL 1.
+- **NOT TRIED** on real VideoCore IV or V3D hardware, or with kmsdrm on a TV.
