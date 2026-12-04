@@ -7,7 +7,10 @@
 | Privat acceptans-ROM | Hårdvara som ska emuleras | Identifiera referensutgåvan |
 |---|---|---|
 | [Batman: Return of the Joker (USA)](https://nesdir.github.io/03EC46AF_USA.html) | NTSC, mapper 69/FME-7, 128 KiB PRG, 256 KiB CHR, 8 KiB arbets-RAM, vanlig NES-APU | CRC32 `03EC46AF` |
+| **Batman: Return of the Joker (Europa) – ägarens exemplar** | **PAL**, mapper 69/FME-7, 128 KiB PRG, 256 KiB CHR, 8 KiB arbets-RAM (NES 2.0-header), vanlig NES-APU | CRC32 `BA327FD9` |
 | **[Mr. Gimmick (Skandinavien, NES-G8-SCN)](https://nesdir.github.io/A713DD30_Scandinavia.html)** | **PAL**, mapper 69/FME-7, 256 KiB PRG, 128 KiB CHR, vanlig NES-APU; inget 5B-ljud | CRC32 `A713DD30` |
+
+Ägaren har den europeiska Batman (`BA327FD9`, PAL) lokalt i `roms/`; den är den praktiska acceptans-ROM:en för Batman. USA-utgåvan (NTSC) är fortsatt referens för NTSC-vägen, som annars verifieras med egna test-ROM:ar.
 
 CRC här gäller **PRG följt av CHR**, inte hela `.nes`-filen. Det är referensutgåvor, inte en vitlista. Den [japanska utgåvan](https://nesdir.github.io/0D65E7C7_Japan.html) (`0D65E7C7`, NTSC, Sunsoft 5B) är ett **frivilligt tredje mål**. Använd inte den som referens för PAL-musik, spelfart eller bildnummer. Båda huvudmålen använder FME-7 utan expansionsljud. ESP32 är inte ett krav för denna plan.
 
@@ -117,7 +120,7 @@ Görs parallellt med C/D. Inget av detta får ändra emuleringen när det är av
 
 ## G. Acceptans för spelen – inte bara ”bootar”
 
-- [ ] **Batman (USA):** från kallstart: titel → Start → kontroll på första banan → gå/scrolla, hoppa och skjut → fiendeträff/ljudeffekt → dö och återstarta → banövergång/boss. Jämför bakgrund, sprites, HUD och skarvar under scroll mot samma scen i referensen. Inget 5B-ljud. Logga replay, scen/bildnummer, första avvikelse och status per punkt.
+- [ ] **Batman (Europa, PAL; USA/NTSC om den finns):** från kallstart: titel → Start → kontroll på första banan → gå/scrolla, hoppa och skjut → fiendeträff/ljudeffekt → dö och återstarta → banövergång/boss. Jämför bakgrund, sprites, HUD och skarvar under scroll mot samma scen i referensen. Inget 5B-ljud. Logga replay, scen/bildnummer, första avvikelse och status per punkt.
 - [ ] **Mr. Gimmick (Skandinavien, PAL):** titel med PAL-musik från NES-APU:n → Start → rörelse och hopp → ladda stjärnan, kasta den och hoppa på den → följ stjärnan under scroll → plocka föremål → dö/återstarta → banövergång/boss. Jämför position vid samma input, musikens tempo/tonhöjd och ljudeffekter under spel mot samma PAL-dump i referensemulatorn. Bekräfta att ingen expansionskanal blandas in. Spela även på en 60 Hz-skärm: tid till en given händelse ska fortfarande stämma med PAL-referensen, inte med en 60-fps-uppsnabbning.
 - [ ] **Slutgrind:** för vardera spelet, spela igenom till normalt slut på minst en målplattform; spara privat inputreplay med checkpoints för alla banövergångar och slutet. Kör samma replay med samma initiering på native och WASM; jämför deterministisk kärnstatus vid varje checkpoint (CPU-register, RAM, mapperbanker, IRQ-räknare, PPU-status och hash av palettindexbild **före** RGB/shader). Verifiera representativa scener manuellt på Pi och i riktig webbläsare med både ljud och kontroll. Koda inte in antagna förväntade spelvärden: fastställ dem mot referenskörning. Vid miss: rapportera första avvikande bild och bifoga ett syntetiskt regressionstest när felet isolerats.
 
