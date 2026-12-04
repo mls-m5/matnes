@@ -104,6 +104,8 @@ private:
         uint8_t sweepDivider = 0;
         uint16_t sweepTarget() const;
         bool muted() const { return period < 8 || sweepTarget() > 0x7ff; }
+        bool silenced = true; // muted(), refreshed whenever period or sweep changes.
+        void refreshMute() { silenced = muted(); }
         void clockTimer();
         void clockSweep();
         uint8_t output() const;
@@ -179,6 +181,8 @@ private:
     bool _dmcIrq = false;
     bool _dmcRequest = false; // dmcDmaRequest().has_value(), refreshed each clockCpu().
     uint32_t _frameCycle = 0;
+    uint32_t _nextFrameEvent = 0; // Smallest sequencer step above _frameCycle.
+    void refreshFrameEvent();
     uint8_t _pendingFrameValue = 0;
     uint8_t _frameWriteDelay = 0; // CPU cycles until a $4017 write takes effect.
 };

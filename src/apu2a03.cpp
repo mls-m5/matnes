@@ -73,7 +73,10 @@ void Apu2A03::Pulse::clockTimer() {
 }
 
 void Apu2A03::Pulse::clockSweep() {
-    if (sweepDivider == 0 && sweepEnabled && sweepShift > 0 && !muted()) period = sweepTarget();
+    if (sweepDivider == 0 && sweepEnabled && sweepShift > 0 && !silenced) {
+        period = sweepTarget();
+        refreshMute();
+    }
     if (sweepDivider == 0 || sweepReload) {
         sweepDivider = sweepPeriod;
         sweepReload = false;
@@ -83,7 +86,7 @@ void Apu2A03::Pulse::clockSweep() {
 }
 
 uint8_t Apu2A03::Pulse::output() const {
-    if (length.value == 0 || muted() || dutyTable[duty][step] == 0) return 0;
+    if (length.value == 0 || silenced || dutyTable[duty][step] == 0) return 0;
     return envelope.output();
 }
 
@@ -167,6 +170,7 @@ Apu2A03::Apu2A03(Region region)
     _noise.period = static_cast<uint16_t>(_tables.noisePeriods[0] / 2);
     _dmc.rate = _tables.dmcRates[0];
     _dmc.timer = static_cast<uint16_t>(_dmc.rate / 2 - 1);
+    refreshFrameEvent();
 }
 
 uint16_t Apu2A03::noisePeriod(Region region, unsigned index) {
@@ -198,16 +202,19 @@ void Apu2A03::writeRegister(uint16_t address, uint8_t value) {
         pulse.sweepNegate = (value & 0x08u) != 0;
         pulse.sweepShift = static_cast<uint8_t>(value & 7u);
         pulse.sweepReload = true;
+        pulse.refreshMute();
         break;
     }
     case 0x4002: case 0x4006: {
         auto &pulse = _pulse[(address >> 2) & 1u];
         pulse.period = static_cast<uint16_t>((pulse.period & 0x700u) | value);
+        pulse.refreshMute();
         break;
     }
     case 0x4003: case 0x4007: {
         auto &pulse = _pulse[(address >> 2) & 1u];
         pulse.period = static_cast<uint16_t>((pulse.period & 0x0ffu) | ((value & 7u) << 8));
+        pulse.refreshMute();
         pulse.length.load(pulse.enabled, static_cast<uint8_t>(value >> 3));
         pulse.step = 0;
         pulse.envelope.start = true;
@@ -331,17 +338,29 @@ void Apu2A03::halfFrame() {
     _pulse[1].clockSweep();
 }
 
+void Apu2A03::refreshFrameEvent() {
+    const auto &steps = _fiveStepMode ? _fiveStep : _fourStep;
+    _nextFrameEvent = steps[5];
+    for (const auto step : steps) {
+        if (step > _frameCycle) {
+            _nextFrameEvent = step;
+            break;
+        }
+    }
+}
+
 void Apu2A03::clockFrameCounter() {
     if (_frameWriteDelay != 0 && --_frameWriteDelay == 0) {
         _fiveStepMode = (_pendingFrameValue & 0x80u) != 0;
         _frameCycle = 0;
+        refreshFrameEvent();
         if (_fiveStepMode) {
             quarterFrame();
             halfFrame();
         }
         return;
     }
-    ++_frameCycle;
+    if (++_frameCycle < _nextFrameEvent) return; // Common case: no step this cycle.
     const auto &steps = _fiveStepMode ? _fiveStep : _fourStep;
     const auto setIrq = [this] {
         if (!_fiveStepMode && !_irqInhibit) _frameIrq = true;
@@ -361,6 +380,7 @@ void Apu2A03::clockFrameCounter() {
         setIrq();
         _frameCycle = 0;
     }
+    refreshFrameEvent();
 }
 
 void Apu2A03::clockCpu() {
@@ -537,6 +557,8 @@ void Apu2A03::loadState(StateReader &in) {
     next._frameCycle = StateReader::bounded<uint32_t>(in.u32(), next._fiveStep[5], "frame counter cycle");
     next._pendingFrameValue = in.u8();
     next._frameWriteDelay = StateReader::bounded<uint8_t>(in.u8(), 4, "frame counter delay");
+    for (auto &pulse : next._pulse) pulse.refreshMute();
+    next.refreshFrameEvent();
     next._dmcRequest = !next._dmc.bufferFull && next._dmc.bytesRemaining != 0 && next._dmc.startDelay == 0;
     *this = next;
 }
