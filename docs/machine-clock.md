@@ -1,149 +1,149 @@
-# B1: gemensam maskin, kassett och deterministisk klocka
+# B1: shared machine, cartridge and deterministic clock
 
-## Ägande och ett exekveringsspår
+## Ownership and a single execution path
 
-`Machine` i `src/machine.*` äger en `Cpu`, en `Cartridge`, ett `IPpu` och
-ett `IApu` (före B2 hette de `IPpuClock`/`IApuClock`). Kassetten i `src/cartridge.*` behåller **hela** `RomData`,
-inklusive PRG, CHR och header, samt äger sin mapper. Mappern refererar kassettens
-oflyttbara ROM-buffertar i stället för att kopiera banker. Maskinen och
-kassetten är inte kopierbara/flyttbara; `unique_ptr` kan flytta deras ägande
-utan att flytta objekten eller ogiltigförklara buss-/ROM-referenser.
+`Machine` in `src/machine.*` owns a `Cpu`, a `Cartridge`, an `IPpu` and
+an `IApu` (before B2 they were called `IPpuClock`/`IApuClock`). The cartridge in `src/cartridge.*` keeps **all** of `RomData`,
+including PRG, CHR and header, and owns its mapper. The mapper references the cartridge's
+non-movable ROM buffers instead of copying banks. The machine and
+the cartridge are not copyable/movable; `unique_ptr` can move their ownership
+without moving the objects or invalidating bus/ROM references.
 
-`NromMachine` i `nrom.h` är nu en **typalias för samma Machine**, inte en andra
-emulator eller en separat CPU-only-loop. Gamla diagnostikklienter kan fortsätta
-använda namnet och `tick()`, vilket bara anropar `tickCpuCycle()`. A5-runnern,
-`matnes-check` och webbens CPU-diagnostik använder den gemensamma maskinen.
-Den gamla `nrom.cpp` är borttagen. `loadRom` och assemblerns verkliga CLI-boot
-är bevarade. Desktop-renderartestet är fortsatt separat; spelbilder i
-frontenderna hör till D1.
+`NromMachine` in `nrom.h` is now a **type alias for the same Machine**, not a second
+emulator or a separate CPU-only loop. Old diagnostic clients can keep
+using the name and `tick()`, which just calls `tickCpuCycle()`. The A5 runner,
+`matnes-check` and the web CPU diagnostics use the shared machine.
+The old `nrom.cpp` is removed. `loadRom` and the assembler's real CLI boot
+are preserved. The desktop renderer test remains separate; game frames in
+the frontends belong to D1.
 
-## Mapperkontrakt och NROM
+## Mapper contract and NROM
 
-`IMapper` erbjuder CPU read/write/side-effect-free peek, PPU-CHR read/write/peek,
-CIRAM-sidval, `clockCpu()` och `irqPending()`. `Cartridge` delegerar dessa portar
-till samma ägda mapper. **Mapper 69 är inte implementerad**: normal laddning
-av ett sådant ROM ger fortfarande ett tydligt fel. En explicit injektions-
-konstruktor finns för integration/testdubblar; den är inte mapperdetektion.
+`IMapper` offers CPU read/write/side-effect-free peek, PPU CHR read/write/peek,
+CIRAM page selection, `clockCpu()` and `irqPending()`. `Cartridge` delegates these ports
+to the same owned mapper. **Mapper 69 is not implemented**: normal loading
+of such a ROM still gives a clear error. An explicit injection
+constructor exists for integration/test doubles; it is not mapper detection.
 
-Mapper 0 fungerar med 16/32 KiB PRG och 8 KiB CHR-ROM eller separat nollfylld
-8 KiB CHR-RAM. CHR-ROM är skrivskyddat. NROM16 speglas mellan `$8000` och
-`$C000`; NROM32 har två distinkta halvor. Vektorer kan läsas före någon
-mapper-skrivning/klockning. Den tidigare diagnostikprofilens 8 KiB PRG-RAM på
-`$6000..7FFF` finns kvar och överlever varm reset, utan batteri-/fil-I/O.
-Verkliga kortprofiler/RAM-konfigurationer hör till senare kassettarbete.
+Mapper 0 works with 16/32 KiB PRG and 8 KiB CHR-ROM or a separate zero-filled
+8 KiB CHR-RAM. CHR-ROM is read-only. NROM16 is mirrored between `$8000` and
+`$C000`; NROM32 has two distinct halves. Vectors can be read before any
+mapper write/clocking. The earlier diagnostic profile's 8 KiB PRG-RAM at
+`$6000..7FFF` remains and survives a warm reset, without battery/file I/O.
+Real board profiles/RAM configurations belong to later cartridge work.
 
-NROM:s horisontella/vertikala CIRAM-regel är `constexpr` och samma funktion
-anropas av mappern och testas statiskt/körtid. Fyra-skärms-NROM och trainers
-avvisas uttryckligt; de får inte tyst modelleras som ett vanligt 2 KiB-CIRAM-kort.
-CHR utanför `$0000..1FFF` ägs inte av mapperns CHR-port. Ingen PPU-register-
-eller nametable-/palettemulering impliceras av dessa portar.
+NROM's horizontal/vertical CIRAM rule is `constexpr`, and the same function
+is called by the mapper and tested statically/at runtime. Four-screen NROM and trainers
+are explicitly rejected; they must not be silently modeled as an ordinary 2 KiB CIRAM board.
+CHR outside `$0000..1FFF` is not owned by the mapper's CHR port. No PPU register
+or nametable/palette emulation is implied by these ports.
 
-## NTSC-cykelordning
+## NTSC cycle order
 
-Ett anrop till `tickCpuCycle()` gör, i denna ordning:
+A call to `tickCpuCycle()` does, in this order:
 
-1. En CPU-busscykel via det befintliga mikrosteget. Vid en scheduler-hold
-   avancerar CPU:ns **förflutna** cykelräknare, men inte instruktion eller buss.
-2. En `Cartridge::clockCpu()` till den ägda mappern.
-3. En `IApu::clockCpu()`.
-4. `IPpu::clockDot(cartridge)` så många gånger som regionens heltalsfas ger:
-   exakt tre för NTSC, tre eller fyra för PAL (se [regionklockan](region-timing.md)).
-5. PPU:s logiskt aktiva NMI-nivå skickas till CPU:n **efter varje dot**,
-   inte bara efter den tredje. Därmed försvinner inte en kort aktiv/inaktiv
-   puls inom samma CPU-cykel. Mapper- och APU-IRQ OR-kombineras som nivåer efter
-   periferifasen och är tillgängliga för nästa CPU-ticks pollning.
+1. One CPU bus cycle via the existing microstep. During a scheduler hold
+   the CPU's **elapsed** cycle counter advances, but not the instruction or bus.
+2. One `Cartridge::clockCpu()` to the owned mapper.
+3. One `IApu::clockCpu()`.
+4. `IPpu::clockDot(cartridge)` as many times as the region's integer phase gives:
+   exactly three for NTSC, three or four for PAL (see [the region clock](region-timing.md)).
+5. The PPU's logically active NMI level is sent to the CPU **after every dot**,
+   not just after the third. Thus a short active/inactive
+   pulse within the same CPU cycle is not lost. Mapper and APU IRQ are OR-combined as levels after
+   the peripheral phase and are available to the next CPU tick's polling.
 
-CPU-bussen kommer alltså före denna cykels mapper/APU/PPU-klockning.
-Buss-/registereffekter är synliga för dessa efterföljande periferisteg.
-A4:s CPU samplar de föregående cykelns insignalnivåer i början av sitt tick;
-periferifasens nya signaler kan inte retroaktivt ändra samma ticks pollning.
-NMI förblir flanklatchad och IRQ accepterad enligt A4:s instruktionsgränser.
-Fortsatta PPU/APU/DMA-timingtester får styra framtida finkorrigeringar av
-maskinordningen, inte frontendens callback eller väggklockan.
+The CPU bus thus comes before this cycle's mapper/APU/PPU clocking.
+Bus/register effects are visible to these subsequent peripheral steps.
+A4's CPU samples the previous cycle's input levels at the start of its tick;
+the peripheral phase's new signals cannot retroactively change the same tick's polling.
+NMI remains edge-latched and IRQ accepted according to A4's instruction boundaries.
+Further PPU/APU/DMA timing tests may drive future fine corrections of
+the machine order, not the frontend's callback or the wall clock.
 
-`MachineClocks` räknar verkliga scheduler-anrop till CPU/mapper/APU/PPU.
-Det finns ingen väggklocka, GL- eller ljudenhet i denna kärna. Vid vanliga
-körningar matchar CPU:ns absoluta cykeltal maskinens `cpuCycles`, även under
-hold. A5:s **explicita testinitialisering** kan rebasa CPU-spårets tidsstämpel
-från första referensraden; den skriver inte om periferiernas verkliga
-klockhistorik. Budgetdifferenserna i referensrunnern förblir oförändrade.
+`MachineClocks` counts actual scheduler calls to CPU/mapper/APU/PPU.
+There is no wall clock, GL or audio device in this core. In ordinary
+runs the CPU's absolute cycle count matches the machine's `cpuCycles`, even during
+hold. A5's **explicit test initialization** can rebase the CPU trace's timestamp
+from the first reference line; it does not rewrite the peripherals' actual
+clock history. The budget differences in the reference runner remain unchanged.
 
-## Kallstart, reset och stall
+## Cold start, reset and stall
 
-Maskinens konstruktor ansluter kassetten, anropar `Cpu::beginColdStart()` och
-kör sedan **sju ordinarie `tickCpuCycle()`**. Inte ens reset får hoppa över
-mapper/APU/PPU-klockningen. Efter konstruktion:
+The machine's constructor connects the cartridge, calls `Cpu::beginColdStart()` and
+then runs **seven ordinary `tickCpuCycle()`**. Not even reset may skip
+the mapper/APU/PPU clocking. After construction:
 
 ```text
-CPU-cykler = 7, mapper-klockor = 7, APU-klockor = 7, PPU-dots = 21
-SP = FD, PC från FFFC/FFFD, första instruktionsspår har CYC = 7
+CPU cycles = 7, mapper clocks = 7, APU clocks = 7, PPU dots = 21
+SP = FD, PC from FFFC/FFFD, first instruction trace has CYC = 7
 ```
 
-`Cpu::start()` finns kvar för rena CPU-komponenttester och använder samma
-resetmikrosteg; `Machine` använder inte en intern sjucykelloop som skulle
-kringgå dess periferier. Varm `requestReset()` nollställer inte maskintid eller
-kassett-RAM. Endast CPU-resetsekvensen är här implementerad; verkliga
-PPU/APU-resetregister finns inte ännu.
+`Cpu::start()` remains for pure CPU component tests and uses the same
+reset microsteps; `Machine` does not use an internal seven-cycle loop that would
+bypass its peripherals. A warm `requestReset()` does not reset machine time or
+cartridge RAM. Only the CPU reset sequence is implemented here; real
+PPU/APU reset registers do not exist yet.
 
-`stallCpuCycles(n)` adderar en kontrollerad scheduler-hold. Överflöde är ett
-fel. Under hold fortsätter mapper/APU/PPU och signalerna, och CPU:ns elapsed
-cycle ökar, medan PC, register och partiellt instruktionssteg hålls kvar.
-Detta är **inte RDY, OAM-DMA eller DMC-DMA**: inga DMA-överföringar eller
-stallrelaterade dummy-bussläsningar hittas på. Denna testbara seam ersätts/
-kopplas till den riktiga DMA-arbitreringen i C3/E2.
+`stallCpuCycles(n)` adds a controlled scheduler hold. Overflow is an
+error. During hold the mapper/APU/PPU and the signals continue, and the CPU's elapsed
+cycle increases, while PC, registers and the partial instruction step are held.
+This is **not RDY, OAM DMA or DMC DMA**: no DMA transfers or
+stall-related dummy bus reads are made up. This testable seam will be replaced by/
+connected to the real DMA arbitration in C3/E2.
 
-1000 extra CPU-cykler efter kallstart ger alltså totalsiffrorna **1007 / 1007 /
-1007 / 3021**; skillnaden är exakt **1000 / 1000 / 1000 / 3000**. Samma differens
-bevisas med 1000 hold-cykler mitt i LDA, utan någon extra CPU-bussåtkomst.
+1000 extra CPU cycles after cold start thus give the totals **1007 / 1007 /
+1007 / 3021**; the difference is exactly **1000 / 1000 / 1000 / 3000**. The same difference
+is proven with 1000 hold cycles in the middle of LDA, without any extra CPU bus access.
 
-## Vad som uttryckligen bara är testdubblar
+## What is explicitly only test doubles
 
-Standardperiferierna heter `PpuClockCounter` och `ApuClockCounter`. De räknar
-anrop men emulerar **inte** raster, vblank, paletter, ljud eller register.
-De genererar ingen NMI/IRQ, framebuffer eller färdig frame. Gamla
-`ppu.h`-/`apu.h`-prototyper används inte som en låtsad spelmaskin.
+The default peripherals are called `PpuClockCounter` and `ApuClockCounter`. They count
+calls but do **not** emulate raster, vblank, palettes, audio or registers.
+They generate no NMI/IRQ, framebuffer or finished frame. The old
+`ppu.h`/`apu.h` prototypes are not used as a pretend game machine.
 
-`runUntilFrame(maxCycles)` kör samma scheduler tills PPU-portens publicerade
-`frameNumber()` ändras; det returnerar `false` vid budgetgränsen. Nollbudget
-avancerar ingenting. Med standardräknaren returneras alltid `false`, aldrig en
-påhittad frame efter ett beräknat antal cykler. Testsviten injicerar namngivna
-testdubblar som publicerar ett känt frame-/NMI-/IRQ-event för att bevisa
-kontraktet och ordningen, även när CPU hålls.
+`runUntilFrame(maxCycles)` runs the same scheduler until the PPU port's published
+`frameNumber()` changes; it returns `false` at the budget limit. A zero budget
+advances nothing. With the default counter it always returns `false`, never a
+made-up frame after a computed number of cycles. The test suite injects named
+test doubles that publish a known frame/NMI/IRQ event to prove
+the contract and the order, even when the CPU is held.
 
-Kvar i följande rutor:
+Remaining in the following boxes:
 
-- ~~**B2**~~: klar, se [CPU-bussens adresskarta](cpu-bus-map.md).
-- **B3/B4:** riktiga mapper 69-banker och FME-7-IRQ, inte testdubbelns flagga.
-- ~~**B6**~~: klar, se [regionklockan](region-timing.md).
-- **C:** riktiga PPU-register/minne, raster, publicerade spelbilder och OAM-DMA.
-- **E:** riktig APU, frame-/DMC-IRQ, samplehämtning, ljud och DMA-samspel.
-- **D1:** webb/native som visar dessa riktiga frames i stället för diagnostik.
+- ~~**B2**~~: done, see [the CPU bus address map](cpu-bus-map.md).
+- **B3/B4:** real mapper 69 banks and FME-7 IRQ, not the test double's flag.
+- ~~**B6**~~: done, see [the region clock](region-timing.md).
+- **C:** real PPU registers/memory, raster, published game frames and OAM DMA.
+- **E:** real APU, frame/DMC IRQ, sample fetching, audio and DMA interaction.
+- **D1:** web/native showing these real frames instead of diagnostics.
 
-## Tester och verifierat resultat
+## Tests and verified results
 
-`test/cartridge_test.cpp` har fem fall med oberoende bytes för PRG-/CHR-ägande,
-NROM16/32, CHR-ROM/RAM, RAM-ändpunkter, CIRAM-regeln och uttryckliga fel.
-`test/machine_test.cpp` har elva fall med injicerade, ägda testdubblar. De
-kontrollerar verkliga anropsräknare (inte bara maskinens egna summor), kall/varm
-reset, exakt `bus → mapper → APU → PPU×3`, 1000 aktiva och 1000 hållna cykler,
-partiell instruktion, side-effect-free peek, kort NMI-puls mellan dots,
-kombinerade mapper/APU-IRQ och bounded frame-kontraktet.
+`test/cartridge_test.cpp` has five cases with independent bytes for PRG/CHR ownership,
+NROM16/32, CHR-ROM/RAM, RAM endpoints, the CIRAM rule and explicit errors.
+`test/machine_test.cpp` has eleven cases with injected, owned test doubles. They
+check actual call counters (not just the machine's own totals), cold/warm
+reset, exactly `bus → mapper → APU → PPU×3`, 1000 active and 1000 held cycles,
+partial instruction, side-effect-free peek, a short NMI pulse between dots,
+combined mapper/APU IRQ and the bounded frame contract.
 
-- Huvudlös Debug, strikt GCC 12.2 och strikt SDK-native-Clang: CTest **17/17**.
-- Flaggor: `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
-  Inga nya produktionsvarningar. Äldre tabell/testvarningar och mls-makrots
-  oanvända `this`-capture är kvar; `clang-tidy` saknas.
-- A1-spåret och ASM3:s verkliga CLI-boot är kvar och gröna.
-- A5 återkörd via **nya Machine**: riktiga nestest matchar fortfarande
-  **5003** officiella rader + gränsraden före `$04`, **14572** programcykler.
-  Alla **16 OFFICIAL_ONLY fristående NROM-deltester** i Blargg instr_test-v5
-  passerar med exakt samma cykelantal som [A5-resultatet](cpu-reference-checks.md).
-  Endast lokala ignorerade externa kopior används, ingen sådan data i Git/CI.
-- Emscripten bygger hela webbfrontenden. Alla **15 C++-sviter** passerar som
-  WASM i Node, inklusive machine/cartridge och boot av eget CLI-genererat ROM.
-  Detta är inte browser-/PPU-/APU-/spelacceptans.
+- Headless Debug, strict GCC 12.2 and strict SDK native Clang: CTest **17/17**.
+- Flags: `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
+  No new production warnings. Older table/test warnings and the mls macro's
+  unused `this` capture remain; `clang-tidy` is missing.
+- The A1 trace and ASM3's real CLI boot remain and are green.
+- A5 rerun via **the new Machine**: real nestest still matches
+  **5003** official lines + the boundary line before `$04`, **14572** program cycles.
+  All **16 OFFICIAL_ONLY standalone NROM subtests** in Blargg instr_test-v5
+  pass with exactly the same cycle count as [the A5 result](cpu-reference-checks.md).
+  Only local ignored external copies are used, no such data in Git/CI.
+- Emscripten builds the whole web frontend. All **15 C++ suites** pass as
+  WASM in Node, including machine/cartridge and boot of a custom CLI-generated ROM.
+  This is not browser/PPU/APU/game acceptance.
 
-Aktuellt samlat WASM-testkommando efter native CTest genererat eget ROM:
+Current combined WASM test command after native CTest has generated the custom ROM:
 
 ```sh
 emcmake cmake -S . -B build/wasm -DMATNES_BUILD_GUI=OFF \
@@ -167,4 +167,4 @@ em++ -std=c++20 -fexceptions -sENVIRONMENT=node -sEXIT_RUNTIME=1 \
 node build/wasm/core-tests.cjs
 ```
 
-B2 levererades separat; se [cpu-bus-map.md](cpu-bus-map.md).
+B2 was delivered separately; see [cpu-bus-map.md](cpu-bus-map.md).
