@@ -75,3 +75,21 @@ foreach(args IN ITEMS "--frames;2" "--ppm;x.ppm" "--frames;0;--ppm;x.ppm" "--fra
         message(FATAL_ERROR "Expected frames failure for ${args}, got ${status}")
     endif()
 endforeach()
+# --hold/--hold2 F1-F2:BUTTONS (frames only).
+execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 2 --ppm "${ppm}" --hold 1-2:start,b --hold2 2-2:left
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE summary TIMEOUT 10)
+if(NOT status EQUAL 0)
+    message(FATAL_ERROR "frames with --hold failed: ${summary}")
+endif()
+foreach(args IN ITEMS "--hold;2-1:a" "--hold;1-2:" "--hold;1-2:jump" "--hold;1:a" "--hold;0-2:a" "--hold;x-2:a")
+    execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 2 --ppm "${ppm}" ${args}
+        RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
+    if(NOT status EQUAL 1)
+        message(FATAL_ERROR "Expected --hold failure for ${args}, got ${status}")
+    endif()
+endforeach()
+execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --hold 1-2:a
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
+if(NOT status EQUAL 1)
+    message(FATAL_ERROR "--hold must be rejected outside frames")
+endif()

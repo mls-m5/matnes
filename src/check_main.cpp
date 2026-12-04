@@ -4,6 +4,7 @@
 #include "board_profile.h"
 #include "debug_tools.h"
 
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +12,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 uint64_t positiveNumber(std::string_view text) {
@@ -121,14 +124,57 @@ int runDebugCommand(matnes::Machine &machine, const RunRequest &request, matnes:
     return result.stop == matnes::DebugRunResult::Stop::Timeout ? 1 : 0;
 }
 
+// --hold F1-F2:a,start: buttons held while pictures F1..F2 (1-based) are emulated.
+struct Hold {
+    uint64_t first = 0;
+    uint64_t last = 0;
+    unsigned port = 0;
+    uint8_t mask = 0;
+};
+Hold parseHold(std::string_view text, unsigned port) {
+    const auto colon = text.find(':');
+    const auto dash = text.find('-');
+    if (colon == std::string_view::npos || dash == std::string_view::npos || dash > colon) {
+        throw std::invalid_argument("--hold expects F1-F2:BUTTONS");
+    }
+    Hold hold{positiveNumber(text.substr(0, dash)), positiveNumber(text.substr(dash + 1, colon - dash - 1)), port, 0};
+    if (hold.last < hold.first) throw std::invalid_argument("--hold frame range is reversed");
+    std::string_view names = text.substr(colon + 1);
+    while (!names.empty()) {
+        const auto comma = names.find(',');
+        const std::string_view name = names.substr(0, comma);
+        static constexpr std::pair<std::string_view, uint8_t> table[] = {
+            {"a", matnes::button::a}, {"b", matnes::button::b}, {"select", matnes::button::select},
+            {"start", matnes::button::start}, {"up", matnes::button::up}, {"down", matnes::button::down},
+            {"left", matnes::button::left}, {"right", matnes::button::right}};
+        bool known = false;
+        for (const auto &[label, bit] : table) {
+            if (label == name) {
+                hold.mask = static_cast<uint8_t>(hold.mask | bit);
+                known = true;
+            }
+        }
+        if (!known) throw std::invalid_argument("unknown button: " + std::string(name));
+        names = comma == std::string_view::npos ? std::string_view{} : names.substr(comma + 1);
+    }
+    if (hold.mask == 0) throw std::invalid_argument("--hold needs at least one button");
+    return hold;
+}
+
 // Run N published pictures and save the last one as binary PPM (P6, 256x240).
 // Budget: two NTSC/PAL frames of CPU cycles per requested picture.
-int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path) {
+int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path, const std::vector<Hold> &holds) {
     const auto *ppu = dynamic_cast<const matnes::NesPpu *>(&machine.ppuClock());
     if (!ppu) throw std::logic_error("frames requires the NES PPU");
     constexpr uint64_t budgetPerFrame = 2 * 33248;
     const uint64_t start = machine.clocks().cpuCycles;
     for (uint64_t frame = 0; frame < frames; ++frame) {
+        std::array<uint8_t, 2> held{};
+        for (const Hold &hold : holds) {
+            if (frame + 1 >= hold.first && frame + 1 <= hold.last) held[hold.port] |= hold.mask;
+        }
+        machine.setButtons(0, held[0]);
+        machine.setButtons(1, held[1]);
         if (!machine.runUntilFrame(budgetPerFrame)) {
             std::cerr << "TIMEOUT: no picture published within " << budgetPerFrame << " CPU cycles\n";
             return 1;
@@ -167,6 +213,7 @@ int main(int argc, char **argv) {
         std::optional<uint64_t> prgRamKiB;
         uint64_t frames = 0;
         std::string_view ppmPath;
+        std::vector<Hold> holds;
         RunRequest run;
         bool debugPort = false;
         for (int i = 2; i < argc; i += 2) {
@@ -179,7 +226,9 @@ int main(int argc, char **argv) {
                 throw std::invalid_argument("missing option value");
             }
             const std::string_view value(argv[i + 1]);
-            if (option == "--symbols" && run.symbolPath.empty()) {
+            if (option == "--hold" || option == "--hold2") {
+                holds.push_back(parseHold(value, option == "--hold2" ? 1u : 0u));
+            } else if (option == "--symbols" && run.symbolPath.empty()) {
                 run.symbolPath = value;
             } else if (option == "--break" && run.breakAt.empty()) {
                 run.breakAt = value;
@@ -235,8 +284,8 @@ int main(int argc, char **argv) {
             }
         } else if (romPath.empty() || maxCycles == 0) {
             throw std::invalid_argument("--rom and --max-cycles are required");
-        } else if (frames != 0 || !ppmPath.empty()) {
-            throw std::invalid_argument("--frames and --ppm belong to the frames command");
+        } else if (frames != 0 || !ppmPath.empty() || !holds.empty()) {
+            throw std::invalid_argument("--frames, --ppm and --hold belong to the frames command");
         }
         if (command == "blargg" && (haveInstructions || !referencePath.empty() || !testMode.empty())) {
             throw std::invalid_argument("blargg does not accept trace/reference/test-mode options");
@@ -268,7 +317,7 @@ int main(int argc, char **argv) {
         if (command == "run") return runDebugCommand(machine, run, debugPort ? &port : nullptr);
         if (debugPort) machine.observeBus(&port);
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
-        if (command == "frames") return runFrames(machine, frames, std::string(ppmPath));
+        if (command == "frames") return runFrames(machine, frames, std::string(ppmPath), holds);
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
             if (!reference) throw std::runtime_error("cannot open reference file");

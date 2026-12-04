@@ -2,6 +2,7 @@
 
 #include "cartridge.h"
 #include "timing_profile.h"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -37,6 +38,12 @@ public:
     virtual uint8_t readStatus() = 0;
     virtual uint8_t peekStatus() const = 0;
 };
+// Standard pad button mask, in the order the pad shifts them out.
+namespace button {
+inline constexpr uint8_t a = 0x01, b = 0x02, select = 0x04, start = 0x08;
+inline constexpr uint8_t up = 0x10, down = 0x20, left = 0x40, right = 0x80;
+} // namespace button
+
 // The two controller ports. Only D0..D4 are driven; D5..D7 stay open bus.
 class IControllerPorts {
 public:
@@ -44,6 +51,43 @@ public:
     virtual void writeStrobe(uint8_t value) = 0; // CPU write to $4016.
     virtual uint8_t read(unsigned port) = 0;     // port 0 = $4016, 1 = $4017.
     virtual uint8_t peek(unsigned port) const = 0;
+    // Frontends only set the held buttons (button::* mask) per port.
+    virtual void setButtons(unsigned port, uint8_t mask) = 0;
+};
+
+// Two standard NES pads (4021 shift registers). While strobe is high the
+// register reloads continuously, so reads return A; high->low latches the
+// buttons. Each read shifts out A,B,Select,Start,Up,Down,Left,Right, then 1s.
+class StandardControllers final : public IControllerPorts {
+public:
+    void writeStrobe(uint8_t value) override {
+        _strobe = (value & 1u) != 0;
+        if (_strobe) reload();
+    }
+    uint8_t read(unsigned port) override {
+        port &= 1u;
+        if (_strobe) return static_cast<uint8_t>(_held[port] & 1u);
+        const auto bit = static_cast<uint8_t>(_shift[port] & 1u);
+        _shift[port] = static_cast<uint16_t>((_shift[port] >> 1) | 0x8000u); // Fill with 1s.
+        return bit;
+    }
+    uint8_t peek(unsigned port) const override {
+        port &= 1u;
+        return static_cast<uint8_t>((_strobe ? _held[port] : _shift[port]) & 1u);
+    }
+    void setButtons(unsigned port, uint8_t mask) override {
+        _held[port & 1u] = mask;
+        if (_strobe) reload();
+    }
+    uint8_t held(unsigned port) const { return _held[port & 1u]; }
+private:
+    void reload() {
+        // Bits beyond the eighth read back as 1 (the serial input is pulled high).
+        for (unsigned p = 0; p < 2; ++p) _shift[p] = static_cast<uint16_t>(0xff00u | _held[p]);
+    }
+    bool _strobe = false;
+    std::array<uint8_t, 2> _held{};
+    std::array<uint16_t, 2> _shift{0xffff, 0xffff};
 };
 // Write to $4014. The real transfer and its CPU stall belong to C3.
 class IOamDmaPort {
@@ -92,6 +136,7 @@ public:
     void writeStrobe(uint8_t value) override { strobes.push_back(value); }
     uint8_t read(unsigned port) override { reads.push_back(port); return 0; }
     uint8_t peek(unsigned) const override { return 0; }
+    void setButtons(unsigned, uint8_t) override {}
     std::vector<uint8_t> strobes;
     std::vector<unsigned> reads;
 };

@@ -1,0 +1,71 @@
+#include "machine.h"
+#include "mls-unit-test/unittest.h"
+
+#include <vector>
+
+namespace {
+using namespace matnes;
+
+std::vector<uint8_t> readBits(StandardControllers &pads, unsigned port, unsigned count) {
+    std::vector<uint8_t> bits;
+    for (unsigned i = 0; i < count; ++i) bits.push_back(pads.read(port));
+    return bits;
+}
+
+cartrige::RomData nrom(const std::vector<uint8_t> &code) {
+    cartrige::RomData rom;
+    rom.progRomData.assign(cartrige::romUnits, 0);
+    for (std::size_t i = 0; i < code.size(); ++i) rom.progRomData[i] = static_cast<char>(code[i]);
+    rom.progRomData[0x3ffc] = 0x00;
+    rom.progRomData[0x3ffd] = static_cast<char>(0xc0);
+    return rom;
+}
+}
+
+TEST_SUIT_BEGIN(Controller)
+
+TEST_CASE("B+Start latched on strobe high->low shift out 0,1,0,1,0,0,0,0 then 1, even if released") {
+    StandardControllers pads;
+    pads.setButtons(0, button::b | button::start);
+    pads.writeStrobe(1);
+    pads.writeStrobe(0);
+    pads.setButtons(0, 0); // Released after the latch: no effect on this read-out.
+    EXPECT_TRUE((readBits(pads, 0, 9) == std::vector<uint8_t>{0, 1, 0, 1, 0, 0, 0, 0, 1}));
+    EXPECT_EQ(pads.read(0), 1);
+}
+
+TEST_CASE("While strobe is high every read returns the current A button") {
+    StandardControllers pads;
+    pads.writeStrobe(1);
+    EXPECT_TRUE((readBits(pads, 0, 3) == std::vector<uint8_t>{0, 0, 0}));
+    pads.setButtons(0, button::a);
+    EXPECT_TRUE((readBits(pads, 0, 3) == std::vector<uint8_t>{1, 1, 1}));
+    EXPECT_EQ(pads.peek(0), 1);
+}
+
+TEST_CASE("Ports are independent and peek never shifts") {
+    StandardControllers pads;
+    pads.setButtons(0, button::right);
+    pads.setButtons(1, button::a | button::up);
+    pads.writeStrobe(1);
+    pads.writeStrobe(0);
+    EXPECT_EQ(pads.peek(1), 1);
+    EXPECT_EQ(pads.peek(1), 1);
+    EXPECT_TRUE((readBits(pads, 1, 8) == std::vector<uint8_t>{1, 0, 0, 0, 1, 0, 0, 0}));
+    EXPECT_TRUE((readBits(pads, 0, 8) == std::vector<uint8_t>{0, 0, 0, 0, 0, 0, 0, 1}));
+}
+
+TEST_CASE("Through the CPU bus: $4016 strobe, eight $4016 reads with open-bus upper bits") {
+    // LDA #1; STA $4016; LDA #0; STA $4016; then LDA $4016 / STA $10,X eight times.
+    std::vector<uint8_t> code = {0xa9, 0x01, 0x8d, 0x16, 0x40, 0xa9, 0x00, 0x8d, 0x16, 0x40, 0xa2, 0x00};
+    const std::vector<uint8_t> loop = {0xad, 0x16, 0x40, 0x95, 0x10, 0xe8, 0xe0, 0x08, 0xd0, 0xf6}; // at $C00C
+    code.insert(code.end(), loop.begin(), loop.end());
+    code.insert(code.end(), {0x4c, 0x16, 0xc0}); // JMP $C016
+    Machine machine(nrom(code));
+    machine.setButtons(0, button::b | button::start);
+    for (int i = 0; i < 400; ++i) machine.tickCpuCycle();
+    const std::vector<uint8_t> expected = {0x40, 0x41, 0x40, 0x41, 0x40, 0x40, 0x40, 0x40};
+    for (uint16_t i = 0; i < 8; ++i) EXPECT_EQ(machine.peek(static_cast<uint16_t>(0x10 + i)).value(), expected[i]);
+}
+
+TEST_SUIT_END

@@ -54,6 +54,8 @@ public:
     const IPpu &ppuClock() const { return *_ppu; }
     const IApu &apuClock() const { return *_apu; }
     const IControllerPorts &controllers() const { return *_controllers; }
+    // The only input path for frontends and replays: held buttons per port.
+    void setButtons(unsigned port, uint8_t mask) { _controllers->setButtons(port, mask); }
     // Last page written to $4014 (stays after the transfer, for diagnostics).
     std::optional<uint8_t> pendingOamDmaPage() const { return _oamDma.page; }
     // True while OAM DMA holds the CPU (halt, alignment, 256 get/put pairs).

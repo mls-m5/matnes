@@ -36,7 +36,7 @@ Machine::Machine(DefaultParts parts)
 
 namespace {
 std::unique_ptr<IControllerPorts> orDefault(std::unique_ptr<IControllerPorts> controllers) {
-    return controllers ? std::move(controllers) : std::make_unique<ControllerPortsCounter>();
+    return controllers ? std::move(controllers) : std::make_unique<StandardControllers>();
 }
 }
 

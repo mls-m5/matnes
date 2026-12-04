@@ -120,6 +120,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             ppu_registers
             ppu_render
             ppu_sprites
+            controller
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

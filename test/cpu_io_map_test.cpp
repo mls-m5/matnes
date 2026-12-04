@@ -60,6 +60,7 @@ public:
     void writeStrobe(uint8_t value) override { strobes.push_back(value); }
     uint8_t read(unsigned port) override { reads.push_back(port); return 0xff; } // Upper bits must be masked.
     uint8_t peek(unsigned) const override { return 0xff; }
+    void setButtons(unsigned, uint8_t) override {}
     std::vector<uint8_t> strobes;
     std::vector<unsigned> reads;
 };
