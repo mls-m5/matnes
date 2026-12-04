@@ -346,14 +346,14 @@ void EmulatorSession::setDebugging(bool enabled) {
     }
 }
 
-int EmulatorSession::advance(double nowSeconds) {
+int EmulatorSession::advance(double nowSeconds, int limit) {
     if (!_machine || _paused) return 0;
     const int due = _pacer.picturesFor(nowSeconds);
     // Locked mode runs emulated time at the display's pace: resample audio
     // to that speed so it neither starves nor piles up.
     if (_audio) _audio->setSpeed(_pacer.locked() ? _pacer.rate() / matnes::picturesPerSecond(_machine->timing()) : 1.0);
     int done = 0;
-    while (done < due && stepPicture()) ++done;
+    while (done < due && done < limit && stepPicture()) ++done;
     return done;
 }
 

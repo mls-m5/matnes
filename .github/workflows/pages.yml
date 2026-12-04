@@ -25,6 +25,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0 # git describe needs the v* tags for the version.
           persist-credentials: false
 
       - name: Configure GitHub Pages
@@ -52,6 +53,7 @@ jobs:
 
           async function smokeTest() {
             const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
+            assert.match(wasm.UTF8ToString(wasm._matnes_version()), /^\d+\.\d+\.\d+\.([0-9a-f]+(-dirty)?|unknown)$/);
             // A1 through the web API: 60 Hz (NTSC), PAL and board-profile choices.
             const rom = fs.readFileSync(site + 'examples/ram-smoke.nes');
             const ptr = wasm._malloc(rom.length);

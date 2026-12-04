@@ -1,3 +1,5 @@
+#include "matnes_version.h"
+#include <cstdio>
 #include "assembler_rom.h"
 #include "symbols.h"
 
@@ -50,6 +52,10 @@ void saveAtomically(const matnes::cartrige::RomData &rom, const fs::path &destin
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::printf("matnes-asm %s\n", matnes::version);
+        return 0;
+    }
     try {
         const std::string usage = "usage: matnes-asm INPUT.asm -o OUTPUT.nes [--nrom 128|256 | --fme7 PRG_KIB] [--chr TILES.chr] "
                                   "[--mirroring horizontal|vertical] [--symbols FILE.sym]";

@@ -10,7 +10,7 @@ namespace matnes {
 // Versioned savestate file: "MNSS", u16 format version, u32 PRG+CHR CRC32 of
 // the cartridge, u8 region, then the machine's tagged sections (see
 // Machine::saveState). All integers little endian.
-inline constexpr uint16_t savestateVersion = 4; // 2: DMC (E2); 3: DMC timer in APU cycles; 4: unified DMA.
+inline constexpr uint16_t savestateVersion = 5; // 2: DMC (E2); 3: DMC timer in APU cycles; 4: unified DMA; 5: PPU $2007 read cooldown.
 
 std::string saveMachineState(const Machine &machine);
 // Wrong ROM, region, version or malformed data throws StateError and leaves
@@ -21,6 +21,7 @@ struct SavestateInfo {
     uint16_t version = 0;
     uint32_t romCrc = 0;
     Region region = Region::Ntsc;
+    std::string writer;                                    // Informational "INFO" section: matnes version.
     std::vector<std::pair<std::string, uint32_t>> sections; // Tag and byte length.
 };
 SavestateInfo inspectSavestate(std::string_view state);

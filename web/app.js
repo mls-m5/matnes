@@ -462,6 +462,7 @@ async function init() {
         status.textContent = "WebAssembly kunde inte starta: " + error.message;
         return;
     }
+    byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version());
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     window.addEventListener("resize", resizeScreen);
     resizeScreen();
