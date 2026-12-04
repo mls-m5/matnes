@@ -96,10 +96,23 @@ the title into stage 1) shows mixer values $38/$F8 only (noise off),
 volumes 0-11 without the envelope bit, and the envelope registers written
 once at start: the envelope generator is not implemented.
 
-The level of a 5B channel at volume 15 (`Sunsoft5bAudio::channelScale`,
-0.15, about one 2A03 pulse at volume 15) is an estimate. In the title and
-stage 1 the 5B part has about 1/9 of the APU's RMS. Calibrate it against
-a hardware recording in G.
+**Level (an estimate, no hardware figure).** One 5B channel at volume 15
+is `Sunsoft5bAudio::channelScale` = 1.2 on the APU mix scale (a 2A03 pulse
+at volume 15 is 0.149), times the user's **expansion audio level**
+(default 1.0, range 0-2): `EmulatorSession::setExpansionLevel`,
+`matnes-check --exp-level`, and the frontends' settings. The default
+puts the 5B voices of Gimmick! (Japan) about level with the APU part
+(RMS over the title and stage 1 music, `--wav-mix 5b` / `apu`):
+
+| `--exp-level` | 5B RMS title / stage | APU RMS title / stage | Full mix peak |
+|---|---|---|---|
+| 1.0 | 0.072 / 0.066 | 0.078 / 0.075 | 0.94, no clipping |
+| 2.0 | 0.144 / 0.131 | 0.078 / 0.075 | clips |
+
+The volume curve is the 5B's: 3 dB per step, so volume 11 (the game's
+loudest) is -12 dB and volume 5 is -30 dB below 15. Quiet notes are quiet
+by design, not lost in the mixer; the level setting raises them with the
+rest. The owner judges the balance by ear.
 
 `matnes-check frames ... --wav OUT.wav --wav-mix all|apu|5b` writes the
 full mix, the APU alone (5B muted) or the 5B alone.

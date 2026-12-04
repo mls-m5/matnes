@@ -223,6 +223,10 @@ void EmulatorSession::startAudio() {
     _machine->setCycleListener(&_audioTap);
 }
 
+void EmulatorSession::setExpansionLevel(float level) {
+    _audioTap.expansionLevel = std::clamp(level, 0.0f, audio::maxExpansionLevel);
+}
+
 void EmulatorSession::setAudioRate(unsigned sampleRate) {
     _sampleRate = sampleRate;
     startAudio();

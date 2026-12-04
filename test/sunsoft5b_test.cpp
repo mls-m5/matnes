@@ -1,4 +1,5 @@
 #include "cartridge.h"
+#include "emulator_session.h"
 #include "mapper69.h"
 #include "sunsoft5b.h"
 #include "mls-unit-test/unittest.h"
@@ -156,6 +157,17 @@ TEST_CASE("5B savestates round-trip; FME-7 savestates keep their size") {
     StateWriter plainState;
     plain.saveState(plainState);
     EXPECT_TRUE(plainState.data().size() < saved.data().size());
+}
+
+TEST_CASE("The expansion audio level is a clamped session setting, 1.0 by default") {
+    EmulatorSession session;
+    EXPECT_TRUE(session.expansionLevel() == audio::defaultExpansionLevel);
+    session.setExpansionLevel(0.5f);
+    EXPECT_TRUE(session.expansionLevel() == 0.5f);
+    session.setExpansionLevel(9.0f);
+    EXPECT_TRUE(session.expansionLevel() == audio::maxExpansionLevel);
+    session.setExpansionLevel(-1.0f);
+    EXPECT_TRUE(session.expansionLevel() == 0.0f);
 }
 
 TEST_SUIT_END

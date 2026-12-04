@@ -27,9 +27,11 @@ namespace matnes {
 class Sunsoft5bAudio {
 public:
     // Output of one channel at volume 15, on the APU mix scale (a 2A03
-    // pulse at volume 15 is about 0.149). An estimate until G compares it
-    // with hardware recordings.
-    static constexpr float channelScale = 0.15f;
+    // pulse at volume 15 is about 0.149). An estimate, no hardware figure:
+    // chosen so that Gimmick! (Japan)'s 5B voices, which use volumes 0-11,
+    // have about the APU part's RMS at expansion level 1.0. The user scales
+    // it with the expansion audio level (audio_output.h).
+    static constexpr float channelScale = 1.2f;
 
     void writeSelect(uint8_t value) { _select = value; }
     void writeData(uint8_t value);
