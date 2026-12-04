@@ -90,6 +90,14 @@ public:
         return value;
     }
 
+    // Debugger write to internal RAM only (RAM search value locks). Not a bus
+    // cycle: no observer, no open-bus change, no device sees it.
+    constexpr bool pokeRam(uint16_t address, uint8_t value) {
+        if (address >= _ram.size() * 4) return false;
+        _ram.at(address % _ram.size()) = value;
+        return true;
+    }
+
     constexpr std::optional<uint8_t> peek(uint16_t address) const {
         if (address < _ram.size() * 4) {
             return _ram.at(address % _ram.size());

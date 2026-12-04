@@ -1,7 +1,10 @@
+#include "debug_view.h"
 #include "emulator_session.h"
+#include "nes_ppu.h"
 #include "screen_renderer.h"
 
 #include <SDL.h>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -18,6 +21,9 @@
 // Without a ROM the window shows the scrolling screen test pattern.
 // Keys: arrows, X = A, Z = B, Right Shift/Backspace = Select, Enter = Start,
 // P = pause, R = reset, Escape = quit. The first SDL game controller also works.
+// Debugger (DBG2): F1 opens/closes the debug window; F2 pause/continue,
+// F3 one instruction, F4 one picture; RAM search: F6 new search, F7 increased,
+// F8 decreased, F9 changed, F10 unchanged.
 
 namespace {
 
@@ -70,6 +76,7 @@ struct Options {
     std::optional<std::string> rom;
     matnes::RegionMode region = matnes::RegionMode::Hz60;
     uint64_t exitAfter = 0;
+    std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
 };
 
 Options parse(int argc, char **argv) {
@@ -82,6 +89,8 @@ Options parse(int argc, char **argv) {
             else if (value == "pal") options.region = matnes::RegionMode::Pal50;
             else if (value == "profile") options.region = matnes::RegionMode::Profile;
             else throw std::invalid_argument("--region must be 60hz, pal or profile");
+        } else if (arg == "--debug-snapshot" && i + 1 < argc) {
+            options.debugSnapshot = std::string(argv[++i]);
         } else if (arg == "--exit-after" && i + 1 < argc) {
             options.exitAfter = std::stoull(argv[++i]);
             if (options.exitAfter == 0) throw std::invalid_argument("--exit-after needs a positive count");
@@ -92,6 +101,107 @@ Options parse(int argc, char **argv) {
         }
     }
     return options;
+}
+
+// The debugger window: a software SDL_Renderer showing one composed image.
+class DebugWindow {
+public:
+    static constexpr int width = 1088, height = 800;
+    DebugWindow()
+        : _window(SDL_CreateWindow("matnes – debugger", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height,
+                                   SDL_WINDOW_RESIZABLE),
+                  SDL_DestroyWindow),
+          _renderer(_window ? SDL_CreateRenderer(_window.get(), -1, SDL_RENDERER_SOFTWARE) : nullptr,
+                    SDL_DestroyRenderer),
+          _texture(_renderer ? SDL_CreateTexture(_renderer.get(), SDL_PIXELFORMAT_ABGR8888,
+                                                 SDL_TEXTUREACCESS_STREAMING, width, height)
+                             : nullptr,
+                   SDL_DestroyTexture) {
+        if (!_texture) throw std::runtime_error(SDL_GetError());
+    }
+    Uint32 id() const { return SDL_GetWindowID(_window.get()); }
+    void show(const matnes::debugview::Image &image) {
+        SDL_UpdateTexture(_texture.get(), nullptr, image.rgba.data(), image.width * 4);
+        SDL_RenderClear(_renderer.get());
+        SDL_RenderCopy(_renderer.get(), _texture.get(), nullptr, nullptr);
+        SDL_RenderPresent(_renderer.get());
+    }
+private:
+    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> _window;
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> _renderer;
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> _texture;
+};
+
+void blit(matnes::debugview::Image &to, const matnes::debugview::Image &from, int x, int y, int scale) {
+    for (int row = 0; row < from.height * scale; ++row) {
+        for (int column = 0; column < from.width * scale; ++column) {
+            const auto o = static_cast<std::size_t>(((row / scale) * from.width + column / scale) * 4);
+            to.put(x + column, y + row, {from.rgba[o], from.rgba[o + 1], from.rgba[o + 2], 255});
+        }
+    }
+}
+
+// Read-only composition of every panel; never clocks the machine.
+matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const std::string &note) {
+    namespace dv = matnes::debugview;
+    dv::Image image(DebugWindow::width, DebugWindow::height);
+    const matnes::ScreenFrames::Pixel white{230, 230, 230, 255}, yellow{255, 220, 90, 255}, cyan{120, 220, 255, 255};
+    const matnes::Machine *machine = session.machine();
+    if (!machine) {
+        dv::drawText(image, 8, 8, "NO MACHINE", white);
+        return image;
+    }
+    const auto &ppu = dynamic_cast<const matnes::NesPpu &>(machine->ppuClock());
+    int y = 8;
+    const auto section = [&](const std::string &title, const std::string &text, const matnes::ScreenFrames::Pixel &c) {
+        dv::drawText(image, 8, y, title, yellow);
+        y += 10;
+        dv::drawText(image, 8, y, text, c);
+        y += 8 * static_cast<int>(std::count(text.begin(), text.end(), '\n') + 1) + 6;
+    };
+    section(std::string("CPU") + (session.paused() ? "  (PAUSED)" : ""), dv::cpuText(*machine), white);
+    section("PPU", dv::ppuText(ppu), white);
+    std::string mapper = dv::mapperText(*machine);
+    for (const char *key : {" CHR", " CIRAM", " IRQ"}) {
+        if (const auto at = mapper.find(key); at != std::string::npos) mapper[at] = '\n';
+    }
+    section("MAPPER", mapper, white);
+    section("APU", dv::apuText(*machine), white);
+    const auto ram = dv::readRam(*machine);
+    section("RAM $0000-$01FF ([..] CHANGED SINCE LAST PICTURE)", dv::ramText(ram, &session.previousRam(), 0, 512),
+            cyan);
+    std::string results;
+    const auto &search = session.ramSearch();
+    std::size_t shown = 0;
+    for (uint16_t address : search.candidates()) {
+        if (++shown > 24) break;
+        char line[16];
+        std::snprintf(line, sizeof line, "%04X=%02X  ", address, ram[address]);
+        results += line;
+        if (shown % 6 == 0) results += '\n';
+    }
+    section("RAM SEARCH: " + std::to_string(search.candidates().size()) + " CANDIDATES " + note, results, white);
+    std::string port = session.debugPortText();
+    if (port.size() > 240) port = port.substr(port.size() - 240);
+    section("DEBUG PORT $401B", port, white);
+
+    // OAM in four columns of 16 sprites.
+    dv::drawText(image, 8, y, "OAM (INDEX: Y TILE ATTR X)", yellow);
+    y += 10;
+    const std::string oam = dv::oamText(ppu);
+    for (int column = 0; column < 4; ++column) {
+        const std::size_t begin = static_cast<std::size_t>(column * 16 * 20);
+        dv::drawText(image, 8 + column * 132, y, oam.substr(begin, 16 * 20), white);
+    }
+
+    const int right = 560;
+    dv::drawText(image, right, 8, "PALETTE", yellow);
+    blit(image, dv::paletteSwatches(ppu, 16), right, 18, 1);
+    dv::drawText(image, right, 58, "PATTERN TABLES (PALETTE 0)", yellow);
+    blit(image, dv::patternTables(ppu, 0), right, 68, 2);
+    dv::drawText(image, right, 332, "NAMETABLES (RED = SCROLL WINDOW)", yellow);
+    blit(image, dv::nametables(ppu), right, 342, 1);
+    return image;
 }
 
 double seconds() {
@@ -131,6 +241,17 @@ int run(const Options &options) {
     matnes::ScreenRenderer renderer(shown);
     SDL_GameController *pad = nullptr;
     uint8_t keys = 0;
+    std::unique_ptr<DebugWindow> debugWindow;
+    if (options.debugSnapshot) session.setDebugging(true);
+    std::string searchNote;
+    double lastDebug = 0;
+    bool debugDirty = false;
+    const auto filterRam = [&](matnes::debugview::RamSearch::Filter filter, const char *name) {
+        if (!session.machine()) return;
+        session.ramSearch().filter(matnes::debugview::readRam(*session.machine()), filter);
+        searchNote = std::string("(LAST: ") + name + ")";
+        debugDirty = true;
+    };
 
     for (;;) {
         SDL_Event event;
@@ -140,12 +261,50 @@ int run(const Options &options) {
             case SDL_KEYDOWN:
                 if (event.key.keysym.sym == SDLK_ESCAPE) return 0;
                 if (event.key.repeat) break;
-                if (event.key.keysym.sym == SDLK_p) session.setPaused(!session.paused());
+                if (event.key.keysym.sym == SDLK_p || event.key.keysym.sym == SDLK_F2) {
+                    session.setPaused(!session.paused());
+                    debugDirty = true;
+                }
                 if (event.key.keysym.sym == SDLK_r) session.reset();
+                if (event.key.keysym.sym == SDLK_F1) {
+                    if (debugWindow) {
+                        debugWindow.reset();
+                    } else {
+                        debugWindow = std::make_unique<DebugWindow>();
+                        debugDirty = true;
+                    }
+                    session.setDebugging(debugWindow != nullptr);
+                }
+                if (event.key.keysym.sym == SDLK_F3 && session.loaded()) {
+                    session.setPaused(true);
+                    session.stepInstruction();
+                    debugDirty = true;
+                }
+                if (event.key.keysym.sym == SDLK_F4 && session.loaded()) {
+                    session.setPaused(true);
+                    session.stepPicture();
+                    debugDirty = true;
+                }
+                if (event.key.keysym.sym == SDLK_F6 && session.machine()) {
+                    session.ramSearch().start(matnes::debugview::readRam(*session.machine()));
+                    searchNote = "(NEW)";
+                    debugDirty = true;
+                }
+                if (event.key.keysym.sym == SDLK_F7) filterRam(matnes::debugview::RamSearch::Filter::Increased, "INCREASED");
+                if (event.key.keysym.sym == SDLK_F8) filterRam(matnes::debugview::RamSearch::Filter::Decreased, "DECREASED");
+                if (event.key.keysym.sym == SDLK_F9) filterRam(matnes::debugview::RamSearch::Filter::Changed, "CHANGED");
+                if (event.key.keysym.sym == SDLK_F10) filterRam(matnes::debugview::RamSearch::Filter::Unchanged, "UNCHANGED");
                 keys |= keyButton(event.key.keysym.sym);
                 break;
             case SDL_KEYUP: keys &= static_cast<uint8_t>(~keyButton(event.key.keysym.sym)); break;
             case SDL_WINDOWEVENT:
+                if (debugWindow && event.window.windowID == debugWindow->id()) {
+                    if (event.window.event == SDL_WINDOWEVENT_CLOSE) {
+                        debugWindow.reset();
+                        session.setDebugging(false);
+                    }
+                    break;
+                }
                 if (event.window.event == SDL_WINDOWEVENT_CLOSE) return 0;
                 if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) keys = 0; // No stuck buttons.
                 break;
@@ -171,10 +330,24 @@ int run(const Options &options) {
                 std::printf("pictures=%llu $0010=%02X %02X %02X %02X $6000=%02X\n",
                             static_cast<unsigned long long>(session.pictureNumber()), byte(0x10), byte(0x11),
                             byte(0x12), byte(0x13), byte(0x6000));
+                if (options.debugSnapshot) {
+                    const auto image = composeDebug(session, "");
+                    std::ofstream out(*options.debugSnapshot, std::ios::binary);
+                    out << "P6\n" << image.width << ' ' << image.height << "\n255\n";
+                    for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+                        out.write(reinterpret_cast<const char *>(&image.rgba[i]), 3);
+                    }
+                }
                 return 0;
             }
         } else {
             pattern.advance(matnes::ScreenTestPattern::Clock::now());
+        }
+        if (debugWindow && session.loaded() && (debugDirty || (!session.paused() && seconds() - lastDebug > 0.25))) {
+            lastDebug = seconds();
+            debugDirty = false;
+            debugWindow->show(composeDebug(session, searchNote));
+            SDL_GL_MakeCurrent(window.get(), context.get());
         }
         int width = 0, height = 0;
         SDL_GL_GetDrawableSize(window.get(), &width, &height);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "debug_tools.h"
+#include "debug_view.h"
 #include "machine.h"
 #include "screen_frames.h"
 
@@ -55,6 +57,18 @@ public:
     int advance(double nowSeconds);
     // Exactly one picture, ignoring time (tests, single stepping).
     bool stepPicture();
+    // Debugger single step: run CPU cycles until the next instruction boundary.
+    bool stepInstruction();
+
+    // DBG2: debugging adds a RAM snapshot per picture (for "changed since the
+    // last picture"), the debug port ($401B) text and RAM search locks.
+    // Views only read; none of this changes emulated timing.
+    void setDebugging(bool enabled);
+    bool debugging() const { return _debugging; }
+    const debugview::Ram &previousRam() const { return _previousRam; }
+    debugview::RamSearch &ramSearch() { return _ramSearch; }
+    const std::string &debugPortText() const { return _debugPort.text(); }
+    Machine *mutableMachine() { return _machine.get(); }
 
     // The single place between pictures where frontends may save or load
     // state, record input or fill a rewind buffer (ST3). Called after every
@@ -81,6 +95,11 @@ private:
     std::unique_ptr<Machine> _machine;
     FramePacer _pacer;
     PictureHook _betweenPictures;
+    bool _debugging = false;
+    debugview::Ram _previousRam{};
+    debugview::RamSearch _ramSearch;
+    DebugPort _debugPort;
+    void beforePicture();
     bool _paused = false;
     std::string _error;
     std::string _description;

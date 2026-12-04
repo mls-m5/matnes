@@ -1,5 +1,8 @@
 #include "mapper69.h"
 
+#include <iomanip>
+#include <sstream>
+
 #include <stdexcept>
 
 namespace matnes {
@@ -119,6 +122,26 @@ bool Fme7Mapper::ppuWrite(uint16_t address, uint8_t value) {
 
 uint8_t Fme7Mapper::ciramPage(uint16_t nametableAddress) const {
     return ciramPages[_mirroring][(nametableAddress >> 10) & 3u];
+}
+
+std::string Fme7Mapper::describeState() const {
+    static constexpr const char *mirroring[] = {"vertical [0,1,0,1]", "horizontal [0,0,1,1]", "one-screen [0,0,0,0]",
+                                                "one-screen [1,1,1,1]"};
+    std::ostringstream out;
+    out << "FME-7 cmd=" << static_cast<unsigned>(_command) << " $6000=";
+    if (_lowIsRam) {
+        out << (_ramEnabled ? "RAM" : "RAM(off)");
+    } else {
+        out << "PRG" << _lowPrgOffset / prgBankSize;
+    }
+    out << " PRG";
+    for (std::size_t offset : _prgOffset) out << ' ' << offset / prgBankSize;
+    out << " CHR";
+    for (std::size_t offset : _chrOffset) out << ' ' << offset / chrBankSize;
+    out << " CIRAM " << mirroring[_mirroring & 3u] << " IRQ $" << std::hex << std::uppercase << std::setw(4)
+        << std::setfill('0') << _counter << std::dec << (_counterEnabled ? " count" : " stop")
+        << (_irqEnabled ? " irq-on" : " irq-off") << (_irqPending ? " PENDING" : "");
+    return out.str();
 }
 
 void Fme7Mapper::clockCpu() {

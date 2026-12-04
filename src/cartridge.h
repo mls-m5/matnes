@@ -5,6 +5,7 @@
 #include "state_io.h"
 #include "loadnes.h"
 #include <memory>
+#include <string>
 
 namespace matnes {
 // CPU, PPU and timing contract shared by mapper implementations. The normal
@@ -21,6 +22,8 @@ public:
     // without state keep the default, which refuses.
     virtual void saveState(StateWriter &) const { throw StateError("this mapper does not support savestates"); }
     virtual void loadState(StateReader &) { throw StateError("this mapper does not support savestates"); }
+    // One-line, side-effect-free state summary for debugger panels.
+    virtual std::string describeState() const { return {}; }
 };
 
 constexpr uint8_t nromCiramPage(uint16_t address, bool vertical) {
@@ -57,6 +60,7 @@ public:
     bool irqPending() const { return _mapper->irqPending(); }
     void saveState(StateWriter &out) const { _mapper->saveState(out); }
     void loadState(StateReader &in) { _mapper->loadState(in); }
+    std::string describeMapper() const { return _mapper->describeState(); }
 private:
     Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.

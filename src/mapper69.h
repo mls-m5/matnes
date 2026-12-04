@@ -40,6 +40,7 @@ public:
     bool irqPending() const override { return _irqPending; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
+    std::string describeState() const override;
 
     // Test/debug inspection; no side effects.
     uint16_t irqCounter() const { return _counter; }

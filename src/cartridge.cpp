@@ -56,6 +56,11 @@ public:
         in.bytes(_prgRam);
         in.bytes(_chrRam);
     }
+    std::string describeState() const override {
+        return std::string("NROM-") + (_rom.progRomData.size() > cartrige::romUnits ? "256" : "128") +
+               (_rom.charRomData.empty() ? " CHR-RAM" : " CHR-ROM") +
+               ((_rom.header.flags6 & 1u) ? " CIRAM vertical [0,1,0,1]" : " CIRAM horizontal [0,0,1,1]");
+    }
 private:
     const cartrige::RomData &_rom;
     // Preserve the existing diagnostic board's 8 KiB work RAM. No battery I/O.
