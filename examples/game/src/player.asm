@@ -19,7 +19,6 @@ BUFFER_FRAMES = 6      ; A pressed this long before landing still jumps.
 reset_player:
     LDA #0
     STA px_sub
-    STA px_hi
     STA py_sub
     STA py_hi
     STA vx_lo
@@ -32,15 +31,23 @@ reset_player:
     STA on_ground
     STA cam_lo
     STA cam_hi
-    LDA #START_X
+    LDA check_x_lo    ; Start at the last checkpoint.
     STA px_lo
-    LDA #START_Y
+    LDA check_x_hi
+    STA px_hi
+    LDA check_y
     STA py_lo
     STA peak_y
     RTS
 
 player_update:
+    LDA hurt_lock
+    BEQ @control
+    DEC hurt_lock     ; Knocked back: keep the push, no run control.
+    JMP @jump
+@control:
     JSR player_run
+@jump:
     JSR player_jump
     JSR player_move_x
     JMP player_move_y
@@ -397,19 +404,32 @@ player_move_y:
     RTS
 @fell:
     JSR event_pit
-    JSR reset_player
-    JMP redraw_level
+    JMP player_die
 
 ; Bitt as 2x3 sprites. Frames: stand $00, run $06, jump $0C (pattern table 1).
+; Hidden while dying and every other 2 frames while invulnerable; a full
+; charge blinks the grey palette.
 draw_player:
+    LDA dead_timer
+    BNE @hidden
+    LDA invuln
+    BEQ @visible
+    LDA frame
+    AND #2
+    BEQ @visible
+@hidden:
+    RTS
+@visible:
     SEC
     LDA px_lo
     SBC cam_lo
-    STA tmp0
+    STA sx_lo
+    LDA #0
+    STA sx_hi
     LDA py_lo
     SEC
     SBC #1
-    STA tmp1
+    STA spr_y
     LDA on_ground
     BNE @ground
     LDA #$0C
@@ -426,56 +446,33 @@ draw_player:
 @stand:
     LDA #$00
 @base:
-    STA tmp2
-    LDA facing
+    STA spr_tile
+    LDA #PAL_BITT
+    LDY charge
+    CPY #CHARGE_FULL
+    BCC @facing
+    LDA frame
+    AND #4
+    BEQ @facing       ; A = 0 = PAL_BITT.
+    LDA #PAL_GREY
+@facing:
+    LDY facing
     BEQ @attr
-    LDA #$40          ; Horizontal flip.
+    ORA #FLIP_H
 @attr:
-    STA tmp3
-    LDX #0
-    LDY #0
-@row:
-    TYA
-    ASL A
-    ASL A
-    ASL A
-    CLC
-    ADC tmp1
-    STA OAM,X
-    STA OAM+4,X
-    TYA
-    ASL A
-    CLC
-    ADC tmp2
-    PHA
-    LDA facing
-    BNE @flipped
-    PLA
-    STA OAM+1,X
-    CLC
-    ADC #1
-    STA OAM+5,X
-    JMP @rest
-@flipped:
-    PLA
-    STA OAM+5,X
-    CLC
-    ADC #1
-    STA OAM+1,X
-@rest:
-    LDA tmp3
-    STA OAM+2,X
-    STA OAM+6,X
-    LDA tmp0
-    STA OAM+3,X
+    STA spr_attr
+    JSR put_pair
+    LDA spr_y
     CLC
     ADC #8
-    STA OAM+7,X
-    TXA
+    STA spr_y
+    INC spr_tile
+    INC spr_tile
+    JSR put_pair
+    LDA spr_y
     CLC
     ADC #8
-    TAX
-    INY
-    CPY #3
-    BNE @row
-    RTS
+    STA spr_y
+    INC spr_tile
+    INC spr_tile
+    JMP put_pair

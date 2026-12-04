@@ -7,7 +7,8 @@
 ;   matnes-asm rostbit.asm -o rostbit.nes --nrom 256 --chr rostbit.chr \
 ;              --mirroring vertical --symbols rostbit.sym
 ; With `matnes-check ... --debug-port` the game reports events (TITLE, DEMO,
-; JUMP, LAND, PIT, END) on stderr.
+; JUMP, LAND, FIRE, HIT, KILL, HURT, PICK, CHECKPOINT, DEATH, ...) on stderr;
+; see README.md.
 
 ; --- Hardware -----------------------------------------------------------
 PPUCTRL = $2000
@@ -44,6 +45,12 @@ ptr0 = $04            ; 2 bytes
 ptr1 = $06            ; 2 bytes
 probe_x_lo = $08
 probe_x_hi = $09
+tmp4 = $0A
+tmp5 = $0B
+tmp6 = $0C
+tmp7 = $0D
+act_i = $0E           ; Index of the actor (or shot) being processed.
+oam_ptr = $0F         ; Next free byte in shadow OAM.
 
 frame = $10
 nmi_ready = $11
@@ -84,10 +91,76 @@ attr_addr_hi = $37
 attr_addr_lo = $38
 scroll_ctrl = $39
 
+energy = $40          ; 0..MAX_ENERGY steps.
+lives = $41
+invuln = $42          ; Frames of blinking invulnerability left.
+charge = $43          ; Frames B has been held (0 = not charging).
+score = $44           ; 6 decimal digits, most significant first ($44..$49).
+bolts = $4A
+check_x_lo = $4B      ; Restart point (last checkpoint).
+check_x_hi = $4C
+check_y = $4D
+dead_timer = $4E      ; Frames until restart after a death (0 = alive).
+hurt_lock = $4F       ; Frames of knockback without run control.
+cam_col = $50
+spr_x = $51           ; put_sprite / put_pair arguments.
+spr_y = $52
+spr_tile = $53
+spr_attr = $54
+box_ax_lo = $55       ; boxes_overlap arguments: box A and box B.
+box_ax_hi = $56
+box_ay = $57
+box_aw = $58
+box_ah = $59
+box_bx_lo = $5A
+box_bx_hi = $5B
+box_by = $5C
+box_bw = $5D
+box_bh = $5E
+oam_full = $5F
+sx_lo = $60           ; Screen x of the object being drawn (signed 16-bit).
+sx_hi = $61
+lag_frames = $62      ; NMIs that found the frame unfinished during play.
+tick = $63            ; Play frames since the last (re)start: drives enemies,
+                      ; so NTSC and PAL agree (frame differs from power-on).
+
 OAM = $0200           ; Shadow OAM, copied by DMA in NMI.
 COLBUF = $0300        ; 2 x 30 tiles of the column being streamed.
 ATTRBUF = $0340       ; 8 attribute bytes for that column.
 ATTRSHADOW = $0400    ; 2 x 64 attribute bytes (both nametables).
+
+; Object tables (structure of arrays). Shots: the player's 3 gun slots.
+NUM_SHOTS = 3
+SHOT_KIND = $0500     ; 0 free, 1 spark, 2 charged.
+SHOT_XL = $0503
+SHOT_XH = $0506
+SHOT_Y = $0509
+SHOT_DIR = $050C      ; 0 right, 1 left.
+SHOT_MASK = $050F     ; Actors a charged shot has already hit (bit per slot).
+; Actors: enemies, items, checkpoint lamps and explosions.
+NUM_ACTORS = 6
+ACT_TYPE = $0520
+ACT_XL = $0526
+ACT_XH = $052C
+ACT_Y = $0532
+ACT_YSUB = $0538
+ACT_VY = $053E        ; Signed, 1/16 pixel per frame.
+ACT_DIR = $0544       ; 0 right, 1 left.
+ACT_HP = $054A
+ACT_TIMER = $0550
+ACT_STATE = $0556
+ACT_SPAWN = $055C     ; Index in the spawn list, $FF for none.
+ACT_FLASH = $0562     ; Frames of hit flash.
+ACT_BASE_Y = $0568
+; Enemy bullets.
+NUM_BULLETS = 4
+BUL_ON = $0580
+BUL_XL = $0584
+BUL_XH = $0588
+BUL_Y = $058C
+BUL_DX = $0590        ; Signed pixels per frame.
+BUL_DY = $0594
+SPAWNF = $0600        ; Flags per spawn-list entry (SPAWN_ACTIVE/WAIT/GONE).
 
 .org $8000
 
@@ -151,7 +224,12 @@ nmi:
     TYA
     PHA
     LDA nmi_ready
+    BNE @ready
+    LDA state
     BEQ @skip
+    INC lag_frames
+    JMP @skip
+@ready:
     LDA #0
     STA OAMADDR
     LDA #>OAM
@@ -185,6 +263,10 @@ irq:
 .include "src/level.asm"
 .include "src/player.asm"
 .include "src/events.asm"
+.include "src/game.asm"
+.include "src/sprites.asm"
+.include "src/gun.asm"
+.include "src/actors.asm"
 .include "../lib/debug.asm"
 .include "level1.inc"
 
