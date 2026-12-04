@@ -19,6 +19,10 @@ add_library(matnes_core STATIC
     src/diagnostics.cpp
     src/assembler.cpp
     src/assembler_rom.cpp
+    src/symbols.cpp
+    src/debug_tools.cpp
+    src/png_indexed.cpp
+    src/chr_tiles.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
@@ -28,6 +32,8 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(matnes-check PRIVATE matnes_core)
     add_executable(matnes-asm src/asm_main.cpp)
     target_link_libraries(matnes-asm PRIVATE matnes_core)
+    add_executable(matnes-png2chr src/png2chr_main.cpp)
+    target_link_libraries(matnes-png2chr PRIVATE matnes_core)
 endif()
 
 if(EMSCRIPTEN)
@@ -99,6 +105,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             diagnostics
             assembler
             assembler_program
+            assembler_asm4
             assembler_rom
             cartridge
             machine
@@ -106,6 +113,9 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             board_profile
             nes2_header
             apu2a03
+            debug_tools
+            chr
+            assembler_nrom
             timing
             ppu_registers
             ppu_render
@@ -147,6 +157,21 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom.cmake)
         set_tests_properties(trom_${trom} PROPERTIES TIMEOUT 120)
     endforeach()
+    target_compile_definitions(debug_tools_test PRIVATE
+        MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
+    add_test(NAME asm5_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.asm
+        -DPNG=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.png
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/asm5-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/asm5_cli.cmake)
+    set_tests_properties(asm5_cli PROPERTIES TIMEOUT 120)
+    add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/dbg-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/dbg_cli.cmake)
+    set_tests_properties(dbg_cli PROPERTIES TIMEOUT 120)
     target_compile_definitions(apu2a03_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
 endif()

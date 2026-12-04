@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <istream>
 #include <map>
 #include <optional>
@@ -21,7 +22,13 @@ std::string translateAssemblyLine(const std::string line);
 // Labels are case-insensitive and returned with uppercase names.
 struct AssemblyImage {
     std::map<uint16_t, uint8_t> bytes;
+    // Labels, local ones qualified as GLOBAL@LOCAL (or @LOCAL before any global).
     std::map<std::string, uint16_t> labels;
+    // `NAME = expression` constants after full resolution.
+    std::map<std::string, int64_t> constants;
+    // Bytes emitted after `.segment "CHR"`: a separate 8 KiB address space
+    // $0000..1FFF for CHR-ROM (ASM5). Empty when the program has none.
+    std::map<uint16_t, uint8_t> chr;
 };
 
 // Branch operands in the two-pass API are target addresses. Compute the
@@ -37,7 +44,15 @@ constexpr std::optional<uint8_t> relativeBranchByte(uint16_t instructionAddress,
 
 //! Two passes with labels, comments, .org, .byte, .word and target branches.
 //! No iNES format or file output is implied. Rejects overlap and address overflow.
+//! ASM4 adds decimal/binary/char literals, `NAME = expr` constants, expressions
+//! (+ - * / & | ^ << >>, parentheses, unary - < >), local @labels, .res, .align,
+//! .ascii, .include and .incbin (see docs/assembler.md). Without a source path,
+//! .include/.incbin resolve relative to the current directory.
 AssemblyImage assembleProgram(std::istream &stream, uint16_t origin = 0);
+//! Same, with `sourcePath` naming the stream for diagnostics and as the base
+//! directory for .include/.incbin.
+AssemblyImage assembleProgram(std::istream &stream, uint16_t origin, const std::filesystem::path &sourcePath);
+AssemblyImage assembleFile(const std::filesystem::path &path, uint16_t origin = 0);
 
 //! Two-pass assembly into zero-initialized 2 KiB RAM, origin 0. Reports source
 //! lines and rejects output outside the array. Unlike the originless single-line

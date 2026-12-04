@@ -2,6 +2,7 @@
 #include "nes_ppu.h"
 #include "apu2a03.h"
 #include "board_profile.h"
+#include "debug_tools.h"
 
 #include <charconv>
 #include <filesystem>
@@ -49,6 +50,77 @@ int report(const matnes::diagnostics::Result &result) {
     }
     return result.outcome == Outcome::Pass ? 0 : 1;
 }
+// Save the last published picture as binary PPM (P6, 256x240).
+void writePpm(const matnes::NesPpu &ppu, const std::string &path) {
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("cannot write " + temporary);
+        out << "P6\n" << matnes::ScreenFrames::width << ' ' << matnes::ScreenFrames::height << "\n255\n";
+        for (const auto &pixel : ppu.frames().completed()) {
+            out.write(reinterpret_cast<const char *>(pixel.data()), 3);
+        }
+        if (!out.flush()) throw std::runtime_error("cannot write " + temporary);
+    }
+    std::filesystem::rename(temporary, path);
+}
+
+struct RunRequest {
+    uint64_t frames = 0;
+    std::string_view ppmPath;
+    std::string_view symbolPath;
+    std::string_view breakAt;
+    std::string_view watch;
+    bool dumpRam = false;
+    bool dumpPpu = false;
+};
+
+// DBG1: headless run that stops after N pictures, at a breakpoint or at a
+// watched access, then prints registers, recent instructions and dumps.
+int runDebugCommand(matnes::Machine &machine, const RunRequest &request, matnes::DebugPort *port) {
+    matnes::SymbolTable symbols;
+    if (!request.symbolPath.empty()) {
+        std::ifstream file{std::string(request.symbolPath)};
+        if (!file) throw std::runtime_error("cannot open symbol file " + std::string(request.symbolPath));
+        symbols = matnes::SymbolTable::parse(file);
+    }
+    matnes::DebugRunOptions options;
+    options.frames = request.frames;
+    options.extraObserver = port;
+    if (!request.breakAt.empty()) {
+        options.breakAt = matnes::parseAddress(request.breakAt, symbols);
+        if (!options.breakAt) throw std::invalid_argument("unknown --break address or symbol: " + std::string(request.breakAt));
+    }
+    if (!request.watch.empty()) {
+        options.watch = matnes::parseWatchpoint(request.watch, symbols);
+        if (!options.watch) throw std::invalid_argument("bad --watch, expected ADR[:r|w|rw]: " + std::string(request.watch));
+    }
+    const auto result = matnes::runDebug(machine, options);
+    if (port) port->flush();
+    std::cout << matnes::formatDebugReport(machine, result, symbols);
+    if (request.dumpRam) std::cout << "RAM $0000-$07FF:\n" << matnes::hexDump(machine, 0x0000, 0x800);
+    const auto *ppu = dynamic_cast<const matnes::NesPpu *>(&machine.ppuClock());
+    if (request.dumpPpu) {
+        if (!ppu) {
+            std::cout << "PPU: not available\n";
+        } else {
+            std::cout << "PPU registers (peek $2000-$2007):";
+            for (uint8_t index = 0; index < 8; ++index) {
+                const auto value = ppu->peekRegister(index);
+                std::cout << ' ' << (value ? matnes::hexDump(&*value, 1, 0).substr(6, 2) : std::string("--"));
+            }
+            std::cout << "\nPalette RAM:\n" << matnes::hexDump(ppu->paletteRam().data(), 32, 0x3f00)
+                      << "OAM:\n" << matnes::hexDump(ppu->oam().data(), 256, 0)
+                      << "CIRAM (nametable pages 0 and 1):\n" << matnes::hexDump(ppu->ciram().data(), 2048, 0x2000);
+        }
+    }
+    if (!request.ppmPath.empty()) {
+        if (!ppu) throw std::logic_error("--ppm requires the NES PPU");
+        writePpm(*ppu, std::string(request.ppmPath));
+    }
+    return result.stop == matnes::DebugRunResult::Stop::Timeout ? 1 : 0;
+}
+
 // Run N published pictures and save the last one as binary PPM (P6, 256x240).
 // Budget: two NTSC/PAL frames of CPU cycles per requested picture.
 int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path) {
@@ -62,17 +134,7 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
             return 1;
         }
     }
-    const std::string temporary = path + ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) throw std::runtime_error("cannot write " + temporary);
-        out << "P6\n" << matnes::ScreenFrames::width << ' ' << matnes::ScreenFrames::height << "\n255\n";
-        for (const auto &pixel : ppu->frames().completed()) {
-            out.write(reinterpret_cast<const char *>(pixel.data()), 3);
-        }
-        if (!out.flush()) throw std::runtime_error("cannot write " + temporary);
-    }
-    std::filesystem::rename(temporary, path);
+    writePpm(*ppu, path);
     std::cerr << "frames=" << ppu->frameNumber() << " cycles=" << (machine.clocks().cpuCycles - start)
               << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path << '\n';
     return 0;
@@ -82,12 +144,16 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
 int main(int argc, char **argv) {
     try {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg" &&
-                         std::string_view(argv[1]) != "frames")) {
+                         std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
                                         "[--board nrom|fme7|5b [--region ntsc|pal] [--prg-ram-kib N]]\n"
                                         "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
-                                        "[--board ...]");
+                                        "[--board ...]\n"
+                                        "       matnes-check run --rom PATH --frames N [--symbols S] "
+                                        "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
+                                        "[--ppm OUT.ppm] [--board ...]\n"
+                                        "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
         const std::string_view command(argv[1]);
         std::string_view romPath;
@@ -101,13 +167,25 @@ int main(int argc, char **argv) {
         std::optional<uint64_t> prgRamKiB;
         uint64_t frames = 0;
         std::string_view ppmPath;
+        RunRequest run;
+        bool debugPort = false;
         for (int i = 2; i < argc; i += 2) {
+            const std::string_view option(argv[i]);
+            // Value-less flags take one argument slot.
+            if (option == "--debug-port" && !debugPort) { debugPort = true; --i; continue; }
+            if (option == "--dump-ram" && !run.dumpRam) { run.dumpRam = true; --i; continue; }
+            if (option == "--dump-ppu" && !run.dumpPpu) { run.dumpPpu = true; --i; continue; }
             if (i + 1 == argc) {
                 throw std::invalid_argument("missing option value");
             }
-            const std::string_view option(argv[i]);
             const std::string_view value(argv[i + 1]);
-            if (option == "--rom" && romPath.empty()) {
+            if (option == "--symbols" && run.symbolPath.empty()) {
+                run.symbolPath = value;
+            } else if (option == "--break" && run.breakAt.empty()) {
+                run.breakAt = value;
+            } else if (option == "--watch" && run.watch.empty()) {
+                run.watch = value;
+            } else if (option == "--rom" && romPath.empty()) {
                 romPath = value;
             } else if (option == "--max-cycles" && maxCycles == 0) {
                 maxCycles = positiveNumber(value);
@@ -139,7 +217,18 @@ int main(int argc, char **argv) {
                 throw std::invalid_argument("unknown or repeated option: " + std::string(option));
             }
         }
-        if (command == "frames") {
+        const bool runOnly = !run.symbolPath.empty() || !run.breakAt.empty() || !run.watch.empty() || run.dumpRam || run.dumpPpu;
+        if (runOnly && command != "run") {
+            throw std::invalid_argument("--symbols, --break, --watch, --dump-ram and --dump-ppu belong to the run command");
+        }
+        if (command == "run") {
+            if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
+                !testMode.empty()) {
+                throw std::invalid_argument("run takes --rom and --frames (plus debug and board options)");
+            }
+            run.frames = frames;
+            run.ppmPath = ppmPath;
+        } else if (command == "frames") {
             if (romPath.empty() || frames == 0 || ppmPath.empty() || maxCycles != 0 || haveInstructions ||
                 !referencePath.empty() || !testMode.empty()) {
                 throw std::invalid_argument("frames takes --rom, --frames and --ppm (plus board options)");
@@ -175,6 +264,9 @@ int main(int argc, char **argv) {
         const auto machineRegion = cartridge->profile()->region;
         matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::NesPpu>(),
                                 std::make_unique<matnes::Apu2A03>(machineRegion));
+        matnes::DebugPort port(&std::cerr);
+        if (command == "run") return runDebugCommand(machine, run, debugPort ? &port : nullptr);
+        if (debugPort) machine.observeBus(&port);
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (command == "frames") return runFrames(machine, frames, std::string(ppmPath));
         if (!referencePath.empty()) {

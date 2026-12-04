@@ -1,8 +1,11 @@
 #include "assembler_rom.h"
+#include "symbols.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string_view>
@@ -48,11 +51,38 @@ void saveAtomically(const matnes::cartrige::RomData &rom, const fs::path &destin
 
 int main(int argc, char **argv) {
     try {
-        if (argc != 4 || std::string_view(argv[2]) != "-o") {
-            throw std::invalid_argument("usage: matnes-asm INPUT.asm -o OUTPUT.nes");
-        }
+        const std::string usage = "usage: matnes-asm INPUT.asm -o OUTPUT.nes [--nrom 128|256] [--chr TILES.chr] "
+                                  "[--mirroring horizontal|vertical] [--symbols FILE.sym]";
+        if (argc < 4 || argc % 2 != 0) throw std::invalid_argument(usage);
         const fs::path inputPath(argv[1]);
-        const fs::path outputPath(argv[3]);
+        std::optional<fs::path> output;
+        std::optional<fs::path> symbolPath;
+        std::optional<fs::path> chrPath;
+        std::optional<unsigned> nrom;
+        std::optional<bool> vertical;
+        for (int i = 2; i < argc; i += 2) {
+            const std::string_view option(argv[i]);
+            const std::string_view value(argv[i + 1]);
+            if (option == "-o" && !output) output = fs::path(argv[i + 1]);
+            else if (option == "--symbols" && !symbolPath) symbolPath = fs::path(argv[i + 1]);
+            else if (option == "--chr" && !chrPath) chrPath = fs::path(argv[i + 1]);
+            else if (option == "--nrom" && !nrom && (value == "128" || value == "256")) nrom = value == "128" ? 16u : 32u;
+            else if (option == "--mirroring" && !vertical && (value == "horizontal" || value == "vertical")) vertical = value == "vertical";
+            else throw std::invalid_argument("unknown, repeated or invalid option " + std::string(option) + "\n" + usage);
+        }
+        if (!output) throw std::invalid_argument(usage);
+        const fs::path outputPath = *output;
+        matnes::NromLayout layout;
+        layout.prgKiB = nrom.value_or(16);
+        layout.verticalMirroring = vertical.value_or(false);
+        if (chrPath) {
+            std::ifstream chr(*chrPath, std::ios::binary);
+            if (!chr) throw std::runtime_error("could not open CHR file " + chrPath->string());
+            layout.chrData = std::string((std::istreambuf_iterator<char>(chr)), std::istreambuf_iterator<char>());
+        }
+        if (symbolPath && (symbolPath->filename().empty() || *symbolPath == outputPath || *symbolPath == inputPath)) {
+            throw std::invalid_argument("symbol path must name a separate file");
+        }
         if (outputPath.filename().empty()) throw std::invalid_argument("output path must name a file");
         std::ifstream input(inputPath);
         if (!input) throw std::runtime_error("could not open input " + inputPath.string());
@@ -60,11 +90,26 @@ int main(int argc, char **argv) {
             if (!fs::is_regular_file(outputPath)) throw std::invalid_argument("output exists and is not a regular file");
             if (fs::equivalent(inputPath, outputPath)) throw std::invalid_argument("input and output refer to the same file");
         }
-        const auto rom = matnes::assembleNrom(input);
+        // The input path names diagnostics and anchors .include/.incbin.
+        const auto image = matnes::assembleProgram(input, matnes::nromPrgStart(layout), inputPath);
+        const auto rom = matnes::buildNrom(image, layout);
         input.close();
         // Parsing and vector validation are complete before touching output.
         saveAtomically(rom, outputPath);
-        std::cout << "Wrote " << outputPath.string() << ": mapper 0, 16384-byte PRG, CHR-RAM\n";
+        if (symbolPath) {
+            const fs::path temporary = symbolPath->string() + ".tmp";
+            {
+                std::ofstream symbols(temporary, std::ios::trunc);
+                symbols << matnes::formatSymbols(image);
+                if (!symbols.flush()) throw std::runtime_error("could not write " + temporary.string());
+            }
+            fs::rename(temporary, *symbolPath);
+            std::cout << "Wrote " << symbolPath->string() << ": " << image.labels.size() << " labels, "
+                      << image.constants.size() << " constants\n";
+        }
+        std::cout << "Wrote " << outputPath.string() << ": mapper 0, " << rom.progRomData.size() << "-byte PRG, "
+                  << (rom.charRomData.empty() ? std::string("CHR-RAM") : std::to_string(rom.charRomData.size()) + "-byte CHR-ROM")
+                  << (layout.verticalMirroring ? ", vertical mirroring" : "") << '\n';
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "matnes-asm: " << error.what() << '\n';

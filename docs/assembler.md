@@ -1,4 +1,4 @@
-# Assembler – ASM1, ASM2 och ASM3
+# Assembler – ASM1 till ASM5
 
 Assemblern ingår i `matnes_core` och i det huvudlösa CMake/CTest-bygget.
 ASM1:s instruktioner kompletteras av ASM2:s tvåpassflöde för etiketter,
@@ -53,9 +53,10 @@ och kommentar-rader ger däremot inga bytes.
 Mnemonik, hexsiffror, register, direktiv och etiketter är case-insensitive.
 Mellanslag, tabbar och CRLF accepteras mellan grammatikdelar, men inte inuti
 ett tal. Instruktion och operand separeras av whitespace. Tal har `$` följt av
-**1–4 sammanhängande hexsiffror**. Decimal-, binär- och negativa litteraler,
-uttrycksaritmetik, strängar samt low/high-byte-operatorer stöds inte i denna
-version. Byteoperander måste dessutom rymmas i `$00..FF`; inga höga bitar
+**1–4 sammanhängande hexsiffror**. Program-API:erna (ASM4) tar dessutom
+decimal, binär, tecken, konstanter och uttryck; se [ASM4](#asm4--språk-för-riktiga-program).
+Det originlösa enkelrads-API:t tar fortfarande bara hexliteraler.
+Byteoperander måste dessutom rymmas i `$00..FF`; inga höga bitar
 trunkeras.
 
 | Form | Exempel | Bytes |
@@ -118,8 +119,8 @@ LDA target       ; AD 06 00 även som bakåtreferens
 
 ## Direktiven
 
-- `.org $xxxx` ändrar aktuell adress. Argumentet måste vara en numerisk
-  16-bitars hexliteral, känd redan i första passet; ingen symbolisk origin.
+- `.org $xxxx` ändrar aktuell adress. Argumentet måste vara känt redan i
+  första passet (ASM4: litteraler, tidigare konstanter och etiketter, uttryck).
   Det emitterar inga bytes. En origin som pekar in i redan reserverad utdata
   avvisas direkt. Bakåtflyttning till ett fortfarande oskrivet hål är tillåten.
 - `.byte värde, värde, ...` emitterar minst ett bytevärde. Symboler kontrolleras
@@ -242,3 +243,111 @@ Det är bara vårt egna licensierade exempel, inte extern testdata eller spel.
 
 Bredare mapper-/ROM-format, makron och andra språkfunktioner ingår inte.
 B1 och spelmaskinen har inte påbörjats i denna leverans.
+
+## ASM4 – språk för riktiga program
+
+ASM4 bygger vidare på samma tvåpassassembler (`assembleProgram`, `assembleCode`,
+`assembleFile` och `matnes-asm`). Allt från ASM1–ASM3 gäller oförändrat; bara
+saker som tidigare var fel (t.ex. `.byte $01+2`) har blivit giltiga.
+
+**Litteraler.** `$1F` (1–4 hexsiffror), `123` (decimal), `%0101_0011` (binär,
+högst 16 siffror, `_` som avskiljare) och `'A'` (ett ASCII-tecken; escape
+`\n \r \t \0 \\ \' \"`). Tecken och strängar behåller skiftläget; namn,
+mnemonik och register är fortfarande case-insensitive.
+
+**Konstanter.** `NAMN = uttryck` på egen rad (efter en ev. etikett). Namn och
+etiketter delar namnrymd; en dubblett är fel. En konstant får referera till
+senare symboler; den löses då i andra passet, och cirkulära definitioner ger
+fel. `AssemblyImage::constants` innehåller de slutliga värdena.
+
+**Uttryck.** `+ - * / & | ^ << >>` med C:s prioritet (`* /` före `+ -` före
+`<< >>` före `&` före `^` före `|`), vänsterassociativt, parenteser och unära
+`-`, `<uttryck` (låg byte) och `>uttryck` (hög byte; operanden måste ligga i
+`0..$FFFF`). Heltalsdivision, division med noll är fel. Slutvärdet kontrolleras
+mot operandens bredd: inga negativa värden och ingen tyst trunkering.
+En operand som **börjar** med `(` är indirekt adressering, som tidigare; skriv
+`LDA 3*(1+2)` i stället för `LDA (1+2)*3`. I immediate är `#(1+2)*3` däremot ett
+vanligt uttryck.
+
+**Zero page.** Ett minnesoperanduttryck väljer zero page bara när dess värde är
+känt redan i första passet utan etiketter, dvs. byggt av litteraler och
+konstanter definierade **före** användningen, och ligger i `$00..FF`. En ensam
+hexliteral följer ASM2-regeln (1–2 siffror zero page, 3–4 absolut).
+Etiketter, framåtkonstanter och allt annat väljer absolut, så längden ändras
+aldrig mellan passen. En konstant som sätts till en tidigare etikett
+(`PEKARE = var`) räknas som konstant och kan alltså ge zero page.
+
+```asm
+PTR = $10
+LDA PTR          ; A5 10
+LDA LATER        ; AD 20 00 (framåtkonstant: absolut)
+LATER = $20
+LDA #<message    ; A9 lo
+LDX #>message    ; A2 hi
+```
+
+**Lokala etiketter.** `@namn:` gäller till nästa globala etikett; referenser
+`@namn` löses inom samma globala etikett. I `AssemblyImage::labels` heter de
+`GLOBAL@NAMN` (eller `@NAMN` före första globala etiketten).
+
+**Direktiv.**
+- `.res N` reserverar N bytes utan att emittera (hålet fylls med `$FF` i
+  NROM-profilen); `.res N, fyll` emitterar N kopior av fyllvärdet.
+- `.align N` flyttar adressen till nästa multipel av N (1..65536) på samma sätt,
+  med valfritt fyllvärde: `.align 256, $00`.
+- `.ascii "text"` emitterar strängens bytes utan avslutande noll. `.byte` tar
+  också strängar: `.byte "Hej", 0`.
+- `.include "fil"` måste stå ensam på raden och läses relativt den inkluderande
+  filen. Cykler och nästling djupare än 32 nivåer är fel.
+- `.incbin "fil"[, offset[, längd]]` emitterar filens bytes, relativt den
+  inkluderande filen.
+- `.org`, `.res`, `.align` och `.incbin`-argument måste vara kända i första
+  passet (litteraler, tidigare konstanter eller tidigare etiketter).
+
+**Fel** anger fil (när källan är en fil) och rad: `sub/defs.asm: line 2: ...`.
+`assembleProgram(stream, origin)` utan sökväg löser inkluderingar relativt
+arbetskatalogen; `matnes-asm` skickar indatafilens sökväg.
+
+Tester: `test/assembler_asm4_test.cpp` kontrollerar exakta bytes för varje
+konstruktion, include/incbin i temporära kataloger samt felfall; de tidigare
+ASM1–ASM3-sviterna körs oförändrade (två fall som tidigare krävde fel för
+`$01+2` och `target+1`, och felmeddelandet för en okänd `.org`, uppdaterades).
+
+## ASM5 – grafik in i ROM:en
+
+`matnes-asm IN.asm -o UT.nes [--nrom 128|256] [--chr TILES.chr] [--mirroring horizontal|vertical] [--symbols UT.sym]`
+
+- `--nrom 128` (standard): 16 KiB PRG vid `$C000..FFFF`, som ASM3.
+  `--nrom 256`: 32 KiB PRG vid `$8000..FFFF`; utelämnad första `.org` betyder
+  då `$8000`. Emitterade adresser och vektormål måste ligga i fönstret.
+- **CHR-ROM (8 KiB)** kommer antingen från programmets CHR-segment eller från
+  `--chr FIL` (högst 8192 byte, utfylls med `$00`). Båda samtidigt är fel.
+  Utan någon av dem blir det CHR-RAM som tidigare.
+- `.segment "CHR"` växlar till en egen adressrymd `$0000..1FFF` (en `.org`
+  där gäller CHR-adresser); `.segment "CODE"` växlar tillbaka och fortsätter
+  där koden slutade. Etiketter i CHR-segmentet får CHR-adresser, vilket ger
+  tilenummer med `etikett / 16`. Hål i CHR-ROM blir `$00`. `.incbin` av en
+  `.chr`-fil fungerar i segmentet.
+- `--mirroring vertical` sätter iNES flags 6 bit 0 (standard horisontell).
+- API: `buildNrom(image, NromLayout{prgKiB, verticalMirroring, chrData})`,
+  `nromPrgStart(layout)`; `AssemblyImage::chr` innehåller CHR-segmentet.
+  `buildNromAssembly(image)` är oförändrat ASM3-profilen.
+
+`matnes-png2chr BILD.png -o TILES.chr` läser en **indexerad PNG** (färgtyp 3,
+bitdjup 1/2/4/8) och skriver NES:ens tvåplansformat: 16 byte per 8×8-ruta,
+först plan 0 (bit 0 av varje pixelindex) för rad 0–7, sedan plan 1, pixeln
+längst till vänster i bit 7. Rutorna läses radvis; 128×128 bildpunkter
+(16×16 rutor) är en hel mönstertabell, 128×256 båda. Bredden måste vara en
+multipel av 8 och högst 128, höjden en multipel av 8, högst 512 rutor, och
+**palettindex 0–3** (index, inte RGB, eftersom indexet är NES-färgplatsen).
+Avkodaren (`src/png_indexed.*`) är egen och beroendefri: zlib/deflate med alla
+blocktyper, alla fem radfilter, CRC- och Adler-kontroll; sammanflätade bilder
+och andra färgtyper avvisas med tydligt fel.
+
+Tester: `test/chr_test.cpp` (känd ruta → exakt 16 byte, alla filter och
+bitdjup, 128×128 med dynamisk Huffman, fel för fem färger, fel storlek,
+RGB, interlace, CRC, zlib-fel), `test/assembler_nrom_test.cpp` (NROM-256,
+CHR-segment, `--chr`-data, konflikter, `.incbin` i CHR) och
+`test/asm5_cli.cmake` (PNG → CHR → ROM → `matnes-check frames`). Testbilderna
+genereras av `test/png_fixtures.py` (CC0). `examples/tests/chr.asm` visar
+rutorna från `examples/tests/chr.png` på skärmen.
