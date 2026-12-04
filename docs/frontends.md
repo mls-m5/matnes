@@ -101,3 +101,65 @@ saknar systembibliotek (`libnspr4` m.fl.). WebGL-delen är densamma som före D1
 - 600 av 600 vid 60 och 59,94 Hz, 120/144 Hz utan överhopp, PAL på 60 och
   50 Hz, samt sen callback och paus.
 - Sessionens laddning, regionval, paus som släpper knappar och felaktig ROM.
+
+## ST3 i frontenderna: snabbspar, spola tillbaka och inspelning
+
+Logiken finns i `EmulatorSession`, så att native och webb delar den. Allt sker
+**mellan bilder** via agent3:s `saveMachineState`/`loadMachineState` (ST1) och
+`Recording`/`InputRecorder` (ST2). Det finns inga specialfall i kärnan.
+
+- **Platser:** tio platser i minnet (`saveSlot`, `loadSlot`, `importSlot`).
+  Ett felaktigt tillstånd, fel ROM eller fel region ger fel och lämnar både
+  maskinen och platsen orörda. Laddning släpper knapparna och tömmer
+  ljudkön.
+- **Spola tillbaka:** ett tillstånd var 120:e bild (2 s vid 60 Hz) i en ring
+  om 60 (cirka 2 minuter, ~130 KB per tillstånd). Varje `rewindStep()` går ett
+  tillstånd bakåt; den äldsta punkten ligger kvar.
+- **Inspelning:** `startRecording()` sparar ett starttillstånd, ROM-CRC och
+  region, och därefter de knappar frontenden faktiskt satt per bild.
+  `stopRecording()` ger `.mnr`-text. `play(recording)` kontrollerar ROM och
+  region, laddar starttillståndet och styr knapparna tills inspelningen är
+  slut; under tiden ignoreras live-input.
+
+### Native
+
+| Tangent | Funktion |
+|---|---|
+| 0–9 | välj plats (visas i fönstertiteln) |
+| F5 / F9 | spara / ladda plats; sparas även som `ROM.slotN.mnss` bredvid ROM:en och läses därifrån om platsen är tom |
+| Tab (håll) | spola tillbaka, cirka 6 tillstånd per sekund |
+| F12 | starta/stoppa inspelning, som skrivs till `ROM.N.mnr` |
+| F11 / Shift+F11 | lås RAM-sökningens kandidater (högst 16) på nuvarande värde / lås upp alla |
+
+`matnes ROM --play REC.mnr` spelar upp en inspelning. RAM-sökningens filter
+är F7 ökat, F8 minskat, F10 oförändrad och Shift+F10 ändrats; F9 laddar en
+plats.
+
+### Webb
+
+Webbläsaren använder själv F5 och F9, så webben har knappar i stället:
+- Plats, Spara, Ladda och Ladda ned (`.mnss`), samt uppladdning av ett
+  tillstånd.
+- *Håll för att spola tillbaka*.
+- *Spela in*: vid stopp laddas `.mnr`-filen ned.
+- Uppladdning av en `.mnr` spelar upp den.
+
+Allt stannar i webbläsaren tills användaren laddar ned det.
+
+### Tester
+
+`test/session_state_test.cpp`:
+- En plats återställer RAM och maskinhash. Tom plats och index utanför
+  intervallet ger fel.
+- En trasig uppladdning avvisas utan att något ändras.
+- Rewind-djup och återgång till bild 240 och 120.
+- Inspelning från satta knappar spelas upp i en annan session till identisk
+  maskinhash. Live-input ignoreras under uppspelningen, och fel ROM-CRC avvisas.
+
+`native_cli` spelar upp en inspelning från `matnes-check frames --record`
+genom den riktiga native-loopen. Pages-rökskriptet testar platser,
+nedladdningens bytes som uppladdning, en trasig uppladdning, rewind, samt
+inspelning och uppspelning i WASM.
+
+Återstår i ST3, utanför frontenderna: `matnes-check state save|load|info|diff`
+och dumpar per minnesområde.
