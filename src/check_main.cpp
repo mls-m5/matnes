@@ -53,7 +53,7 @@ int main(int argc, char **argv) {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--board nrom|fme7|5b --region ntsc|pal [--prg-ram-kib N]]");
+                                        "[--board nrom|fme7|5b [--region ntsc|pal] [--prg-ram-kib N]]");
         }
         const std::string_view command(argv[1]);
         std::string_view romPath;
@@ -109,13 +109,13 @@ int main(int argc, char **argv) {
             (referencePath.empty() && !testMode.empty())) {
             throw std::invalid_argument("reference comparison requires --test-mode nestest and no --instructions");
         }
-        if (board.has_value() != region.has_value() || (prgRamKiB && !board)) {
-            throw std::invalid_argument("an explicit board profile needs both --board and --region");
+        if ((region || prgRamKiB) && !board) {
+            throw std::invalid_argument("--region and --prg-ram-kib refine an explicit --board profile");
         }
         auto rom = matnes::cartrige::loadRom(std::string(romPath));
         std::unique_ptr<matnes::Cartridge> cartridge;
         if (board) {
-            matnes::ExplicitProfile chosen{*board, *region};
+            matnes::ExplicitProfile chosen{*board, region, std::nullopt, std::nullopt};
             if (prgRamKiB) chosen.prgRamSize = static_cast<std::size_t>(*prgRamKiB) * 1024;
             cartridge = std::make_unique<matnes::Cartridge>(std::move(rom), chosen);
         } else {

@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <string>
 #include <stdexcept>
 
 namespace matnes::cartrige {
@@ -27,10 +28,20 @@ RomData loadRom(std::istream &stream) {
         std::memcmp(data.header.startBytes, magic, sizeof(magic)) != 0) {
         throw std::runtime_error("Invalid iNES header (expected a .nes file)");
     }
-    if ((data.header.flags7 & 0x0c) == 0x08) {
-        throw std::runtime_error("NES 2.0 is not supported yet; expected iNES 1.0");
+    const auto &header = data.header;
+    if (header.isNes2()) {
+        if ((header.flags7 & 0x03) != 0) {
+            throw std::runtime_error("NES 2.0 console type " + std::to_string(header.flags7 & 0x03) +
+                                     " is not supported; only a regular NES/Famicom");
+        }
+        if ((header.reserved[1] & 0x0f) == 0x0f || (header.reserved[1] >> 4) == 0x0f) {
+            throw std::runtime_error("NES 2.0 exponent-multiplier ROM sizes are not supported");
+        }
+        if ((header.reserved[6] & 0x03) != 0) {
+            throw std::runtime_error("NES 2.0 miscellaneous ROM areas are not supported");
+        }
     }
-    if (!data.header.romSize) {
+    if (header.getProgRomSize() == 0) {
         throw std::runtime_error("iNES ROM has no PRG data");
     }
 
@@ -38,8 +49,7 @@ RomData loadRom(std::istream &stream) {
         readSection(stream, data.trainerData, trainerSize, "trainer");
     }
     readSection(stream, data.progRomData, data.header.getProgRomSize(), "PRG data");
-    readSection(stream, data.charRomData, data.header.chRomSize * chRomUnits,
-                "CHR data");
+    readSection(stream, data.charRomData, data.header.getChrRomSize(), "CHR data");
     return data;
 }
 
