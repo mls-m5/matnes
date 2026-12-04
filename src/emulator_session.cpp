@@ -143,6 +143,7 @@ void EmulatorSession::unload() {
     _audio.reset();
     _machine.reset();
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     _error.clear();
     _description.clear();
     _paused = false;
@@ -245,6 +246,7 @@ bool EmulatorSession::loadSlot(int slot) {
     }
     releaseButtons();
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -277,6 +279,7 @@ bool EmulatorSession::rewindStep() {
     if (_rewind.size() > 1) _rewind.pop_back(); // Keep the oldest point to land on.
     _picturesSinceLoad = 0;
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -317,6 +320,7 @@ bool EmulatorSession::play(const Recording &recording) {
     _playback = recording;
     _playbackFrame = 0;
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -346,12 +350,33 @@ void EmulatorSession::setDebugging(bool enabled) {
     }
 }
 
+// The pacer's display-rate estimate follows frame-time jitter (it must, to
+// pace pictures); used directly as the audio speed it wobbled the pitch by up
+// to a whole tone. Audio takes a slow average instead, snapped to a standard
+// refresh rate when within 1 %; the +-0.5 % backlog follower absorbs the rest.
+double EmulatorSession::lockedAudioSpeed() {
+    const double measured = _pacer.displayHz();
+    // Running mean for the first 500 pictures, then a slow average.
+    if (_audioDisplayHz == 0.0) _audioSamples = 0;
+    _audioSamples = std::min<uint32_t>(_audioSamples + 1, 500);
+    _audioDisplayHz += (measured - _audioDisplayHz) / _audioSamples;
+    double hz = _audioDisplayHz;
+    static constexpr double standard[] = {50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
+    double best = 0.0;
+    for (const double rate : standard) {
+        if (std::abs(hz / rate - 1.0) < 0.01 && (best == 0.0 || std::abs(hz - rate) < std::abs(hz - best))) best = rate;
+    }
+    if (best != 0.0) hz = best;
+    const unsigned divider = hz > 75.0 ? 2u : 1u;
+    return hz / divider / matnes::picturesPerSecond(_machine->timing());
+}
+
 int EmulatorSession::advance(double nowSeconds, int limit) {
     if (!_machine || _paused) return 0;
     const int due = _pacer.picturesFor(nowSeconds);
     // Locked mode runs emulated time at the display's pace: resample audio
     // to that speed so it neither starves nor piles up.
-    if (_audio) _audio->setSpeed(_pacer.locked() ? _pacer.rate() / matnes::picturesPerSecond(_machine->timing()) : 1.0);
+    if (_audio) _audio->setSpeed(_pacer.locked() ? lockedAudioSpeed() : 1.0);
     int done = 0;
     while (done < due && done < limit && stepPicture()) ++done;
     return done;
