@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: CC0-1.0
+# Downloads the compatibility corpus into a directory outside git (default
+# .tmp/compat-roms next to the repository's .git). Nothing here is committed:
+# see docs/compatibility.md for every source and licence.
+#   python3 -I tools/compat-fetch [DEST]
+import os
+import subprocess
+import sys
+import urllib.request
+
+# (directory, GitHub repository, release asset names, licence)
+HOMEBREW = [
+    ('thwaite', 'pinobatch/thwaite-nes', ['thwaite.nes'], 'GPL-3.0'),
+    ('croom', 'pinobatch/croom-nes', ['croom.nes'], 'GPL-3.0'),
+    ('240p-test-mini', 'pinobatch/240p-test-mini', ['240pee.nes'], 'GPL-2.0'),
+    ('nova', 'NovaSquirrel/NovaTheSquirrel', ['nova.nes'], 'GPL-3.0'),
+    ('zap-ruder', 'pinobatch/zap-ruder', ['ruder.nes'], 'see the repository (author: Damian Yerrick)'),
+    ('allpads', 'pinobatch/allpads-nes', ['allpads.nes'], 'Zlib'),
+    ('dabg', 'NovaSquirrel/DABG', ['dabg.nes'], 'Zlib'),
+    ('pently', 'pinobatch/pently', ['pently.nes', 'sfxed.nes'], 'Zlib'),
+]
+TEST_ROMS = 'https://github.com/christopherpow/nes-test-roms.git'
+
+
+def get(url):
+    request = urllib.request.Request(url, headers={'User-Agent': 'matnes-compat'})
+    return urllib.request.urlopen(request, timeout=60).read()
+
+
+def main():
+    root = subprocess.run(['git', 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
+    default = os.path.join(os.path.dirname(os.path.abspath(root)), '.tmp', 'compat-roms')
+    dest = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else default)
+    os.makedirs(dest, exist_ok=True)
+    tests = os.path.join(dest, 'nes-test-roms')
+    if not os.path.isdir(tests):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', TEST_ROMS, tests], check=True)
+    for name, repo, assets, licence in HOMEBREW:
+        target = os.path.join(dest, 'homebrew', name)
+        os.makedirs(target, exist_ok=True)
+        for asset in assets:
+            path = os.path.join(target, asset)
+            if os.path.exists(path):
+                continue
+            url = 'https://github.com/%s/releases/latest/download/%s' % (repo, asset)
+            try:
+                data = get(url)
+                open(path, 'wb').write(data)
+                print('%s/%s (%s, %s)' % (name, asset, licence, repo))
+            except OSError as error:
+                print('missing %s: %s' % (url, error), file=sys.stderr)
+    print('corpus in', dest)
+
+
+if __name__ == '__main__':
+    main()
