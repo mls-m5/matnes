@@ -26,6 +26,13 @@ public:
     // keep the bus's last driven value (open bus). Default: drive all or none.
     virtual std::optional<uint8_t> readWithOpenBus(uint16_t address, uint8_t) { return read(address); }
     virtual std::optional<uint8_t> peekWithOpenBus(uint16_t address, uint8_t) const { return peek(address); }
+
+    // PI3 fast path for plain ROM at $8000-$FFFF: the 8 KiB block a read of
+    // `address` returns bytes from, with no side effects, or nullptr for the
+    // normal read(). Valid while *readWindowGeneration() is unchanged;
+    // components without windows return nullptr from both.
+    virtual const uint8_t *readWindow(uint16_t) const { return nullptr; }
+    virtual const uint32_t *readWindowGeneration() const { return nullptr; }
 };
 
 // Optional instrumentation for physical CPU bus transactions. Debugger peek
@@ -59,6 +66,8 @@ public:
             return false;
         }
         _components[_nConnections++] = &component;
+        _windowGenerationSource = _nConnections == 1 ? component.readWindowGeneration() : nullptr;
+        if (_windowGenerationSource) _windowGeneration = *_windowGenerationSource - 1u; // Fill on first use.
         return true;
     }
 
@@ -100,6 +109,8 @@ public:
         uint8_t value = _openBus;
         if (address < _ram.size() * 4) {
             value = _ram.at(address % _ram.size());
+        } else if (const uint8_t *window = address >= 0x8000 ? romWindow(address) : nullptr) {
+            value = window[address & 0x1fffu];
         } else {
             for (size_t i = 0; i < _nConnections; ++i) {
                 if (auto data = _components[i]->readWithOpenBus(address, _openBus)) {
@@ -153,6 +164,23 @@ public:
     }
 
 private:
+    // ROM windows exist only while the cartridge map is the bus's single
+    // device (as in Machine), so no other component could answer first.
+    constexpr const uint8_t *romWindow(uint16_t address) {
+        if (!_windowGenerationSource) return nullptr;
+        if (*_windowGenerationSource != _windowGeneration) {
+            _windowGeneration = *_windowGenerationSource;
+            for (unsigned i = 0; i < 4; ++i) {
+                _windows[i] = _components[0]->readWindow(static_cast<uint16_t>(0x8000u + i * 0x2000u));
+            }
+        }
+        return _windows[(address >> 13) & 3u];
+    }
+
+    const uint32_t *_windowGenerationSource = nullptr;
+    uint32_t _windowGeneration = 0;
+    std::array<const uint8_t *, 4> _windows = {};
+
     IBusObserver *_observer = nullptr;
     uint8_t _openBus = 0;
     std::array<uint8_t, 1024 * 2> _ram = {};

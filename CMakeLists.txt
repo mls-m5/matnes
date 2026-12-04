@@ -138,6 +138,14 @@ if(NOT EMSCRIPTEN)
 endif()
 
 if(EMSCRIPTEN)
+    # PI3/WASM: native WebAssembly exception handling instead of Emscripten's
+    # JS-based emulation (every call that may throw went through JS).
+    option(MATNES_WASM_EXCEPTIONS "Use -fwasm-exceptions instead of JS exception emulation" ON)
+    if(MATNES_WASM_EXCEPTIONS)
+        set(matnes_exception_flag -fwasm-exceptions)
+    else()
+        set(matnes_exception_flag -fexceptions)
+    endif()
     set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
     add_executable(matnes src/web_main.cpp src/screen_renderer.cpp)
     set_target_properties(matnes PROPERTIES
@@ -151,10 +159,10 @@ if(EMSCRIPTEN)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${MATNES_WEB_DEMO_PATH}")
     configure_file(src/web_demo_rom.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/web_demo_rom.h" @ONLY)
     target_include_directories(matnes PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    target_compile_options(matnes_core PUBLIC -fexceptions)
+    target_compile_options(matnes_core PUBLIC ${matnes_exception_flag})
     target_link_options(matnes PRIVATE
         --no-entry
-        -fexceptions
+        ${matnes_exception_flag}
         -sMODULARIZE=1
         -sEXPORT_NAME=createMatnes
         -sEXPORTED_FUNCTIONS=_malloc,_free
@@ -163,6 +171,19 @@ if(EMSCRIPTEN)
         -sMIN_WEBGL_VERSION=1
         -sMAX_WEBGL_VERSION=2
     )
+    # PI3/WASM: matnes-check for Node (reads ROMs and recordings through
+    # NODERAWFS), built with the web page's core flags, so `bench` measures
+    # the browser's emulation code: node build/wasm/matnes-check-node.js bench ...
+    add_executable(matnes-check-node src/check_main.cpp src/bench.cpp)
+    target_link_libraries(matnes-check-node PRIVATE matnes_core)
+    target_link_options(matnes-check-node PRIVATE ${matnes_exception_flag} -sNODERAWFS=1 -sENVIRONMENT=node
+                        -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sSTACK_SIZE=8MB)
+    set_target_properties(matnes-check-node PROPERTIES SUFFIX ".js")
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" matnes_build_type_upper)
+    target_compile_definitions(matnes-check-node PRIVATE
+        MATNES_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+        MATNES_CXX_FLAGS="${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${matnes_build_type_upper}}"
+        MATNES_LTO_ENABLED=$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>)
     # WEBBDEMO menu: sources of Rostbit and the TROM programs, assembled in the
     # browser (web_main.cpp matnes_build_program). Includes stay relative.
     foreach(dir IN ITEMS game lib tests)

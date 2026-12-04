@@ -35,6 +35,9 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
     std::span<uint8_t> workRam() override { return _prgRam; }
+    const uint8_t *prgWindow(uint16_t address) const override {
+        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + _prgOffset[(address >> 13) & 3u];
+    }
     const uint8_t *chrWindow(uint16_t address) const override { return chrData() + _chrOffset[(address >> 10) & 7u]; }
     bool watchesPpuAddress() const override { return true; }
     void ppuAddress(uint16_t address) override;
@@ -46,6 +49,7 @@ public:
         if (!_a12High && _a12LowCycles < a12FilterCycles) ++_a12LowCycles;
     }
     bool irqPending() const override { return _irqPending; }
+    const bool *irqLine() const override { return &_irqPending; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
     std::string describeState() const override;

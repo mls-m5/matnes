@@ -37,6 +37,7 @@ public:
         return nromCiramPage(nametableAddress, !_horizontal);
     }
     void clockCpu() override {}
+    bool clocksCpu() const override { return false; }
     bool irqPending() const override { return false; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
