@@ -79,6 +79,35 @@ TEST_CASE("Zips are listed: one row for a single .nes, one per entry for several
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("An unknown mapper 69 dump asks for the board and region, and Back cancels") {
+    const auto root = makeTree();
+    Launcher launcher({root / "roms"}, false);
+    launcher.handle(MI::Down); // zelda-like.nes
+    launcher.askBoard(root / "roms" / "zelda-like.nes");
+    EXPECT_TRUE(launcher.askingBoard());
+    EXPECT_EQ(launcher.rows().size(), 5u);
+    EXPECT_EQ(launcher.rows()[0], "FME-7, NTSC (60 HZ)");
+    EXPECT_EQ(launcher.rows()[4], "CANCEL");
+    launcher.handle(MI::Back);
+    EXPECT_TRUE(!launcher.askingBoard());
+    EXPECT_EQ(launcher.cursor(), 1u); // Back where the list was.
+    launcher.askBoard(root / "roms" / "zelda-like.nes");
+    launcher.handle(MI::Down);
+    launcher.handle(MI::Down);
+    launcher.handle(MI::Down); // SUNSOFT 5B, PAL
+    debugview::Image picture(256, 240);
+    launcher.draw(picture, "0.1", "");
+    const Command command = launcher.handle(MI::Select);
+    EXPECT_TRUE(command.action == Action::Start && command.rom.filename() == "zelda-like.nes");
+    EXPECT_TRUE(command.profile && command.profile->type == BoardType::Sunsoft5b && command.profile->region == Region::Pal);
+    EXPECT_TRUE(!launcher.askingBoard());
+    launcher.askBoard(root / "roms" / "zelda-like.nes");
+    launcher.handle(MI::Up); // Wraps to CANCEL.
+    EXPECT_TRUE(launcher.handle(MI::Select).action == Action::None);
+    EXPECT_TRUE(!launcher.askingBoard());
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("Starting a game, rescanning and a two-step shut down") {
     const auto root = makeTree();
     Launcher launcher({root / "roms"}, false);

@@ -675,10 +675,21 @@ async function loadRom(name, readBytes) {
         }
         const bytes = rom.bytes;
         if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Invalid ROM size (at most 8 MiB).");
+        // An unknown mapper 69 dump: the board and region the player chose for
+        // it before (kept with the stored ROM), or ask now.
+        let profile = null;
+        if (withHeapBytes(bytes, (address, length) => wasm._matnes_needs_board_choice(address, length))) {
+            const crc = withHeapBytes(bytes, (address, length) => wasm._matnes_rom_crc(address, length));
+            profile = (await storedProfile(crc)) || (await chooseBoard(rom.label));
+            if (!profile) {
+                status.textContent = "No board chosen.";
+                return; // The running game goes on.
+            }
+        }
         running = false;
         wasm._matnes_unload(); // Old machine, pictures and input go away.
         markProgram(-1);
-        startRomBytes(rom.label, bytes, true);
+        startRomBytes(rom.label, bytes, true, profile);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
         // Every valid iNES file is kept, also one whose mapper is not done yet.
         if (currentRom && currentRom.crc >= 0) rememberRom(currentRom);
@@ -693,7 +704,7 @@ async function loadRom(name, readBytes) {
 }
 
 // Loads ROM bytes with the per-game choice (or the select for a new game).
-function startRomBytes(name, bytes, preferSaved) {
+function startRomBytes(name, bytes, preferSaved, profile = null) {
     const address = wasm._malloc(bytes.length);
     if (!address) throw new Error("Not enough memory.");
     try {
@@ -702,9 +713,11 @@ function startRomBytes(name, bytes, preferSaved) {
         const saved = crc >= 0 && preferSaved ? savedChoice(crc) : null;
         if (saved) regionSelect.value = saved;
         if (crc >= 0) saveChoice(crc, regionSelect.value);
-        currentRom = {name, bytes, crc};
+        currentRom = {name, bytes, crc, profile};
         applySpriteLimit(crc);
-        wasm._matnes_load(address, bytes.length, regionChoice());
+        if (profile) wasm._matnes_load_explicit(address, bytes.length, profile.board, profile.region);
+        else wasm._matnes_load(address, bytes.length, regionChoice());
+        byId("board-again").hidden = !profile;
     } finally {
         wasm._free(address);
     }
@@ -717,8 +730,60 @@ function startRomBytes(name, bytes, preferSaved) {
 regionSelect.addEventListener("change", () => {
     if (!currentRom || busy) return;
     wasm._matnes_unload();
-    startRomBytes(currentRom.name, currentRom.bytes, false);
+    startRomBytes(currentRom.name, currentRom.bytes, false, currentRom.profile);
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
+});
+
+// ---- Unknown mapper 69 dumps: FME-7 or Sunsoft 5B, NTSC or PAL ------------
+// The choice (board 1 FME-7 / 2 5B, region 0 NTSC / 1 PAL) is kept with the
+// stored ROM in IndexedDB.
+function withHeapBytes(bytes, use) {
+    const address = wasm._malloc(bytes.length);
+    try {
+        wasm.HEAPU8.set(bytes, address);
+        return use(address, bytes.length);
+    } finally {
+        wasm._free(address);
+    }
+}
+async function storedProfile(crc) {
+    try {
+        const record = await romStore("readonly", (store) => store.get(crc));
+        return record && record.profile ? record.profile : null;
+    } catch (error) {
+        return null;
+    }
+}
+let boardChoiceCancel = null;
+function chooseBoard(name) {
+    return new Promise((resolve) => {
+        const box = byId("board-choice");
+        byId("board-choice-name").textContent = name;
+        const finish = (value) => {
+            box.hidden = true;
+            boardChoiceCancel = null;
+            resolve(value);
+        };
+        byId("board-choice-start").onclick = () => finish({
+            board: byId("board-5b").checked ? 2 : 1,
+            region: byId("region-pal").checked ? 1 : 0,
+        });
+        boardChoiceCancel = () => finish(null);
+        box.hidden = false;
+        box.scrollTop = 0;
+        byId("board-choice-start").focus({preventScroll: true});
+    });
+}
+byId("board-choice-cancel").addEventListener("click", () => boardChoiceCancel && boardChoiceCancel());
+byId("board-again").addEventListener("click", async () => {
+    if (!currentRom || !currentRom.profile || busy) return;
+    setMenu(false);
+    const profile = await chooseBoard(currentRom.name);
+    if (!profile) return;
+    wasm._matnes_unload();
+    startRomBytes(currentRom.name, currentRom.bytes, false, profile);
+    wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
+    if (currentRom.crc >= 0) rememberRom(currentRom);
 });
 
 
@@ -792,7 +857,7 @@ async function romStore(mode, use) {
 async function rememberRom(rom) {
     try {
         await romStore("readwrite", (store) => store.put({crc: rom.crc, name: rom.name, bytes: rom.bytes,
-                                                          lastPlayed: Date.now()}));
+                                                          profile: rom.profile || null, lastPlayed: Date.now()}));
     } catch (error) {
         status.textContent = "Could not keep " + rom.name + " in this browser: " + (error && error.message);
     }
@@ -871,6 +936,7 @@ window.addEventListener("keydown", (event) => {
     if (event.code === "Escape") {
         event.preventDefault();
         if (zipChoiceCancel) zipChoiceCancel();
+        else if (boardChoiceCancel) boardChoiceCancel();
         else if (!byId("load-error").hidden) hideLoadError();
         else setMenu(drawer.hidden);
         return;

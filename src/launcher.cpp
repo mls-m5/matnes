@@ -91,8 +91,34 @@ void Launcher::rescan() {
     _confirm = false;
 }
 
+namespace {
+struct BoardChoice {
+    const char *row;
+    BoardType board;
+    Region region;
+};
+constexpr BoardChoice boardChoiceRows[] = {
+    {"FME-7, NTSC (60 HZ)", BoardType::Fme7, Region::Ntsc},
+    {"FME-7, PAL (50 HZ)", BoardType::Fme7, Region::Pal},
+    {"SUNSOFT 5B, NTSC (60 HZ)", BoardType::Sunsoft5b, Region::Ntsc},
+    {"SUNSOFT 5B, PAL (50 HZ)", BoardType::Sunsoft5b, Region::Pal},
+};
+} // namespace
+
+void Launcher::askBoard(const std::filesystem::path &rom) {
+    _listCursor = _cursor;
+    _boardFor = rom;
+    _cursor = 0;
+    _confirm = false;
+}
+
 std::vector<std::string> Launcher::rows() const {
     std::vector<std::string> out;
+    if (_boardFor) {
+        for (const auto &choice : boardChoiceRows) out.emplace_back(choice.row);
+        out.emplace_back("CANCEL");
+        return out;
+    }
     for (const auto &rom : _roms) out.push_back(upper(rom.stem().string()));
     out.push_back("RESCAN (USB STICK)");
     out.push_back(_confirm ? "PRESS A AGAIN TO SHUT DOWN" : "SHUT DOWN");
@@ -102,6 +128,29 @@ std::vector<std::string> Launcher::rows() const {
 
 Command Launcher::handle(menu::MenuInput input) {
     using MI = menu::MenuInput;
+    if (_boardFor) {
+        const std::size_t total = count();
+        const auto leave = [&] {
+            _boardFor.reset();
+            _cursor = _listCursor;
+        };
+        switch (input) {
+        case MI::Up: _cursor = (_cursor + total - 1) % total; return {};
+        case MI::Down: _cursor = (_cursor + 1) % total; return {};
+        case MI::Back: leave(); return {};
+        case MI::Select: break;
+        default: return {};
+        }
+        if (_cursor >= boardChoices) {
+            leave();
+            return {};
+        }
+        Command command{Action::Start, *_boardFor, ExplicitProfile{boardChoiceRows[_cursor].board,
+                                                                   boardChoiceRows[_cursor].region, std::nullopt,
+                                                                   std::nullopt}};
+        leave();
+        return command;
+    }
     const std::size_t total = count();
     const std::size_t shutdownRow = _roms.size() + 1;
     if (input != MI::Select) _confirm = false;
@@ -132,20 +181,30 @@ void Launcher::draw(debugview::Image &picture, const std::string &version, const
     picture.fill(0, 0, picture.width, picture.height, {0, 0, 0, 255});
     picture.fill(8, 8, 240, 224, frame);
     picture.fill(10, 10, 236, 220, panel);
-    debugview::drawText(picture, 18, 16, "MATNES - CHOOSE A GAME", frame);
+    debugview::drawText(picture, 18, 16, _boardFor ? "UNKNOWN BOARD - CHOOSE ONE" : "MATNES - CHOOSE A GAME", frame);
     const auto all = rows();
     const std::size_t first = _cursor >= visibleRows ? _cursor - visibleRows + 1 : 0;
     int y = 32;
     for (std::size_t i = first; i < all.size() && i < first + visibleRows; ++i) {
-        const bool action = i >= _roms.size();
+        const bool action = _boardFor ? i >= boardChoices : i >= _roms.size();
         if (i == _cursor) picture.fill(14, y - 2, 228, 10, bar);
-        const auto colour = i == _cursor ? frame : (_confirm && i == _roms.size() + 1 ? red : (action ? dim : text));
+        const auto colour = i == _cursor ? frame
+                                         : (!_boardFor && _confirm && i == _roms.size() + 1 ? red : (action ? dim : text));
         // Long names end in "..." instead of being cut at the border.
         const std::string name = all[i].size() > 34 ? all[i].substr(0, 31) + "..." : all[i];
         debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + name, colour);
         y += 10;
     }
-    if (_roms.empty()) debugview::drawText(picture, 18, 180, "NO GAMES (.NES, .ZIP) IN ~/ROMS OR USB", red);
+    if (_boardFor) {
+        // FME-7 and Sunsoft 5B share mapper 69; the file does not say which, nor the region.
+        std::string name = _boardFor->filename().string();
+        for (char &c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        debugview::drawText(picture, 18, 160, name.size() > 37 ? name.substr(0, 34) + "..." : name, text);
+        debugview::drawText(picture, 18, 170, "IS NOT A KNOWN DUMP. THE CHOICE IS", dim);
+        debugview::drawText(picture, 18, 180, "REMEMBERED FOR THIS GAME.", dim);
+    } else if (_roms.empty()) {
+        debugview::drawText(picture, 18, 180, "NO GAMES (.NES, .ZIP) IN ~/ROMS OR USB", red);
+    }
     if (!message.empty()) debugview::drawText(picture, 18, 194, message.substr(0, 37), frame);
     debugview::drawText(picture, 18, 206, "D-PAD MOVE, A START, SELECT+START MENU", dim);
     debugview::drawText(picture, 18, 220, "VERSION " + version, dim);
