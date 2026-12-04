@@ -53,8 +53,9 @@ Copy it to `~/.config/retroarch/cores/` on the Pi.
   leaves the running game untouched.
 - Memory: `RETRO_MEMORY_SYSTEM_RAM` and a memory map of the 2 KiB internal
   RAM at `$0000-$07FF` (mirrored to `$1FFF`), for cheats and
-  RetroAchievements. Cartridge work RAM is not exposed (no battery saves
-  yet); `retro_cheat_set` codes are not applied.
+  RetroAchievements. `RETRO_MEMORY_SAVE_RAM` is the battery-backed work RAM
+  of battery boards (RetroArch stores it as `.srm`); `retro_cheat_set`
+  codes are not applied.
 
 ## Core options
 

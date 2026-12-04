@@ -62,6 +62,7 @@ public:
     }
     const cpu::Cpu &cpu() const { return _cpu; }
     const Cartridge &cartridge() const { return *_cartridge; }
+    Cartridge &mutableCartridge() { return *_cartridge; }
     const MachineClocks &clocks() const { return _clocks; }
     const TimingProfile &timing() const { return _timing; }
     // Master-clock remainder carried between CPU cycles, in master/ppuDivider units.
