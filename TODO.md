@@ -43,7 +43,7 @@
 Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföljd och hur varje steg verifieras.
 
 - [ ] Använd en gemensam OpenGL-renderare i C++ (WebGL 2 via Emscripten). Testa med ett rullande mönster som ritas rad för rad i en arbetsbuffert. Byt buffert vid emulerad vblank och visa bara kompletta bilder.
-- [ ] Standard: lås bildtakten till skärmen utan jitter, en emulerad bild per skärmuppdatering (PAL-spel går då cirka 20 % snabbare på 60 Hz, exakt fart på 50/100 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
+- [ ] Standard: ingen jitter. De europeiska spelen körs i 60 Hz på en NTSC-maskin (som de amerikanska versionerna) med presentationen låst till skärmen; PAL 50 Hz finns som val. Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
 - [ ] Erbjud exakt NES-hastighet som alternativ. Om skärmens frekvens inte passar inom den tillåtna fartjusteringen, behåll NES-hastigheten i stället för att ändra spelfarten markant. Mät presentationsintervall och tappade bilder på både desktop och webb.
 
 ## Webbversion
