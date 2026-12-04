@@ -1,8 +1,10 @@
 #include "assembler_rom.h"
+#include "symbols.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string_view>
@@ -48,11 +50,16 @@ void saveAtomically(const matnes::cartrige::RomData &rom, const fs::path &destin
 
 int main(int argc, char **argv) {
     try {
-        if (argc != 4 || std::string_view(argv[2]) != "-o") {
-            throw std::invalid_argument("usage: matnes-asm INPUT.asm -o OUTPUT.nes");
+        if ((argc != 4 && argc != 6) || std::string_view(argv[2]) != "-o" ||
+            (argc == 6 && std::string_view(argv[4]) != "--symbols")) {
+            throw std::invalid_argument("usage: matnes-asm INPUT.asm -o OUTPUT.nes [--symbols FILE.sym]");
         }
         const fs::path inputPath(argv[1]);
         const fs::path outputPath(argv[3]);
+        const std::optional<fs::path> symbolPath = argc == 6 ? std::optional<fs::path>(argv[5]) : std::nullopt;
+        if (symbolPath && (symbolPath->filename().empty() || *symbolPath == outputPath || *symbolPath == inputPath)) {
+            throw std::invalid_argument("symbol path must name a separate file");
+        }
         if (outputPath.filename().empty()) throw std::invalid_argument("output path must name a file");
         std::ifstream input(inputPath);
         if (!input) throw std::runtime_error("could not open input " + inputPath.string());
@@ -61,10 +68,22 @@ int main(int argc, char **argv) {
             if (fs::equivalent(inputPath, outputPath)) throw std::invalid_argument("input and output refer to the same file");
         }
         // The input path names diagnostics and anchors .include/.incbin.
-        const auto rom = matnes::buildNromAssembly(matnes::assembleProgram(input, matnes::nromAssemblyStart, inputPath));
+        const auto image = matnes::assembleProgram(input, matnes::nromAssemblyStart, inputPath);
+        const auto rom = matnes::buildNromAssembly(image);
         input.close();
         // Parsing and vector validation are complete before touching output.
         saveAtomically(rom, outputPath);
+        if (symbolPath) {
+            const fs::path temporary = symbolPath->string() + ".tmp";
+            {
+                std::ofstream symbols(temporary, std::ios::trunc);
+                symbols << matnes::formatSymbols(image);
+                if (!symbols.flush()) throw std::runtime_error("could not write " + temporary.string());
+            }
+            fs::rename(temporary, *symbolPath);
+            std::cout << "Wrote " << symbolPath->string() << ": " << image.labels.size() << " labels, "
+                      << image.constants.size() << " constants\n";
+        }
         std::cout << "Wrote " << outputPath.string() << ": mapper 0, 16384-byte PRG, CHR-RAM\n";
         return 0;
     } catch (const std::exception &error) {
