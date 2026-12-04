@@ -7,9 +7,11 @@
    [APU Mixer](https://www.nesdev.org/wiki/APU_Mixer) with lookup tables.
    - `pulse = 95.52 / (8128 / (p1+p2) + 100)`
    - `tnd = 163.67 / (24329 / (3t + 2n + d) + 100)`
-   - `mixApu` adds a separately scaled expansion signal (5B, E3) before
-     filtering and clipping. The FME-7 boards have none, so it is 0: both
-     main games run with 5B fully disconnected.
+   - Expansion audio (Sunsoft 5B, E3, `src/sunsoft5b.*`) is added to the
+     APU mix before filtering and clipping: the audio taps read
+     `Cartridge::expansionAudio()` each CPU cycle, only for boards that
+     have it. The FME-7 boards have none: both main games run with 5B
+     fully disconnected.
 3. **PCM from emulated time** (`PcmGenerator`): `Machine` calls an
    `ICycleListener` per CPU cycle after the APU. A fractional
    phase accumulator (`phase += sample rate` per cycle, one sample when
@@ -84,5 +86,23 @@ The Pages smoke script checks the web API: about 799 samples per frame at
 Performance (x86, Release, Batman): 2.33 ms/frame without audio and 2.79 ms/frame with.
 The per-cycle mix is a candidate for H (cache the mix until a channel changes level).
 
+## Sunsoft 5B (E3)
+
+Gimmick! (Japan, CRC 0D65E7C7) loads as a known 5B board. The PSG has
+three tone channels (12-bit periods, f = CPU_Hz / (32 * period)), the
+mixer (register 7, 0 = enabled), a noise LFSR and fixed 3 dB volume steps,
+clocked from the CPU. A register trace of the game (3000 pictures through
+the title into stage 1) shows mixer values $38/$F8 only (noise off),
+volumes 0-11 without the envelope bit, and the envelope registers written
+once at start: the envelope generator is not implemented.
+
+The level of a 5B channel at volume 15 (`Sunsoft5bAudio::channelScale`,
+0.15, about one 2A03 pulse at volume 15) is an estimate. In the title and
+stage 1 the 5B part has about 1/9 of the APU's RMS. Calibrate it against
+a hardware recording in G.
+
+`matnes-check frames ... --wav OUT.wav --wav-mix all|apu|5b` writes the
+full mix, the APU alone (5B muted) or the 5B alone.
+
 Remaining in E: comparison of music and simultaneous effects against a
-PAL reference (D2/G) and 5B (E3, optional).
+PAL reference (D2/G), and the 5B level against hardware.

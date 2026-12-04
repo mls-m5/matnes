@@ -46,13 +46,17 @@ struct KnownDump {
 // Mega Man 2 (Europe and USA): MMC1 with 256 KiB PRG and 8 KiB CHR-RAM; the
 // CRCs are of the owner's dumps (iNES 1.0 headers, so Europe needs the entry
 // for its PAL timing). 8 KiB work RAM as the MMC1 default; the game ignores it.
-constexpr std::array<KnownDump, 5> knownDumps = {{
+// Gimmick! (Japan): Sunsoft 5B, NTSC, the owner's dump (nesdir.github.io/
+// 0D65E7C7_Japan.html); 8 KiB work RAM assumed.
+constexpr std::array<KnownDump, 6> knownDumps = {{
     {0x03ec46afu, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Ntsc, 8 * 1024, false,
      "Batman: Return of the Joker (USA), NES-BTR", PresentationHint::MachineRate},
     {0xba327fd9u, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Pal, 8 * 1024, false,
      "Batman: Return of the Joker (Europe), NES-JSROM-01", PresentationHint::PalLocked},
     {0xa713dd30u, 69, 256 * 1024, 128 * 1024, BoardType::Fme7, Region::Pal, 0, false,
      "Mr. Gimmick (Scandinavia), NES-JLROM-01", PresentationHint::PalLocked},
+    {0x0d65e7c7u, 69, 256 * 1024, 128 * 1024, BoardType::Sunsoft5b, Region::Ntsc, 8 * 1024, false,
+     "Gimmick! (Japan), Sunsoft 5B", PresentationHint::MachineRate},
     {0xa6638cbau, 1, 256 * 1024, 0, BoardType::Mmc1, Region::Pal, 8 * 1024, false, "Mega Man 2 (Europe), MMC1",
      PresentationHint::MachineRate},
     {0x0fcfc04du, 1, 256 * 1024, 0, BoardType::Mmc1, Region::Ntsc, 8 * 1024, false, "Mega Man 2 (USA), MMC1",
