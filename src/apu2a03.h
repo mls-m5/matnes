@@ -1,0 +1,163 @@
+#pragma once
+
+#include "board_profile.h"
+#include "machine_devices.h"
+#include "timing_profile.h"
+#include <array>
+#include <cstdint>
+
+namespace matnes {
+// 2A03/2A07 APU: two pulse channels, triangle, noise, frame counter and the DMC
+// output unit. Registers are decoded explicitly; nothing is indexed by address.
+// Every timer is clocked from clockCpu(), never from an audio callback. Region
+// selects the frame sequencer, noise and DMC period tables (TimingProfile).
+//
+// Clock contract (docs/machine-clock.md): within one machine cycle the CPU bus
+// access (register write/status read) happens before clockCpu(). Odd cycles
+// since power-on (0-based) are "APU cycles": pulse and noise timers tick there.
+//
+// E1 scope: DMC registers, rate timer and output shifter; sample fetching,
+// the CPU stall and the DMC IRQ end-of-sample condition arrive with E2.
+// Mixing to PCM is E4: channels expose their 4/7-bit output levels here.
+class Apu2A03 final : public IApu {
+public:
+    explicit Apu2A03(Region region = Region::Ntsc);
+
+    void clockCpu() override;
+    bool irqPending() const override { return _frameIrq || _dmcIrq; }
+    void writeRegister(uint16_t address, uint8_t value) override;
+    uint8_t readStatus() override;
+    uint8_t peekStatus() const override;
+
+    // Debug/test views; no side effects.
+    Region region() const { return _region; }
+    uint64_t cycles() const { return _cycle; }
+    bool frameIrqFlag() const { return _frameIrq; }
+    bool dmcIrqFlag() const { return _dmcIrq; }
+    uint8_t pulseOutput(unsigned channel) const;   // 0..15
+    uint8_t triangleOutput() const;                 // 0..15
+    uint8_t noiseOutput() const;                    // 0..15
+    uint8_t dmcOutput() const { return _dmc.level; } // 0..127
+    uint8_t pulseLength(unsigned channel) const { return _pulse[channel & 1].length.value; }
+    uint8_t triangleLength() const { return _triangle.length.value; }
+    uint8_t noiseLength() const { return _noise.length.value; }
+    uint16_t pulsePeriod(unsigned channel) const { return _pulse[channel & 1].period; }
+    uint8_t pulseSequenceStep(unsigned channel) const { return _pulse[channel & 1].step; }
+    uint8_t pulseEnvelope(unsigned channel) const { return _pulse[channel & 1].envelope.decay; }
+    uint8_t triangleStep() const { return _triangle.step; }
+    uint8_t triangleLinear() const { return _triangle.linear; }
+    uint16_t noiseShiftRegister() const { return _noise.shift; }
+    uint64_t dmcOutputClocks() const { return _dmc.outputClocks; }
+    uint16_t dmcRate() const { return _dmc.rate; }
+
+    static uint16_t noisePeriod(Region region, unsigned index);
+    static uint16_t dmcRatePeriod(Region region, unsigned index);
+
+private:
+    struct Length {
+        uint8_t value = 0;
+        bool halt = false;
+        bool newHalt = false;
+        uint8_t reload = 0;
+        uint8_t previous = 0;
+        void clock() { if (!halt && value > 0) --value; }
+        void load(bool enabled, uint8_t index);
+        void apply();
+    };
+    struct Envelope {
+        bool start = false;
+        bool loop = false;
+        bool constant = false;
+        uint8_t volume = 0;
+        uint8_t divider = 0;
+        uint8_t decay = 0;
+        void clock();
+        uint8_t output() const { return constant ? volume : decay; }
+    };
+    struct Pulse {
+        bool second = false; // Pulse 2 negates with two's complement.
+        bool enabled = false;
+        uint8_t duty = 0;
+        uint8_t step = 0;
+        uint16_t period = 0;
+        uint16_t timer = 0;
+        Envelope envelope;
+        Length length;
+        bool sweepEnabled = false;
+        bool sweepNegate = false;
+        bool sweepReload = false;
+        uint8_t sweepPeriod = 0;
+        uint8_t sweepShift = 0;
+        uint8_t sweepDivider = 0;
+        uint16_t sweepTarget() const;
+        bool muted() const { return period < 8 || sweepTarget() > 0x7ff; }
+        void clockTimer();
+        void clockSweep();
+        uint8_t output() const;
+    };
+    struct Triangle {
+        bool enabled = false;
+        bool control = false;
+        bool linearReload = false;
+        uint8_t linearPeriod = 0;
+        uint8_t linear = 0;
+        uint16_t period = 0;
+        uint16_t timer = 0;
+        uint8_t step = 0;
+        Length length;
+        void clockTimer();
+        void clockLinear();
+        uint8_t output() const;
+    };
+    struct Noise {
+        bool enabled = false;
+        bool shortMode = false;
+        uint16_t period = 0; // In APU cycles.
+        uint16_t timer = 0;
+        uint16_t shift = 1;
+        Envelope envelope;
+        Length length;
+        void clockTimer();
+        uint8_t output() const;
+    };
+    struct Dmc {
+        bool irqEnabled = false;
+        bool loop = false;
+        uint16_t rate = 0; // CPU cycles per output bit.
+        uint16_t timer = 0;
+        uint8_t level = 0;
+        uint8_t sampleAddress = 0;
+        uint8_t sampleLength = 0;
+        uint8_t shift = 0;
+        uint8_t bitsRemaining = 8;
+        bool silence = true;
+        uint16_t bytesRemaining = 0;
+        uint64_t outputClocks = 0;
+        void clockTimer();
+    };
+
+    void quarterFrame();
+    void halfFrame();
+    void clockFrameCounter();
+    void writeFrameCounter(uint8_t value);
+
+    Region _region;
+    ApuTables _tables;
+    std::array<uint32_t, 6> _fourStep;
+    std::array<uint32_t, 6> _fiveStep;
+
+    uint64_t _cycle = 0;
+    std::array<Pulse, 2> _pulse{};
+    Triangle _triangle;
+    Noise _noise;
+    Dmc _dmc;
+
+    bool _fiveStepMode = false;
+    bool _irqInhibit = false;
+    bool _frameIrq = false;
+    bool _dmcIrq = false;
+    uint32_t _frameCycle = 0;
+    uint8_t _pendingFrameValue = 0;
+    uint8_t _frameWriteDelay = 0; // CPU cycles until a $4017 write takes effect.
+};
+} // namespace matnes

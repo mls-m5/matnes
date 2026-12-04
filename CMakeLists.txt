@@ -11,6 +11,7 @@ add_library(matnes_core STATIC
     src/cartridge.cpp
     src/board_profile.cpp
     src/mapper69.cpp
+    src/apu2a03.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
     src/nes_ppu.cpp
@@ -104,6 +105,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper69
             board_profile
             nes2_header
+            apu2a03
             timing
             ppu_registers
         )
