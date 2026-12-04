@@ -676,6 +676,98 @@ public:
         disableInterupts(true);
     }
 
+    // ---------------------- Unofficial instructions --------------------------
+    // Read-modify-write combinations write the shifted/stepped value (as the
+    // official RMW), then apply the second operation to the registers.
+
+    constexpr void SLO(uint8_t memory) {
+        carry((memory & 0x80u) != 0);
+        const auto value = wrapByte(unsigned{memory} << 1);
+        store(value);
+        A(updateStatus(A() | value));
+    }
+    constexpr void RLA(uint8_t memory) {
+        const unsigned shifted = (unsigned{memory} << 1) | unsigned{carry()};
+        carry((shifted & 0x100u) != 0);
+        const auto value = wrapByte(shifted);
+        store(value);
+        A(updateStatus(A() & value));
+    }
+    constexpr void SRE(uint8_t memory) {
+        carry((memory & 1u) != 0);
+        const auto value = static_cast<uint8_t>(memory >> 1);
+        store(value);
+        A(updateStatus(A() ^ value));
+    }
+    constexpr void RRA(uint8_t memory) {
+        const auto value = static_cast<uint8_t>((memory >> 1) | (carry() ? 0x80u : 0u));
+        carry((memory & 1u) != 0);
+        store(value);
+        ADC(value);
+    }
+    constexpr void SAX(uint8_t = 0) { store(static_cast<uint8_t>(A() & X())); }
+    constexpr void LAX(uint8_t memory) {
+        A(memory);
+        X(updateStatus(memory));
+    }
+    constexpr void DCP(uint8_t memory) {
+        const auto value = wrapByte(unsigned{memory} + 0xffu);
+        store(value);
+        compare(A(), value);
+    }
+    constexpr void ISB(uint8_t memory) {
+        const auto value = wrapByte(unsigned{memory} + 1u);
+        store(value);
+        SBC(value);
+    }
+    constexpr void ANC(uint8_t memory) {
+        AND(memory);
+        carry(signFlag());
+    }
+    constexpr void ALR(uint8_t memory) {
+        const auto value = static_cast<uint8_t>(A() & memory);
+        carry((value & 1u) != 0);
+        A(updateStatus(static_cast<uint8_t>(value >> 1)));
+    }
+    constexpr void ARR(uint8_t memory) {
+        const auto value = static_cast<uint8_t>(((A() & memory) >> 1) | (carry() ? 0x80u : 0u));
+        A(updateStatus(value));
+        carry((value & 0x40u) != 0);
+        overflowFlag((((value >> 6) ^ (value >> 5)) & 1u) != 0);
+    }
+    constexpr void SBX(uint8_t memory) {
+        const auto value = static_cast<uint8_t>(A() & X());
+        X(updateStatus(wrapByte(unsigned{value} + 0x100u - memory)));
+        carry(value >= memory);
+    }
+    constexpr void LAS(uint8_t memory) {
+        const auto value = static_cast<uint8_t>(memory & S());
+        S(value);
+        X(value);
+        A(updateStatus(value));
+    }
+    // SHA/SHX/SHY/TAS store reg AND (high byte of the base address + 1); when
+    // indexing crossed a page that value also replaces the address high byte.
+    constexpr void storeHighAnd(uint8_t reg) {
+        const auto value = static_cast<uint8_t>(reg & wrapByte(unsigned{getHigh(_dummyAddress)} + 1u));
+        if (_crossed) _ramAddress = merge(getLow(_ramAddress), value);
+        store(value);
+    }
+    constexpr void SHA(uint8_t = 0) { storeHighAnd(static_cast<uint8_t>(A() & X())); }
+    constexpr void SHX(uint8_t = 0) { storeHighAnd(X()); }
+    constexpr void SHY(uint8_t = 0) { storeHighAnd(Y()); }
+    constexpr void TAS(uint8_t = 0) {
+        S(static_cast<uint8_t>(A() & X()));
+        storeHighAnd(S());
+    }
+    // Unstable on real chips; ANE uses the common magic constant $EE.
+    constexpr void ANE(uint8_t memory) { A(updateStatus(static_cast<uint8_t>((A() | 0xeeu) & X() & memory))); }
+    // LXA: magic $FF (A = X = immediate), as blargg's instr_test expects.
+    constexpr void LXA(uint8_t memory) {
+        A(memory);
+        X(updateStatus(memory));
+    }
+
     // Store to memory
 
     constexpr void STA(uint8_t = 0) {

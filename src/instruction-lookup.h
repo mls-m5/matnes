@@ -2,6 +2,7 @@
 
 #include "cpu.h"
 #include "instructions.h"
+#include <iterator>
 #include <string_view>
 
 namespace matnes {
@@ -89,7 +90,11 @@ constexpr InstructionLookup instructionNames[] = {
     in(TXA), // Transfer Index X to Accumulator
     in(TXS), // Transfer Index X to Stack Pointer
     in(TYA), // Transfer Index Y to Accumulator
+
+    in(SLO), in(RLA), in(SRE), in(RRA), in(SAX), in(LAX), in(DCP), in(ISB), in(ANC), in(ALR),
+    in(ARR), in(SBX), in(LAS), in(SHA), in(SHX), in(SHY), in(TAS), in(ANE), in(LXA),
 };
+static_assert(std::size(instructionNames) == Illegal, "instructionNames must follow the Instruction enum");
 
 #undef in
 
@@ -101,8 +106,10 @@ constexpr auto getInstructionFunction(Instruction instruction) {
     return instructionNames[instruction].function;
 }
 
+// Mnemonic lookup for the assembler: official instructions only.
 constexpr Instruction getInstructionEnum(std::string_view name) {
     for (const auto &entry : instructionNames) {
+        if (entry.instruction >= SLO) break;
         if (name == entry.name) return entry.instruction;
     }
     return Illegal;

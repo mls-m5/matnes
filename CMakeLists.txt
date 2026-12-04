@@ -156,6 +156,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             savestate
             recording
             dmc
+            unofficial
             chr
             assembler_nrom
             timing
