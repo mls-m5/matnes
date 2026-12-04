@@ -43,6 +43,7 @@ public:
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override;
     bool irqPending() const override { return _irqPending; }
+    const bool *irqLine() const override { return &_irqPending; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
     std::string describeState() const override;

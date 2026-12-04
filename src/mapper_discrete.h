@@ -47,6 +47,7 @@ public:
     std::optional<uint8_t> ppuPeek(uint16_t address) const override;
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override {}
+    bool clocksCpu() const override { return false; }
     bool irqPending() const override { return false; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;

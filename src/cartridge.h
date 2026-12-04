@@ -19,6 +19,11 @@ public:
     virtual uint8_t ciramPage(uint16_t nametableAddress) const = 0;
     virtual void clockCpu() = 0;
     virtual bool irqPending() const = 0;
+    // PI3: per-cycle shortcuts. A mapper whose clockCpu() does nothing says
+    // so; one whose IRQ line is a plain member exposes it, so the machine
+    // loop reads it without a call. Defaults keep the calls.
+    virtual bool clocksCpu() const { return true; }
+    virtual const bool *irqLine() const { return nullptr; }
     // ST1 savestates: banks, IRQ counter, PRG-RAM and CHR-RAM. Test doubles
     // without state keep the default, which refuses.
     virtual void saveState(StateWriter &) const { throw StateError("this mapper does not support savestates"); }
@@ -115,8 +120,10 @@ public:
     const uint8_t *prgWindow(uint16_t address) const { return _mapper->prgWindow(address); }
     // Changes after every CPU write to the cartridge and every loadState.
     const uint32_t &mapGeneration() const { return _mapGeneration; }
-    void clockCpu() { _mapper->clockCpu(); }
-    bool irqPending() const { return _mapper->irqPending(); }
+    void clockCpu() {
+        if (_clocksCpu) _mapper->clockCpu();
+    }
+    bool irqPending() const { return _irqLine ? *_irqLine : _mapper->irqPending(); }
     void saveState(StateWriter &out) const { _mapper->saveState(out); }
     void loadState(StateReader &in) {
         ++_mapGeneration;
@@ -141,6 +148,12 @@ private:
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.
     std::optional<BoardProfile> _profile;
     std::unique_ptr<IMapper> _mapper;
+    void cacheMapperShortcuts() {
+        _clocksCpu = _mapper->clocksCpu();
+        _irqLine = _mapper->irqLine();
+    }
+    bool _clocksCpu = true;
+    const bool *_irqLine = nullptr;
     uint32_t _mapGeneration = 1;
     uint64_t _ramWrites = 0;      // CPU writes to $6000-$7FFF.
     uint64_t _ramWritesSaved = 0;

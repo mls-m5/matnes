@@ -42,6 +42,7 @@ public:
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
     std::span<uint8_t> workRam() override { return _prgRam; }
     bool mappingFollowsWrites() const override { return true; }
+    bool clocksCpu() const override { return false; }
     const uint8_t *prgWindow(uint16_t address) const override {
         return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + ((address - 0x8000u) & 0x6000u) % _rom.progRomData.size();
     }
@@ -111,10 +112,12 @@ Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile>
     case BoardType::Vrc24: _mapper = std::make_unique<Vrc24Mapper>(_rom, _profile->prgRamSize); break;
     case BoardType::Sunsoft5b: _mapper = std::make_unique<Fme7Mapper>(_rom, _profile->prgRamSize, true); break;
     }
+    cacheMapperShortcuts();
 }
 Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)
     : _rom(std::move(rom)), _mapper(std::move(mapper)) {
     if (!_mapper) throw std::invalid_argument("Cartridge requires a mapper");
+    cacheMapperShortcuts();
 }
 bool Cartridge::loadBatteryRam(std::span<const uint8_t> bytes) {
     if (!hasBatteryRam()) return false;

@@ -52,6 +52,7 @@ public:
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override;
     bool irqPending() const override { return _irqPending; }
+    const bool *irqLine() const override { return &_irqPending; }
     bool hasExpansionAudio() const override { return _audio != nullptr; }
     float expansionAudio() const override { return _audio ? _audio->output() : 0.0f; }
     const Sunsoft5bAudio *audio() const { return _audio.get(); }

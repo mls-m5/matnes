@@ -49,6 +49,7 @@ public:
         if (!_a12High && _a12LowCycles < a12FilterCycles) ++_a12LowCycles;
     }
     bool irqPending() const override { return _irqPending; }
+    const bool *irqLine() const override { return &_irqPending; }
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
     std::string describeState() const override;
