@@ -41,7 +41,10 @@ TEST_CASE("Reject truncated payload and unsupported mapper") {
     std::istringstream input(bytes.str());
     auto parsed = matnes::cartrige::loadRom(input);
     EXPECT_EQ(parsed.header.mapper(), 69u);
-    EXPECT_THROW(matnes::NromMachine{parsed}, std::runtime_error);
+    auto unsupported = parsed;
+    unsupported.header.flags6 = 0x10; // Mapper 1 is not implemented.
+    unsupported.header.flags7 = 0;
+    EXPECT_THROW(matnes::NromMachine{unsupported}, std::runtime_error);
 
     std::istringstream truncated(bytes.str().substr(0, 17));
     EXPECT_THROW(matnes::cartrige::loadRom(truncated), std::runtime_error);

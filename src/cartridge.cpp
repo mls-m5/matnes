@@ -1,4 +1,5 @@
 #include "cartridge.h"
+#include "mapper69.h"
 
 #include <array>
 #include <stdexcept>
@@ -56,11 +57,13 @@ private:
 }
 
 Cartridge::Cartridge(cartrige::RomData rom) : _rom(std::move(rom)) {
-    if (_rom.header.mapper() != 0) {
+    switch (_rom.header.mapper()) {
+    case 0: _mapper = std::make_unique<NromMapper>(_rom); break;
+    case 69: _mapper = std::make_unique<Fme7Mapper>(_rom); break; // FME-7 profile; 5B selection is B5.
+    default:
         throw std::runtime_error("Unsupported mapper " + std::to_string(_rom.header.mapper()) +
-                                 "; only mapper 0 (NROM) is implemented");
+                                 "; only mappers 0 (NROM) and 69 (FME-7) are implemented");
     }
-    _mapper = std::make_unique<NromMapper>(_rom);
 }
 Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)
     : _rom(std::move(rom)), _mapper(std::move(mapper)) {
