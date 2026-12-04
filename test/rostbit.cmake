@@ -215,3 +215,13 @@ if(pip STREQUAL "000000" OR NOT air STREQUAL "000000")
     message(FATAL_ERROR "SPEL2 HUD pixels wrong: pip=${pip} air=${air}")
 endif()
 
+
+# Password screen: Select on the title, a wrong word, then GLOW, which starts
+# level 3 with the magnet boots (rostbit-password.mnr).
+file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-password.mnr" password)
+string(REPLACE "rom-crc 00000000" "rom-crc ${rom_crc}" password "${password}")
+file(WRITE "${WORK}/password.mnr" "${password}")
+run_frames(password 0 events --play "${WORK}/password.mnr")
+if(NOT events MATCHES "TITLE\nPASSWORD\nPASSWORD WRONG\nPASSWORD OK\nLEVEL 3\nLAND X=0020 Y=A8 PEAK=A8\n")
+    message(FATAL_ERROR "Password screen differs: ${events}")
+endif()

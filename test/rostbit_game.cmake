@@ -35,7 +35,7 @@ set(rom_crc "${CMAKE_MATCH_1}")
 # START/STUCK/HIT/DOWN, WIN). Level 2: the magnet boots (PICK M, MAGNET ON/OFF),
 # ceiling walks over pits and a wall, a coyote jump onto a plate, EXIT at the
 # Core's gate. Level 3: the Core fought from the ceiling plate (BOSS OPEN),
-# the won game and the way back to the title. STATUS lines check RAM; LAG only
+# the won game, the credits and the way back to the title. STATUS lines check RAM; LAG only
 # grows by the level redraws, so no frame of play runs late.
 file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-game.mnr" game)
 string(REPLACE "rom-crc 00000000" "rom-crc ${rom_crc}" game "${game}")
@@ -54,13 +54,17 @@ foreach(region IN ITEMS ntsc pal)
             "got ${WORK}/game-${region}.events")
     endif()
 endforeach()
-# The end screens: LEVEL 1 CLEAR, LEVEL 2 CLEAR and the won game.
-foreach(screen IN ITEMS "clear1;4199;41" "clear2;6209;41" "won;9159;25")
+# The end screens: LEVEL 1 CLEAR, LEVEL 2 CLEAR, the won game and the credits.
+foreach(screen IN ITEMS "clear1;4199;41" "clear2;6209;41" "won;9159;25" "credits;9259;97")
     list(GET screen 0 name)
     list(GET screen 1 frame)
     list(GET screen 2 x)
     run_frames(${name} ${frame} ignored --play "${WORK}/game-ntsc.mnr")
-    pixel("${WORK}/${name}.ppm" ${x} 80 text)   # The Y of "YOU ...".
+    set(y 80)                                   # The Y of "YOU ..." ...
+    if(name STREQUAL "credits")
+        set(y 48)                               # ... or the R of ROSTBIT.
+    endif()
+    pixel("${WORK}/${name}.ppm" ${x} ${y} text)
     pixel("${WORK}/${name}.ppm" 8 200 black)
     if(text STREQUAL "000000" OR NOT black STREQUAL "000000")
         message(FATAL_ERROR "End screen ${name} pixels wrong: text=${text} black=${black}")

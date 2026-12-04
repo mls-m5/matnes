@@ -72,10 +72,20 @@ BASS = ' '.join(bass_bar(r) for r in ROOTS)
 WIN_LEAD = 'E4:1 G4:1 B4:1 E5:3 D5:1 E5:1 G5:1 B5:6 -:2'
 WIN_BASS = 'E3:3 B3:3 E4:2 D4:2 E4:2 -:4'
 
+# Title theme: slower, in A minor, a little wistful.
+TITLE_LEAD = '''
+A4:2 C5:2 E5:4 D5:2 C5:2 B4:4
+A4:2 C5:2 E5:2 G5:2 F5:4 E5:4
+D5:2 F5:2 A5:4 G5:2 F5:2 E5:4
+D5:2 C5:2 B4:2 G4:2 A4:6 -:2
+'''
+TITLE_BASS = ' '.join(bass_bar(r) + ' ' + bass_bar(r) for r in ['A3', 'F3', 'D3', 'E3'])
+
 SONGS = [  # (label, frames per tick, lead, bass)
     ('song_mine', 10, stream(LEAD), stream(BASS)),
     ('song_boss', 8, stream(LEAD), stream(BASS)),
     ('song_win', 8, stream(WIN_LEAD, False), stream(WIN_BASS, False)),
+    ('song_title', 12, stream(TITLE_LEAD), stream(TITLE_BASS)),
 ]
 
 # --- Sound effects -----------------------------------------------------------

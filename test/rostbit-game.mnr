@@ -3,9 +3,9 @@ rom-crc 00000000
 region ntsc
 emulator matnes-dev
 start cold
-frames 9200
-# Rostbit from the title through levels 1, 2 and 3 to the won game and back
-# to the title (test/rostbit_game.cmake fills in rom-crc and region). Select
+frames 9300
+# Rostbit from the title through levels 1, 2 and 3 to the won game, the
+# credits and back to the title (test/rostbit_game.cmake fills in rom-crc and region). Select
 # presses print STATUS lines.
 # Copyright (c) Mattias Lasersköld. All rights reserved.
 # frame pad1 pad2 (A=01 B=02 Select=04 Start=08 Left=40 Right=80)
@@ -360,7 +360,7 @@ frames 9200
 5890 84 00
 5891 80 00
 6190 00 00
-# Start on the victory screen: back to the title
+# Start on the victory screen: the credits
 # Start on the LEVEL 2 CLEAR screen: level 3, The Core
 6210 08 00
 6212 00 00
@@ -622,6 +622,9 @@ frames 9200
 8630 03 00
 8631 01 00
 8635 00 00
-# Start on the victory screen: back to the title
+# Start on the victory screen: the credits
 9160 08 00
 9162 00 00
+# Start on the credits screen: back to the title
+9260 08 00
+9262 00 00
