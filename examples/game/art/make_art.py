@@ -1,0 +1,222 @@
+# Rostbit art generator.
+# Copyright (c) Mattias Lasersköld. All rights reserved.
+#
+# Draws the game's own placeholder pixel art as one indexed 128x256 PNG
+# (palette indices 0-3): rows 0-127 are pattern table 0 (background: font and
+# mine metatiles), rows 128-255 pattern table 1 (sprites: Bitt). Run:
+#   python3 -I examples/game/art/make_art.py examples/game/art/rostbit.png
+# The PNG is committed; the build converts it with matnes-png2chr. Replace it
+# with hand-drawn art at any time (keep 8x8 cells and four indices).
+import struct
+import sys
+import zlib
+
+W, H = 128, 256
+pixels = [[0] * W for _ in range(H)]
+
+
+def tile_origin(table, index):
+    return (index % 16) * 8, table * 128 + (index // 16) * 8
+
+
+def put_tile(table, index, rows):
+    """rows: 8 strings of '.0123' / 'abc' chars."""
+    x0, y0 = tile_origin(table, index)
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            pixels[y0 + y][x0 + x] = '.abc'.index(ch) if ch in '.abc' else int(ch)
+
+
+def put_block(table, first, rows, columns):
+    """Place a (columns*8)-wide picture as consecutive tiles row by row:
+    tile order is column-major per 8-pixel row band (first, first+1, ...)."""
+    tiles = []
+    for band in range(len(rows) // 8):
+        for col in range(columns):
+            tiles.append([r[col * 8:(col + 1) * 8] for r in rows[band * 8:(band + 1) * 8]])
+    for i, t in enumerate(tiles):
+        put_tile(table, first + i, t)
+
+
+# --- Font: 5x7 glyphs in 8x8 cells, tile index = ASCII - $20 -------------
+GLYPHS = {
+    ' ': ['.....'] * 7,
+    '!': ['..c..', '..c..', '..c..', '..c..', '..c..', '.....', '..c..'],
+    '(': ['...c.', '..c..', '.c...', '.c...', '.c...', '..c..', '...c.'],
+    ')': ['.c...', '..c..', '...c.', '...c.', '...c.', '..c..', '.c...'],
+    ',': ['.....', '.....', '.....', '.....', '..c..', '..c..', '.c...'],
+    '-': ['.....', '.....', '.....', 'ccccc', '.....', '.....', '.....'],
+    '.': ['.....', '.....', '.....', '.....', '.....', '.cc..', '.cc..'],
+    ':': ['.....', '.cc..', '.cc..', '.....', '.cc..', '.cc..', '.....'],
+    '?': ['.ccc.', 'c...c', '....c', '...c.', '..c..', '.....', '..c..'],
+    '0': ['.ccc.', 'c...c', 'c..cc', 'c.c.c', 'cc..c', 'c...c', '.ccc.'],
+    '1': ['..c..', '.cc..', '..c..', '..c..', '..c..', '..c..', '.ccc.'],
+    '2': ['.ccc.', 'c...c', '....c', '..cc.', '.c...', 'c....', 'ccccc'],
+    '3': ['cccc.', '....c', '....c', '.ccc.', '....c', '....c', 'cccc.'],
+    '4': ['...c.', '..cc.', '.c.c.', 'c..c.', 'ccccc', '...c.', '...c.'],
+    '5': ['ccccc', 'c....', 'cccc.', '....c', '....c', 'c...c', '.ccc.'],
+    '6': ['..cc.', '.c...', 'c....', 'cccc.', 'c...c', 'c...c', '.ccc.'],
+    '7': ['ccccc', '....c', '...c.', '..c..', '.c...', '.c...', '.c...'],
+    '8': ['.ccc.', 'c...c', 'c...c', '.ccc.', 'c...c', 'c...c', '.ccc.'],
+    '9': ['.ccc.', 'c...c', 'c...c', '.cccc', '....c', '...c.', '.cc..'],
+    'A': ['.ccc.', 'c...c', 'c...c', 'ccccc', 'c...c', 'c...c', 'c...c'],
+    'B': ['cccc.', 'c...c', 'c...c', 'cccc.', 'c...c', 'c...c', 'cccc.'],
+    'C': ['.ccc.', 'c...c', 'c....', 'c....', 'c....', 'c...c', '.ccc.'],
+    'D': ['ccc..', 'c..c.', 'c...c', 'c...c', 'c...c', 'c..c.', 'ccc..'],
+    'E': ['ccccc', 'c....', 'c....', 'cccc.', 'c....', 'c....', 'ccccc'],
+    'F': ['ccccc', 'c....', 'c....', 'cccc.', 'c....', 'c....', 'c....'],
+    'G': ['.ccc.', 'c...c', 'c....', 'c.ccc', 'c...c', 'c...c', '.cccc'],
+    'H': ['c...c', 'c...c', 'c...c', 'ccccc', 'c...c', 'c...c', 'c...c'],
+    'I': ['.ccc.', '..c..', '..c..', '..c..', '..c..', '..c..', '.ccc.'],
+    'J': ['..ccc', '...c.', '...c.', '...c.', '...c.', 'c..c.', '.cc..'],
+    'K': ['c...c', 'c..c.', 'c.c..', 'cc...', 'c.c..', 'c..c.', 'c...c'],
+    'L': ['c....', 'c....', 'c....', 'c....', 'c....', 'c....', 'ccccc'],
+    'M': ['c...c', 'cc.cc', 'c.c.c', 'c.c.c', 'c...c', 'c...c', 'c...c'],
+    'N': ['c...c', 'c...c', 'cc..c', 'c.c.c', 'c..cc', 'c...c', 'c...c'],
+    'O': ['.ccc.', 'c...c', 'c...c', 'c...c', 'c...c', 'c...c', '.ccc.'],
+    'P': ['cccc.', 'c...c', 'c...c', 'cccc.', 'c....', 'c....', 'c....'],
+    'Q': ['.ccc.', 'c...c', 'c...c', 'c...c', 'c.c.c', 'c..c.', '.cc.c'],
+    'R': ['cccc.', 'c...c', 'c...c', 'cccc.', 'c.c..', 'c..c.', 'c...c'],
+    'S': ['.cccc', 'c....', 'c....', '.ccc.', '....c', '....c', 'cccc.'],
+    'T': ['ccccc', '..c..', '..c..', '..c..', '..c..', '..c..', '..c..'],
+    'U': ['c...c', 'c...c', 'c...c', 'c...c', 'c...c', 'c...c', '.ccc.'],
+    'V': ['c...c', 'c...c', 'c...c', 'c...c', 'c...c', '.c.c.', '..c..'],
+    'W': ['c...c', 'c...c', 'c...c', 'c.c.c', 'c.c.c', 'c.c.c', '.c.c.'],
+    'X': ['c...c', 'c...c', '.c.c.', '..c..', '.c.c.', 'c...c', 'c...c'],
+    'Y': ['c...c', 'c...c', '.c.c.', '..c..', '..c..', '..c..', '..c..'],
+    'Z': ['ccccc', '....c', '...c.', '..c..', '.c...', 'c....', 'ccccc'],
+    '[': ['.c.c.', '.....', '.ccc.', 'c...c', 'c...c', 'c...c', '.ccc.'],  # Swedish O with dots.
+}
+for ch, rows in GLYPHS.items():
+    cell = ['.' + r + '..' for r in rows] + ['........']
+    put_tile(0, ord(ch) - 0x20, cell)
+
+
+# --- Mine metatiles: 16x16, stored as tiles TL, TR, BL, BR ----------------
+def noise(x, y, seed):
+    v = (x * 73 + y * 151 + seed * 199) ^ (x * y * 31 + seed)
+    v = (v * 1103515245 + 12345) & 0x7fffffff
+    return v >> 16
+
+
+def metatile(first, draw):
+    rows = [''.join(draw(x, y) for x in range(16)) for y in range(16)]
+    put_tile(0, first + 0, [r[0:8] for r in rows[0:8]])
+    put_tile(0, first + 1, [r[8:16] for r in rows[0:8]])
+    put_tile(0, first + 2, [r[0:8] for r in rows[8:16]])
+    put_tile(0, first + 3, [r[8:16] for r in rows[8:16]])
+
+
+def rock(x, y, seed=1):
+    edge = x == 0 or y == 0 or x == 15 or y == 15
+    n = noise(x // 2, y // 2, seed) % 7
+    if edge and noise(x, y, seed + 5) % 3 == 0:
+        return '.'
+    return 'a' if n < 3 else ('b' if n < 6 else 'c')
+
+
+def moss_rock(x, y):
+    if y < 3 or (y < 6 and noise(x, 0, 9) % 5 > y - 2):
+        return 'c' if (x + y) % 3 == 0 else 'b'
+    return 'a' if noise(x // 2, y // 2, 3) % 5 else '.'
+
+
+def metal(x, y):
+    if x in (0, 15) or y in (0, 15):
+        return 'a'
+    if (x, y) in ((2, 2), (13, 2), (2, 13), (13, 13)):
+        return 'c'
+    return 'b' if (x + y) % 8 else 'c'
+
+
+def crate(x, y):
+    if x in (0, 15) or y in (0, 15):
+        return 'a'
+    if x == y or x == 15 - y:
+        return 'c'
+    return 'b' if y % 5 else 'a'
+
+
+def lamp(x, y):
+    if 6 <= x <= 9 and y <= 3:
+        return 'a'
+    dx, dy = x - 7.5, y - 8
+    d = dx * dx + dy * dy
+    if d < 6:
+        return 'c'
+    if d < 14:
+        return 'b'
+    if d < 22 and (x + y) % 2 == 0:
+        return 'a'
+    return '.'
+
+
+def plank(x, y):
+    if y >= 7:
+        return '.' if not (x in (2, 13) and y < 12) else 'a'
+    if y in (0, 6):
+        return 'a'
+    return 'c' if x % 5 == 0 else 'b'
+
+
+def wall(x, y):
+    return 'a' if noise(x, y, 7) % 23 == 0 else '.'
+
+
+metatile(0x40, rock)
+metatile(0x44, moss_rock)
+metatile(0x48, metal)
+metatile(0x4c, crate)
+metatile(0x50, lamp)
+metatile(0x54, plank)
+metatile(0x58, wall)
+
+# --- Bitt, 16x24 in 2x3 sprite tiles: frames stand, run, jump --------------
+HEAD = [
+    '......cc........',
+    '.....cccc.......',
+    '....aaaaaaa.....',
+    '...abbbbbbba....',
+    '...abaaaaaba....',
+    '...abacacaba....',
+    '...abaaaaaba....',
+    '...abbbbbbba....',
+    '....aaaaaaa.....',
+    '.....aaaaa......',
+    '...aabbbbbaa....',
+    '..abbbbbbbbba...',
+    '..abbaaaaabba...',
+    '..abbabbbabbaaa.',
+    '..abbaaaaabbacc.',
+    '..abbbbbbbbbaa..',
+    '...abbbbbbba....',
+    '....aaaaaaa.....',
+]
+LEGS = {
+    'stand': ['....aa...aa.....', '...abba.abba....', '...abba.abba....',
+              '..aaaaa.aaaaa...', '..abbba.abbba...', '..aaaaa.aaaaa...'],
+    'run': ['....aa..aa......', '...abba..abba...', '..abba....abba..',
+            '.aaaaa....aaaaa.', '.abbba....abbba.', '.aaaaa....aaaaa.'],
+    'jump': ['...aaa.aaa......', '..abba.abba.....', '..aaaa.aaaa.....',
+             '................', '................', '................'],
+}
+for frame, first in (('stand', 0x00), ('run', 0x06), ('jump', 0x0c)):
+    put_block(1, first, HEAD + LEGS[frame], 2)
+
+
+# --- Write the indexed PNG ---------------------------------------------------
+def chunk(kind, data):
+    body = kind + data
+    return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body) & 0xffffffff)
+
+
+raw = bytearray()
+for row in pixels:
+    raw.append(0)
+    for x in range(0, W, 4):
+        raw.append((row[x] << 6) | (row[x + 1] << 4) | (row[x + 2] << 2) | row[x + 3])
+# Preview palette only (the NES palette comes from the game's palette bytes).
+palette = bytes([0, 0, 0, 0x60, 0x60, 0x60, 0xc0, 0x60, 0x20, 0xf0, 0xf0, 0xc0])
+png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 2, 3, 0, 0, 0)) +
+       chunk(b'PLTE', palette) + chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b''))
+open(sys.argv[1], 'wb').write(png)

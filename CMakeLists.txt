@@ -35,6 +35,24 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(matnes-asm PRIVATE matnes_core)
     add_executable(matnes-png2chr src/png2chr_main.cpp)
     target_link_libraries(matnes-png2chr PRIVATE matnes_core)
+
+    # Rostbit, the project's own game (examples/game, all rights reserved).
+    set(rostbit_dir "${CMAKE_CURRENT_BINARY_DIR}/rostbit")
+    set(rostbit_rom "${rostbit_dir}/rostbit.nes")
+    file(GLOB rostbit_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/*.asm" "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/*.inc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/src/*.asm" "${CMAKE_CURRENT_SOURCE_DIR}/examples/lib/debug.asm")
+    add_custom_command(OUTPUT "${rostbit_dir}/rostbit.chr"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${rostbit_dir}"
+        COMMAND matnes-png2chr "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/art/rostbit.png" -o "${rostbit_dir}/rostbit.chr"
+        DEPENDS matnes-png2chr "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/art/rostbit.png"
+        VERBATIM)
+    add_custom_command(OUTPUT "${rostbit_rom}" "${rostbit_dir}/rostbit.sym"
+        COMMAND matnes-asm "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/rostbit.asm" -o "${rostbit_rom}"
+            --nrom 256 --chr "${rostbit_dir}/rostbit.chr" --mirroring vertical --symbols "${rostbit_dir}/rostbit.sym"
+        DEPENDS matnes-asm "${rostbit_dir}/rostbit.chr" ${rostbit_sources}
+        VERBATIM)
+    add_custom_target(rostbit ALL DEPENDS "${rostbit_rom}")
 endif()
 
 if(EMSCRIPTEN)
@@ -175,6 +193,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/asm5-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/asm5_cli.cmake)
     set_tests_properties(asm5_cli PROPERTIES TIMEOUT 120)
+    add_test(NAME rostbit COMMAND ${CMAKE_COMMAND}
+        -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-test
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit.cmake)
+    set_tests_properties(rostbit PROPERTIES TIMEOUT 600)
     add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm
