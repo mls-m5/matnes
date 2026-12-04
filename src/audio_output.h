@@ -30,6 +30,13 @@ float mixApu(const Apu2A03 &apu, float expansion = 0.0f);
 // mixApu with the result cached until the APU's outputVersion() changes:
 // identical output, but the five channel outputs are only re-read after a
 // sequencer step or register write. Reset it (= {}) when the APU changes.
+// User gain for expansion audio (Sunsoft 5B) before it is added to the APU
+// mix. At 1.0 Gimmick! (Japan)'s 5B voices have about the APU part's RMS
+// (an estimate, see docs/audio.md); above about 1.2 its loudest passages
+// clip. The owner tunes it by ear.
+inline constexpr float defaultExpansionLevel = 1.0f;
+inline constexpr float maxExpansionLevel = 2.0f;
+
 class ApuMixer {
 public:
     float operator()(const Apu2A03 &apu) {

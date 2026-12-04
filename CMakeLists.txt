@@ -87,6 +87,24 @@ if(NOT EMSCRIPTEN)
         MATNES_CXX_FLAGS="${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${matnes_build_type_upper}}"
         MATNES_LTO_ENABLED=$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>)
     target_link_libraries(matnes-check PRIVATE matnes_core)
+    # LR1: the libretro core (matnes_libretro.so/.dll/.dylib). It links a
+    # position-independent copy of the core so the executables keep theirs.
+    option(MATNES_BUILD_LIBRETRO "Build the libretro core for RetroArch" ON)
+    if(MATNES_BUILD_LIBRETRO)
+        get_target_property(matnes_core_sources matnes_core SOURCES)
+        add_library(matnes_core_pic STATIC ${matnes_core_sources})
+        add_dependencies(matnes_core_pic matnes_version)
+        target_include_directories(matnes_core_pic PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_features(matnes_core_pic PUBLIC cxx_std_20)
+        set_target_properties(matnes_core_pic PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden
+                              VISIBILITY_INLINES_HIDDEN ON)
+        add_library(matnes_libretro SHARED src/libretro_core.cpp)
+        target_include_directories(matnes_libretro PRIVATE lib/libretro)
+        target_link_libraries(matnes_libretro PRIVATE matnes_core_pic)
+        # Only the RETRO_API functions are exported (libretro.h marks them).
+        set_target_properties(matnes_libretro PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden
+                              VISIBILITY_INLINES_HIDDEN ON)
+    endif()
     add_executable(matnes-asm src/asm_main.cpp)
     target_link_libraries(matnes-asm PRIVATE matnes_core)
     add_executable(matnes-png2chr src/png2chr_main.cpp)
@@ -263,6 +281,16 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     matnes_tool_path(matnes_check_tool matnes-check)
     matnes_tool_path(matnes_asm_tool matnes-asm)
     matnes_tool_path(matnes_png2chr_tool matnes-png2chr)
+    if(MATNES_BUILD_LIBRETRO)
+        add_executable(libretro_test test/libretro_test.cpp)
+        target_include_directories(libretro_test PRIVATE lib/libretro)
+        target_link_libraries(libretro_test PRIVATE matnes_test_main ${CMAKE_DL_LIBS})
+        add_dependencies(libretro_test matnes_libretro)
+        target_compile_definitions(libretro_test PRIVATE
+            MATNES_LIBRETRO_PATH="$<TARGET_FILE:matnes_libretro>"
+            MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes")
+        add_test(NAME libretro COMMAND libretro_test)
+    endif()
     add_test(NAME check_cli COMMAND ${CMAKE_COMMAND}
         -DCHECK=${matnes_check_tool}
         -DROM=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes

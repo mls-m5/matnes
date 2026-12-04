@@ -204,6 +204,7 @@ struct RecordingOptions {
     std::optional<matnes::Recording> play;
     std::string_view wavPath; // Optional mono 16-bit 48 kHz WAV of the APU output.
     std::string_view wavMix = "all"; // all, apu (expansion muted) or 5b (expansion solo).
+    float expansionLevel = matnes::audio::defaultExpansionLevel;
 };
 
 constexpr unsigned wavRate = 48000;
@@ -214,9 +215,10 @@ struct WavTap final : matnes::ICycleListener {
     matnes::audio::PcmGenerator *pcm = nullptr;
     const matnes::Cartridge *expansion = nullptr; // Set only for boards with expansion audio.
     bool apuOn = true;
+    float expansionLevel = matnes::audio::defaultExpansionLevel;
     matnes::audio::ApuMixer mixer;
     void onCpuCycle() override {
-        pcm->onCpuCycle((apuOn ? mixer(*apu) : 0.0f) + (expansion ? expansion->expansionAudio() : 0.0f));
+        pcm->onCpuCycle((apuOn ? mixer(*apu) : 0.0f) + (expansion ? expansionLevel * expansion->expansionAudio() : 0.0f));
     }
 };
 
@@ -288,6 +290,7 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         wavTap.pcm = pcm.get();
         if (machine.cartridge().hasExpansionAudio() && recording.wavMix != "apu") wavTap.expansion = &machine.cartridge();
         wavTap.apuOn = recording.wavMix != "5b";
+        wavTap.expansionLevel = recording.expansionLevel;
         machine.setCycleListener(&wavTap);
     }
     for (uint64_t frame = 0; frame < frames; ++frame) {
@@ -362,7 +365,7 @@ int main(int argc, char **argv) {
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
                                         "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]] "
-                                        "[--wav OUT.wav [--wav-mix all|apu|5b]]\n"
+                                        "[--wav OUT.wav [--wav-mix all|apu|5b] [--exp-level 0-2]]\n"
                                         "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
@@ -424,6 +427,11 @@ int main(int argc, char **argv) {
             } else if (option == "--wav-mix") {
                 if (value != "all" && value != "apu" && value != "5b") throw std::invalid_argument("--wav-mix must be all, apu or 5b");
                 recording.wavMix = value;
+            } else if (option == "--exp-level") {
+                const float level = std::stof(std::string(value));
+                if (!(level >= 0.0f && level <= matnes::audio::maxExpansionLevel))
+                    throw std::invalid_argument("--exp-level must be 0 to 2");
+                recording.expansionLevel = level;
             } else if (option == "--play" && recording.playPath.empty()) {
                 recording.playPath = value;
             } else if (option == "--record-start" && !haveRecordStart) {

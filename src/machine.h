@@ -55,6 +55,7 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const { return _cpu.peek(address); }
     // Debugger write to internal RAM ($0000..1FFF), outside emulated time.
     bool pokeRam(uint16_t address, uint8_t value) { return _cpu.pokeRam(address, value); }
+    std::span<uint8_t> systemRam() { return _cpu.systemRam(); } // 2 KiB internal RAM.
     std::optional<cpu::Cpu::InstructionTrace> instructionTrace() const {
         if (_stallRemaining != 0 || _dma.halted || ((_dma.sprite || _dma.dmc) && _dma.needHalt)) return std::nullopt;
         return _cpu.instructionTrace();
