@@ -1,0 +1,4 @@
+0 start pc=C000 a=00 x=00 y=00 p=24 sp=FD cyc=7 ram=28C31CF8DF2EC325 prgram=A8CF3F201B93A325 mapper=NROM-128_CHR-RAM_CIRAM_horizontal_[0,0,1,1] irq=0 ppu=00/00/00 v=0000 t=0000 raster=261:21 picture=3FD4EBC4AB9CE325
+30 holding-b pc=C170 a=1E x=13 y=00 p=25 sp=FF cyc=891143 ram=6FEDBFE187C6BD23 prgram=9E8F4F462AA4B900 mapper=NROM-128_CHR-RAM_CIRAM_horizontal_[0,0,1,1] irq=0 ppu=80/1E/80 v=0802 t=0000 raster=241:3 picture=2BF96DA5B7D0582F
+60 both-pads pc=C16F a=1E x=13 y=00 p=25 sp=FF cyc=1784558 ram=DB3355BC50E79956 prgram=9E8F4F462AA4B900 mapper=NROM-128_CHR-RAM_CIRAM_horizontal_[0,0,1,1] irq=0 ppu=80/1E/80 v=0802 t=0000 raster=241:3 picture=D9986049908171A3
+90 end pc=C16F a=1E x=13 y=00 p=25 sp=FF cyc=2677973 ram=A8D1D413514CC1EF prgram=9E8F4F462AA4B900 mapper=NROM-128_CHR-RAM_CIRAM_horizontal_[0,0,1,1] irq=0 ppu=80/1E/80 v=0802 t=0000 raster=241:3 picture=6BCD5E8433114B33

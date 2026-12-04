@@ -158,6 +158,25 @@ jobs:
             assert.equal(wasm._matnes_read_ram(0x13), endX);
           }
 
+          // G: the same replay with checkpoints gives the native golden status.
+          async function replayTest() {
+            const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
+            const put = (text) => {
+              const bytes = Buffer.from(text);
+              const at = wasm._malloc(bytes.length);
+              wasm.HEAPU8.set(bytes, at);
+              return [at, bytes.length];
+            };
+            const [rec, recLength] = put(fs.readFileSync('test/data/controller.mnr', 'utf8'));
+            const [list, listLength] = put(fs.readFileSync('test/data/controller.checkpoints', 'utf8'));
+            const actual = wasm.UTF8ToString(wasm._matnes_replay_demo(rec, recLength, list, listLength));
+            assert.equal(actual, fs.readFileSync('test/data/controller.golden', 'utf8'));
+          }
+
+          replayTest().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
           smokeTest().catch(error => {
             console.error(error);
             process.exitCode = 1;

@@ -1,4 +1,5 @@
 #include "assembler_rom.h"
+#include "checkpoints.h"
 #include "debug_view.h"
 #include "emulator_session.h"
 #include "matnes_version.h"
@@ -263,6 +264,41 @@ EMSCRIPTEN_KEEPALIVE int matnes_play_recording(const char *text, unsigned size) 
     return 0;
 }
 EMSCRIPTEN_KEEPALIVE int matnes_playing() { return session.playing() ? 1 : 0; }
+
+// ---- G: replay with checkpoints on the embedded demo, for native/WASM
+// comparison (same text as `matnes-check replay`).
+std::string replayText;
+EMSCRIPTEN_KEEPALIVE const char *matnes_replay_demo(const char *recording, unsigned recordingSize,
+                                                    const char *checkpointList, unsigned checkpointSize) {
+    try {
+        std::istringstream source(matnes::webDemoSource);
+        std::istringstream recordingText(std::string(recording, recordingSize));
+        std::istringstream checkpointText(std::string(checkpointList, checkpointSize));
+        const auto parsed = matnes::parseRecording(recordingText);
+        matnes::Machine machine(matnes::assembleNrom(source), parsed.region);
+        replayText = matnes::checkpoints::replay(machine, parsed, matnes::checkpoints::parseCheckpoints(checkpointText)).text;
+    } catch (const std::exception &e) {
+        replayText = std::string("error: ") + e.what();
+    }
+    return replayText.c_str();
+}
+
+// Same for any ROM (the owner's private dumps via tools/replay-wasm.cjs).
+EMSCRIPTEN_KEEPALIVE const char *matnes_replay_rom(const char *rom, unsigned romSize, const char *recording,
+                                                   unsigned recordingSize, const char *checkpointList,
+                                                   unsigned checkpointSize) {
+    try {
+        std::istringstream romBytes(std::string(rom, romSize), std::ios::binary);
+        std::istringstream recordingText(std::string(recording, recordingSize));
+        std::istringstream checkpointText(std::string(checkpointList, checkpointSize));
+        const auto parsed = matnes::parseRecording(recordingText);
+        matnes::Machine machine(matnes::cartrige::loadRom(romBytes), parsed.region);
+        replayText = matnes::checkpoints::replay(machine, parsed, matnes::checkpoints::parseCheckpoints(checkpointText)).text;
+    } catch (const std::exception &e) {
+        replayText = std::string("error: ") + e.what();
+    }
+    return replayText.c_str();
+}
 
 // ---- E4 audio: the page starts WebAudio after a user gesture ----------------
 EMSCRIPTEN_KEEPALIVE void matnes_set_audio_rate(unsigned sampleRate) { session.setAudioRate(sampleRate); }

@@ -1,0 +1,13 @@
+MATNES-RECORDING 1
+rom-crc 4E38BA2A
+region ntsc
+emulator 0.1.7.d58e41a-dirty
+start cold
+frames 90
+# frame pad1 pad2
+9 02 00
+40 00 00
+49 11 00
+54 11 88
+70 00 88
+80 00 00
