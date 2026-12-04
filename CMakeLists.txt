@@ -48,6 +48,7 @@ add_library(matnes_core STATIC
     src/checkpoints.cpp
     src/input_config.cpp
     src/frontend_menu.cpp
+    src/launcher.cpp
     src/debug_view.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
@@ -211,6 +212,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             input_config
             frontend_menu
             latency
+            launcher
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

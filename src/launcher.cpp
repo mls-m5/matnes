@@ -1,0 +1,128 @@
+#include "launcher.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <set>
+#include <system_error>
+
+namespace matnes::launcher {
+namespace {
+bool isRom(const std::filesystem::directory_entry &entry) {
+    std::error_code error;
+    if (!entry.is_regular_file(error)) return false;
+    std::string extension = entry.path().extension().string();
+    for (char &c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return extension == ".nes";
+}
+
+std::string upper(std::string text) {
+    for (char &c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return text;
+}
+
+constexpr std::size_t visibleRows = 14;
+} // namespace
+
+std::vector<std::filesystem::path> findRoms(const std::vector<std::filesystem::path> &directories) {
+    std::set<std::filesystem::path> found;
+    for (const auto &directory : directories) {
+        std::error_code error;
+        for (const auto &entry : std::filesystem::directory_iterator(directory, error)) {
+            if (isRom(entry)) {
+                found.insert(entry.path());
+            } else if (entry.is_directory(error)) {
+                // One level down: a USB stick's top-level folders.
+                for (const auto &inner : std::filesystem::directory_iterator(entry.path(), error)) {
+                    if (isRom(inner)) found.insert(inner.path());
+                }
+            }
+        }
+    }
+    std::vector<std::filesystem::path> roms(found.begin(), found.end());
+    std::sort(roms.begin(), roms.end(), [](const auto &a, const auto &b) {
+        return upper(a.filename().string()) < upper(b.filename().string());
+    });
+    return roms;
+}
+
+std::vector<std::filesystem::path> defaultDirectories() {
+    std::vector<std::filesystem::path> out;
+    if (const char *home = std::getenv("HOME")) {
+        out.push_back(std::filesystem::path(home) / "roms");
+        out.push_back(std::filesystem::path(home) / "ROMs");
+    }
+    if (const char *user = std::getenv("USER")) out.push_back(std::filesystem::path("/media") / user);
+    out.push_back("/mnt");
+    return out;
+}
+
+Launcher::Launcher(std::vector<std::filesystem::path> directories, bool allowQuit)
+    : _directories(std::move(directories)), _allowQuit(allowQuit) {
+    rescan();
+}
+
+void Launcher::rescan() {
+    _roms = findRoms(_directories);
+    _cursor = std::min(_cursor, count() - 1);
+    _confirm = false;
+}
+
+std::vector<std::string> Launcher::rows() const {
+    std::vector<std::string> out;
+    for (const auto &rom : _roms) out.push_back(upper(rom.stem().string()));
+    out.push_back("RESCAN (USB STICK)");
+    out.push_back(_confirm ? "PRESS A AGAIN TO SHUT DOWN" : "SHUT DOWN");
+    if (_allowQuit) out.push_back("QUIT TO DESKTOP");
+    return out;
+}
+
+Command Launcher::handle(menu::MenuInput input) {
+    using MI = menu::MenuInput;
+    const std::size_t total = count();
+    const std::size_t shutdownRow = _roms.size() + 1;
+    if (input != MI::Select) _confirm = false;
+    switch (input) {
+    case MI::Up: _cursor = (_cursor + total - 1) % total; return {};
+    case MI::Down: _cursor = (_cursor + 1) % total; return {};
+    case MI::Left: _cursor = _cursor >= visibleRows ? _cursor - visibleRows : 0; return {};
+    case MI::Right: _cursor = std::min(total - 1, _cursor + visibleRows); return {};
+    case MI::Back: return {};
+    case MI::Select: break;
+    }
+    if (_cursor < _roms.size()) return {Action::Start, _roms[_cursor]};
+    if (_cursor == _roms.size()) {
+        rescan();
+        return {Action::Rescan};
+    }
+    if (_cursor == shutdownRow) {
+        if (_confirm) return {Action::Shutdown};
+        _confirm = true;
+        return {};
+    }
+    return {Action::Quit};
+}
+
+void Launcher::draw(debugview::Image &picture, const std::string &version, const std::string &message) const {
+    const ScreenFrames::Pixel frame{252, 188, 60, 255}, text{236, 236, 236, 255}, dim{150, 150, 160, 255};
+    const ScreenFrames::Pixel bar{40, 64, 152, 255}, panel{12, 12, 24, 255}, red{255, 80, 80, 255};
+    picture.fill(0, 0, picture.width, picture.height, {0, 0, 0, 255});
+    picture.fill(8, 8, 240, 224, frame);
+    picture.fill(10, 10, 236, 220, panel);
+    debugview::drawText(picture, 18, 16, "MATNES - CHOOSE A GAME", frame);
+    const auto all = rows();
+    const std::size_t first = _cursor >= visibleRows ? _cursor - visibleRows + 1 : 0;
+    int y = 32;
+    for (std::size_t i = first; i < all.size() && i < first + visibleRows; ++i) {
+        const bool action = i >= _roms.size();
+        if (i == _cursor) picture.fill(14, y - 2, 228, 10, bar);
+        const auto colour = i == _cursor ? frame : (_confirm && i == _roms.size() + 1 ? red : (action ? dim : text));
+        debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + all[i].substr(0, 34), colour);
+        y += 10;
+    }
+    if (_roms.empty()) debugview::drawText(picture, 18, 180, "NO .NES FILES IN ~/ROMS OR ON USB", red);
+    if (!message.empty()) debugview::drawText(picture, 18, 194, message.substr(0, 37), frame);
+    debugview::drawText(picture, 18, 206, "D-PAD MOVE, A START, SELECT+START MENU", dim);
+    debugview::drawText(picture, 18, 220, "VERSION " + version, dim);
+}
+} // namespace matnes::launcher
