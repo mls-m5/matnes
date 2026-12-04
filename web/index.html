@@ -18,16 +18,14 @@
     h1 { font-size: 32px; margin: 0.6rem 0; }
     h2 { font-size: 20px; margin: 1.2rem 0 0.4rem; }
     a { color: var(--accent); }
-    .layout { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
-    .layout > main { flex: 1 1 520px; min-width: 0; }
     section.panel, #debug { background: var(--panel); border: 4px solid var(--edge); padding: 0.4rem 0.9rem; margin: 0.8rem 0;
       box-shadow: 4px 4px 0 #000; }
-    #debug { flex: 1 1 420px; min-width: 0; }
+    #debug { max-width: 768px; margin: 1rem auto; }
     #debug pre { font: 12px/1.3 ui-monospace, monospace; background: #000; color: #ddd; padding: 0.4rem; overflow-x: auto; max-height: 22rem; }
     #debug canvas { image-rendering: pixelated; max-width: 100%; background: #000; display: block; margin: 0.3rem 0; }
     #debug h3 { margin: 0.8rem 0 0.2rem; font-size: 16px; }
-    #screen { display: block; width: min(100%, 768px); aspect-ratio: 16 / 15; background: #000; image-rendering: pixelated;
-      border: 4px solid var(--edge); box-shadow: 4px 4px 0 #000; }
+    #screen { display: block; width: 100%; aspect-ratio: 16 / 15; background: #000; image-rendering: pixelated;
+      border: 4px solid var(--edge); box-shadow: 4px 4px 0 #000; box-sizing: border-box; }
     #screen:fullscreen { width: 100vw; height: 100vh; border: 0; box-shadow: none; cursor: none; aspect-ratio: auto; }
     button, select, input, .cell {
       font: inherit; color: var(--text); background: var(--blue); border: 0; padding: 0.15rem 0.6rem; cursor: pointer;
@@ -50,88 +48,93 @@
     .note { color: var(--dim); font-size: 14px; }
     #program-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
     #program-list button[aria-pressed="true"] { background: var(--accent); color: #000; }
-  </style>
+      /* Simple page: the screen in the middle, a few controls, the drop zone and the
+       stored ROMs. Everything else lives in the drawer behind "Menu". */
+    header.bar { display: flex; align-items: baseline; justify-content: center; gap: 0.8rem; flex-wrap: wrap; }
+    .stage { width: min(100%, 768px, calc((100vh - 17rem) * 16 / 15)); min-width: min(100%, 320px); margin: 0 auto; }
+    .screen-wrap { position: relative; }
+    .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin: 0.8rem 0 0.2rem; }
+    .controls button { min-width: 6.5rem; padding: 0.3rem 0.8rem; }
+    #status { text-align: center; min-height: 1.6em; margin: 0.2rem 0; }
+    #warning { text-align: center; }
+    .below { max-width: 768px; margin: 0 auto; }
+    #drop-zone { display: block; width: 100%; margin: 0.8rem 0; padding: 1.6rem 1rem; font: inherit; font-size: 20px;
+      color: var(--text); background: var(--panel); border: 4px dashed var(--edge); box-shadow: none; text-align: center;
+      cursor: pointer; }
+    #drop-zone small { display: block; font-size: 14px; color: var(--dim); margin-top: 0.4rem; }
+    #drop-zone:hover:not(:disabled), #drop-zone.over { border-color: var(--accent); color: var(--accent); background: #1e1e38; }
+    #rom-list { list-style: none; padding: 0; margin: 0.4rem 0; }
+    #rom-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; }
+    #rom-list .play { flex: 1 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rom-list .size { color: var(--dim); font-size: 14px; white-space: nowrap; }
+    #rom-list .remove { background: #602030; box-shadow: inset -3px -3px 0 #301018, inset 3px 3px 0 #a04050, 2px 2px 0 #000; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    /* A ROM that does not start says why, on top of the screen. */
+    #load-error { position: absolute; inset: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 0.6rem; padding: 1rem; background: rgba(12, 12, 24, 0.94); text-align: center; }
+    #load-error h2 { color: var(--red); margin: 0; }
+    #load-error p { margin: 0; max-width: 34rem; overflow-wrap: anywhere; }
+    #load-error[hidden] { display: none; }
+    /* The drawer. */
+    #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(28rem, 100vw); box-sizing: border-box; overflow-y: auto;
+      background: var(--panel); border-left: 4px solid var(--edge); box-shadow: -4px 0 0 #000; padding: 0 1rem 2rem; z-index: 10; }
+    #drawer[hidden] { display: none; }
+    #drawer .drawer-head { position: sticky; top: 0; background: var(--panel); display: flex; justify-content: space-between;
+      align-items: center; padding: 0.6rem 0; border-bottom: 4px solid var(--edge); z-index: 1; }
+    #drawer .drawer-head h2 { margin: 0; }
+    #drawer details { border-bottom: 2px solid var(--edge); padding: 0.3rem 0; }
+    #drawer summary { cursor: pointer; color: var(--accent); font-size: 18px; padding: 0.3rem 0; }
+    #drawer summary:focus-visible { outline-offset: -2px; }
+    #drawer section.panel { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+    #drawer select { max-width: 100%; }
+    #drawer .cell { min-width: 6.5rem; }
+    #drawer table#bindings { font-size: 14px; }
+    .table-scroll { overflow-x: auto; }
+    @media (max-width: 480px) {
+      body { margin: 0 0.5rem; }
+      h1 { font-size: 24px; margin: 0.4rem 0 0.2rem; }
+      #version { font-size: 12px; }
+      #version .build-type { display: none; }
+      .controls button { min-width: 0; flex: 1 1 40%; }
+      #drop-zone { font-size: 16px; padding: 1rem 0.5rem; }
+    }
+</style>
   <script defer src="matnes.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
-  <div class="layout">
-  <main>
+  <header class="bar">
     <h1>matnes <small id="version"></small></h1>
-    <canvas id="screen" width="256" height="240" aria-label="NES picture" tabindex="0"></canvas>
-    <p id="screen-status" role="status">Starting Rostbit…</p>
+  </header>
+  <main class="stage">
+    <div class="screen-wrap" id="screen-wrap">
+      <canvas id="screen" width="256" height="240" aria-label="NES picture" tabindex="0"></canvas>
+      <div id="load-error" role="alert" hidden>
+        <h2 id="load-error-title">Could not start the game</h2>
+        <p id="load-error-text"></p>
+        <p class="note">Choose another file, or a program in the menu.</p>
+        <button id="load-error-close" type="button">OK</button>
+      </div>
+    </div>
     <p id="warning" role="alert" hidden></p>
-
-    <p>
+    <div class="controls">
       <button id="pause" type="button" disabled>Pause</button>
       <button id="reset" type="button" disabled>Reset</button>
-    </p>
-    <nav class="panel" id="programs" aria-label="Programs">
-      <h2>Programs</h2>
-      <p id="program-list"></p>
-      <p id="program-about" class="note"></p>
-      <p class="note">Our own programs, assembled right in the browser by the matnes assembler: the game
-        Rostbit (© Mattias Lasersköld, all rights reserved) and the TROM test programs (CC0).</p>
-    </nav>
-    <p>Player 1: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys, <kbd>K</kbd> = A,
-      <kbd>J</kbd> = B, <kbd>Backspace</kbd>/right <kbd>Shift</kbd> = Select, <kbd>Enter</kbd> = Start.
-      Player 2: the keypad <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
-      <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
-      both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen.
-      In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
-    <section class="panel" id="settings" aria-label="Settings">
-      <h2>Settings</h2>
-      <p><button id="fullscreen" type="button">Fullscreen</button>
-        <label for="scale">Scaling:</label>
-        <select id="scale"><option value="integer" selected>Integer with black borders</option><option value="fill">Fill</option></select></p>
-      <p><label for="run-ahead">Run-ahead:</label>
-        <select id="run-ahead"><option value="0" selected>Off</option><option value="1">1 picture</option><option value="2">2 pictures</option></select>
-        <span class="note">Shows presses 1–2 pictures earlier without changing the game; costs CPU time.</span></p>
-      <p><label><input id="sprite-limit" type="checkbox"> At most 8 sprites per line (like the hardware)</label><br>
-        <span class="note">Off: every sprite is drawn, without flicker. Games that hide sprites on purpose with the
-        limit need it on. Saved per game. The game logic is not affected.</span></p>
-      <h3>Buttons</h3>
-      <p><label for="binding-player">Player:</label>
-        <select id="binding-player"><option value="0">1</option><option value="1">2</option></select>
-        <button id="bindings-reset" type="button">Restore defaults</button></p>
-      <table id="bindings" aria-label="Button settings"><thead><tr><th>NES</th><th>Keyboard</th><th>Alternative</th><th>Controller</th></tr></thead><tbody></tbody></table>
-      <p class="note" id="binding-help">Click a box, then press the key or the controller button. Esc cancels.</p>
-    </section>
-
-    <p><label for="region">Picture rate:</label>
-      <select id="region" disabled>
-        <option value="auto" selected>Game default</option>
-        <option value="60hz">60 Hz (NTSC machine)</option>
-        <option value="pal-locked">PAL machine locked to the display (no judder)</option>
-        <option value="pal">Exact PAL 50 Hz (original)</option>
-        <option value="profile">Board profile region at its own rate</option>
-      </select>
-      A change restarts the game in the new mode and is saved for that game.</p>
-    <p><label for="rom">Open your own .nes file:</label>
-      <input id="rom" type="file" accept=".nes" disabled></p>
-    <p>Your own ROM files are read locally in the browser and never sent to any server.
-      Mappers: 0 (NROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key (the browser's rule).</p>
-    <h2>States</h2>
-    <p><label for="slot">Slot</label>
-      <select id="slot">
-        <option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option>
-        <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
-      </select>
-      <button id="save-slot" type="button" disabled>Save</button>
-      <button id="load-slot" type="button" disabled>Load</button>
-      <button id="download-slot" type="button" disabled>Download</button>
-      <label for="upload-slot">Upload:</label>
-      <input id="upload-slot" type="file" accept=".mnss" disabled></p>
-    <p><button id="rewind" type="button" disabled>Hold to rewind</button>
-      <button id="record" type="button" disabled>Record</button>
-      <label for="play-recording">Play a recording:</label>
-      <input id="play-recording" type="file" accept=".mnr" disabled></p>
-    <p>States and recordings stay in the browser until you download them.</p>
-    <p id="status" role="status">Loading WebAssembly…</p>
-    <p><label><input id="debug-toggle" type="checkbox"> Show debug panel</label></p>
+      <button id="fullscreen" type="button">Fullscreen</button>
+      <button id="menu-button" type="button" aria-expanded="false" aria-controls="drawer">Menu</button>
+    </div>
+    <p id="status" class="note" role="status">Loading WebAssembly…</p>
   </main>
-
-  <aside id="debug" hidden aria-label="Debugger">
+  <div class="below">
+    <button id="drop-zone" type="button" disabled>Drop a .nes file here or click to choose
+      <small>Read only in this browser, never uploaded.</small></button>
+    <input id="rom" class="visually-hidden" type="file" accept=".nes" tabindex="-1" aria-hidden="true">
+    <section id="my-roms" hidden aria-labelledby="my-roms-title">
+      <h2 id="my-roms-title">Your ROMs</h2>
+      <ul id="rom-list"></ul>
+      <p class="note">Kept in this browser (IndexedDB) so they are here next time. They are never uploaded anywhere.</p>
+    </section>
+    <aside id="debug" hidden aria-label="Debugger">
     <h2>Debugger</h2>
     <p>
       <button id="dbg-pause" type="button">Pause</button>
@@ -172,7 +175,86 @@
     </p>
     <pre id="search-results"></pre>
     <h3>Debugport ($401B)</h3><pre id="dbg-port"></pre>
-  </aside>
+    </aside>
   </div>
+
+  <aside id="drawer" hidden aria-label="Menu">
+    <div class="drawer-head">
+      <h2>Menu</h2>
+      <button id="menu-close" type="button">Close</button>
+    </div>
+    <details open>
+      <summary>Programs</summary>
+      <p id="program-list"></p>
+      <p id="program-about" class="note"></p>
+      <p class="note">Our own programs, assembled right in the browser by the matnes assembler: the game
+        Rostbit (© Mattias Lasersköld, all rights reserved) and the TROM test programs (CC0).</p>
+    </details>
+    <details>
+      <summary>States and recordings</summary>
+      <p><label for="slot">Slot</label>
+        <select id="slot">
+          <option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option>
+          <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+        </select>
+        <button id="save-slot" type="button" disabled>Save</button>
+        <button id="load-slot" type="button" disabled>Load</button>
+        <button id="download-slot" type="button" disabled>Download</button></p>
+      <p><label for="upload-slot">Upload a state:</label>
+        <input id="upload-slot" type="file" accept=".mnss" disabled></p>
+      <p><button id="rewind" type="button" disabled>Hold to rewind</button>
+        <button id="record" type="button" disabled>Record</button></p>
+      <p><label for="play-recording">Play a recording:</label>
+        <input id="play-recording" type="file" accept=".mnr" disabled></p>
+      <p class="note">States and recordings stay in the browser until you download them.</p>
+    </details>
+    <details>
+      <summary>Picture and sprites</summary>
+      <section class="panel" id="settings" aria-label="Settings">
+      <p><label for="region">Picture rate:</label><br>
+        <select id="region" disabled>
+          <option value="auto" selected>Game default</option>
+          <option value="60hz">60 Hz (NTSC machine)</option>
+          <option value="pal-locked">PAL machine locked to the display (no judder)</option>
+          <option value="pal">Exact PAL 50 Hz (original)</option>
+          <option value="profile">Board profile region at its own rate</option>
+        </select><br>
+        <span class="note">A change restarts the game in the new mode and is saved for that game.</span></p>
+      <p><label for="scale">Scaling:</label>
+        <select id="scale"><option value="integer" selected>Integer with black borders</option><option value="fill">Fill</option></select></p>
+      <p><label for="run-ahead">Run-ahead:</label>
+        <select id="run-ahead"><option value="0" selected>Off</option><option value="1">1 picture</option><option value="2">2 pictures</option></select><br>
+        <span class="note">Shows presses 1–2 pictures earlier without changing the game; costs CPU time.</span></p>
+      <p><label><input id="sprite-limit" type="checkbox"> At most 8 sprites per line (like the hardware)</label><br>
+        <span class="note">Off: every sprite is drawn, without flicker. Games that hide sprites on purpose with the
+        limit need it on. Saved per game. The game logic is not affected.</span></p>
+      </section>
+    </details>
+    <details>
+      <summary>Buttons</summary>
+      <p><label for="binding-player">Player:</label>
+        <select id="binding-player"><option value="0">1</option><option value="1">2</option></select>
+        <button id="bindings-reset" type="button">Restore defaults</button></p>
+      <div class="table-scroll"><table id="bindings" aria-label="Button settings"><thead><tr><th>NES</th><th>Keyboard</th><th>Alternative</th><th>Controller</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="binding-help">Click a box, then press the key or the controller button. Esc cancels.</p>
+    </details>
+    <details>
+      <summary>Help</summary>
+      <p>Player 1: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys, <kbd>K</kbd> = A,
+        <kbd>J</kbd> = B, <kbd>Backspace</kbd>/right <kbd>Shift</kbd> = Select, <kbd>Enter</kbd> = Start.
+        Player 2: the keypad <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
+        <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
+        both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen, <kbd>Esc</kbd> = this menu.</p>
+      <p>In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
+      <p class="note">Mappers: 0 (NROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key
+        (the browser's rule).</p>
+    </details>
+    <details>
+      <summary>Info and debugger</summary>
+      <p id="screen-status" class="note">Starting…</p>
+      <p id="rom-info" class="note"></p>
+      <p><label><input id="debug-toggle" type="checkbox"> Show debug panel (below the ROM list)</label></p>
+    </details>
+  </aside>
 </body>
 </html>

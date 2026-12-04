@@ -15,6 +15,9 @@ const pauseButton = byId("pause");
 const resetButton = byId("reset");
 const status = byId("status");
 const regionSelect = byId("region");
+const dropZone = byId("drop-zone");
+const drawer = byId("drawer");
+const menuButton = byId("menu-button");
 const maxRomSize = 8 * 1024 * 1024;
 
 // ---- Input: keyboard and gamepads, two players, rebindable --------------
@@ -195,7 +198,8 @@ const modeLabels = {1: "60 Hz NTSC", 2: "PAL locked", 3: "exact PAL", 4: "profil
 const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
 
 function updateControls() {
-    fileInput.disabled = regionSelect.disabled = !wasm || busy;
+    fileInput.disabled = regionSelect.disabled = dropZone.disabled = !wasm || busy;
+    for (const button of byId("rom-list").querySelectorAll("button")) button.disabled = !wasm || busy;
     for (const button of programButtons) button.disabled = !wasm || busy;
     for (const id of stateControls) byId(id).disabled = !running;
     byId("record").textContent = wasm && wasm._matnes_recording() ? "Stop recording and download" : "Record";
@@ -514,12 +518,39 @@ function started(name) {
     running = wasm._matnes_loaded() === 1;
     paused = false;
     setButtons(0);
-    status.textContent = running
-        ? "Running " + name + ": " + wasm.UTF8ToString(wasm._matnes_description())
-        : "Could not start " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
+    if (running) {
+        hideLoadError();
+        status.textContent = "Playing " + name + ".";
+        byId("rom-info").textContent = name + ": " + wasm.UTF8ToString(wasm._matnes_description());
+    } else {
+        showLoadError(name, wasm.UTF8ToString(wasm._matnes_error()));
+    }
     updateControls();
     screenCanvas.focus();
 }
+
+// ---- A ROM that does not start says so on top of the screen ---------------
+const mapperNames = {1: "MMC1", 2: "UxROM", 3: "CNROM", 4: "MMC3", 5: "MMC5", 7: "AxROM", 9: "MMC2", 10: "MMC4",
+                     11: "Color Dreams", 66: "GxROM", 71: "Camerica", 206: "Namco 108"};
+function friendlyError(message) {
+    return message.replace(/Unsupported mapper (\d+)/, (text, number) =>
+        mapperNames[number] ? `${text} (${mapperNames[number]})` : text);
+}
+function showLoadError(name, message) {
+    running = false;
+    byId("load-error-title").textContent = "Could not start " + name;
+    byId("load-error-text").textContent = friendlyError(message || "Unknown error.");
+    byId("load-error").hidden = false;
+    status.textContent = "Could not start " + name + ".";
+    updateControls();
+}
+function hideLoadError() {
+    byId("load-error").hidden = true;
+}
+byId("load-error-close").addEventListener("click", () => {
+    hideLoadError();
+    dropZone.focus();
+});
 
 // WEBBDEMO menu: own programs assembled in WASM, then started like a ROM file
 // (per-game picture rate and sprite choice, recordings, savestates).
@@ -530,7 +561,10 @@ function buildProgramMenu() {
         button.type = "button";
         button.textContent = wasm.UTF8ToString(wasm._matnes_program_name(index));
         button.setAttribute("aria-pressed", "false");
-        button.addEventListener("click", () => startProgram(index));
+        button.addEventListener("click", () => {
+            setMenu(false); // Show the program (the drawer covers a phone screen).
+            startProgram(index);
+        });
         programList.appendChild(button);
         programButtons.push(button);
     }
@@ -547,7 +581,7 @@ function startProgram(index) {
     const name = wasm.UTF8ToString(wasm._matnes_program_name(index));
     const address = wasm._matnes_build_program(index);
     if (!address) {
-        status.textContent = "Could not build " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
+        showLoadError(name, "It could not be built: " + wasm.UTF8ToString(wasm._matnes_error()));
         return;
     }
     const bytes = wasm.HEAPU8.slice(address, address + wasm._matnes_program_size());
@@ -570,8 +604,10 @@ async function loadRom(name, readBytes) {
         markProgram(-1);
         startRomBytes(name, bytes, true);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
+        // Every valid iNES file is kept, also one whose mapper is not done yet.
+        if (currentRom && currentRom.crc >= 0) rememberRom(currentRom);
     } catch (error) {
-        status.textContent = "Could not open " + name + ": " + error.message;
+        showLoadError(name, error.message);
     } finally {
         busy = false;
         updateControls();
@@ -608,15 +644,136 @@ regionSelect.addEventListener("change", () => {
 });
 
 
-fileInput.addEventListener("change", () => {
-    const file = fileInput.files[0];
-    if (!file) return;
-    fileInput.value = "";
+function openFile(file) {
     loadRom(file.name, () => {
         if (file.size > maxRomSize) throw new Error("The file is larger than 8 MiB.");
         return file.arrayBuffer();
     });
+}
+fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    fileInput.value = "";
+    openFile(file);
 });
+dropZone.addEventListener("click", () => fileInput.click());
+// A .nes file can be dropped anywhere on the page; the drop zone lights up.
+let dragDepth = 0;
+const hasFiles = (event) => event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files");
+window.addEventListener("dragenter", (event) => {
+    if (!hasFiles(event)) return;
+    ++dragDepth;
+    dropZone.classList.add("over");
+});
+window.addEventListener("dragleave", () => {
+    if (--dragDepth <= 0) {
+        dragDepth = 0;
+        dropZone.classList.remove("over");
+    }
+});
+window.addEventListener("dragover", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = wasm && !busy ? "copy" : "none";
+});
+window.addEventListener("drop", (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault(); // Never let the browser navigate to the file.
+    dragDepth = 0;
+    dropZone.classList.remove("over");
+    const file = event.dataTransfer.files[0];
+    if (file && wasm && !busy) openFile(file);
+});
+
+// ---- Your ROMs: kept in IndexedDB (ROMs are 40 KiB-1 MiB; localStorage only
+// holds a few MiB of strings). Keyed by PRG+CHR CRC, so a file is kept once.
+// Nothing is ever uploaded.
+function romDatabase() {
+    return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error("IndexedDB is not available"));
+        const request = indexedDB.open("matnes", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("roms", {keyPath: "crc"});
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+async function romStore(mode, use) {
+    const db = await romDatabase();
+    try {
+        return await new Promise((resolve, reject) => {
+            const transaction = db.transaction("roms", mode);
+            const request = use(transaction.objectStore("roms"));
+            transaction.oncomplete = () => resolve(request ? request.result : undefined);
+            transaction.onerror = () => reject(transaction.error);
+            transaction.onabort = () => reject(transaction.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+async function rememberRom(rom) {
+    try {
+        await romStore("readwrite", (store) => store.put({crc: rom.crc, name: rom.name, bytes: rom.bytes,
+                                                          lastPlayed: Date.now()}));
+    } catch (error) {
+        status.textContent = "Could not keep " + rom.name + " in this browser: " + (error && error.message);
+    }
+    renderRomList();
+}
+const sizeText = (bytes) => (bytes >= 1024 * 1024 ? (bytes / 1048576).toFixed(1) + " MiB" : Math.round(bytes / 1024) + " KiB");
+async function renderRomList() {
+    let roms = [];
+    try {
+        roms = await romStore("readonly", (store) => store.getAll());
+    } catch (error) {
+        byId("my-roms").hidden = true;
+        return;
+    }
+    roms.sort((a, b) => b.lastPlayed - a.lastPlayed);
+    const list = byId("rom-list");
+    list.textContent = "";
+    for (const rom of roms) {
+        const item = document.createElement("li");
+        const play = document.createElement("button");
+        play.type = "button";
+        play.className = "play";
+        play.textContent = rom.name.replace(/\.nes$/i, "");
+        play.title = "Play " + rom.name;
+        play.addEventListener("click", () => {
+            loadRom(rom.name, async () => rom.bytes.buffer.slice(rom.bytes.byteOffset, rom.bytes.byteOffset + rom.bytes.byteLength));
+        });
+        const size = document.createElement("span");
+        size.className = "size";
+        size.textContent = sizeText(rom.bytes.byteLength);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "remove";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label", "Remove " + rom.name + " from this browser");
+        remove.addEventListener("click", async () => {
+            try {
+                await romStore("readwrite", (store) => store.delete(rom.crc));
+            } catch (error) {
+                status.textContent = "Could not remove " + rom.name + ".";
+            }
+            renderRomList();
+        });
+        item.append(play, size, remove);
+        list.appendChild(item);
+    }
+    byId("my-roms").hidden = roms.length === 0;
+    updateControls();
+}
+
+// ---- The drawer: everything that is not pause, reset or fullscreen --------
+function setMenu(open) {
+    drawer.hidden = !open;
+    menuButton.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) byId("menu-close").focus();
+    else screenCanvas.focus();
+}
+menuButton.addEventListener("click", () => setMenu(drawer.hidden));
+byId("menu-close").addEventListener("click", () => setMenu(false));
 
 pauseButton.addEventListener("click", () => setPaused(!paused));
 
@@ -633,6 +790,12 @@ window.addEventListener("keydown", (event) => {
         return;
     }
     if (capture && event.code === "Escape") return finishCapture("Cancelled.");
+    if (event.code === "Escape") {
+        event.preventDefault();
+        if (!byId("load-error").hidden) hideLoadError();
+        else setMenu(drawer.hidden);
+        return;
+    }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     if (event.code === "KeyF" || (event.code === "Enter" && event.altKey)) {
         event.preventDefault();
@@ -662,11 +825,13 @@ function toggleFullscreen() {
 }
 byId("fullscreen").addEventListener("click", toggleFullscreen);
 document.addEventListener("fullscreenchange", () => resizeScreen());
+// Phones: fill the width (integer steps would leave a small picture there).
+const defaultScale = () => (Math.min(window.innerWidth, window.innerHeight) < 600 ? "fill" : "integer");
 function loadScale() {
     try {
-        return localStorage.getItem("matnes-scale") || "integer";
+        return localStorage.getItem("matnes-scale") || defaultScale();
     } catch (error) {
-        return "integer";
+        return defaultScale();
     }
 }
 byId("scale").value = loadScale();
@@ -735,8 +900,11 @@ async function init() {
         status.textContent = "WebAssembly could not start: " + error.message;
         return;
     }
-    byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version()) + " (" +
-        wasm.UTF8ToString(wasm._matnes_build_type()) + ")";
+    byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version());
+    const buildType = document.createElement("span");
+    buildType.className = "build-type";
+    buildType.textContent = " (" + wasm.UTF8ToString(wasm._matnes_build_type()) + ")";
+    byId("version").appendChild(buildType);
     wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
     wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
     renderBindings();
@@ -744,6 +912,7 @@ async function init() {
     window.addEventListener("resize", resizeScreen);
     resizeScreen();
     buildProgramMenu();
+    renderRomList();
     startProgram(0); // WEBBDEMO: Rostbit starts at once.
     requestAnimationFrame(frame);
 }

@@ -52,9 +52,11 @@ The sprite limit: with the limit off every sprite is drawn without flicker,
 but everything the game itself sees (sprite overflow, sprite-0 hit) is as on
 the hardware. Games that hide sprites on purpose with the limit need it on.
 
-The web version has the same keys and controller support (Gamepad API), button
-settings, fullscreen, run-ahead and the sprite limit in the page's settings
-panel.
+The web version has the same keys and controller support (Gamepad API). Drop a
+`.nes` file on the page to play it. Opened ROMs are kept in the browser
+(IndexedDB) under "Your ROMs" and are never uploaded. Everything else (our own
+programs, save slots, rewind, recordings, button settings, picture rate,
+run-ahead, the sprite limit and the debugger) is in the menu (`Esc`).
 
 ### Version
 

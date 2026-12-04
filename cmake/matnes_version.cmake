@@ -4,7 +4,9 @@
 #
 # Version: major.minor.step.hash[-dirty], where step is the tag's patch number
 # plus the commits since the newest v* tag (v0.1.0 + 3 commits = 0.1.3.<hash>).
-# Without git or a tag the version is 0.1.0.unknown.
+# Without a v* tag (e.g. a clone where the tag was never pushed) the version is
+# 0.1.0.<hash>[-dirty], so a build still names its commit; without git at all
+# it is 0.1.0.unknown.
 set(version "0.1.0.unknown")
 find_package(Git QUIET)
 if(GIT_FOUND)
@@ -14,6 +16,13 @@ if(GIT_FOUND)
     if(status EQUAL 0 AND described MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-([0-9]+)-g([0-9a-f]+)(-dirty)?$")
         math(EXPR step "${CMAKE_MATCH_3} + ${CMAKE_MATCH_4}")
         set(version "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${step}.${CMAKE_MATCH_5}${CMAKE_MATCH_6}")
+    else()
+        execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --abbrev=7 --dirty --exclude "*"
+            WORKING_DIRECTORY "${SOURCE_DIR}" OUTPUT_VARIABLE described ERROR_QUIET
+            RESULT_VARIABLE status OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(status EQUAL 0 AND described MATCHES "^([0-9a-f]+)(-dirty)?$")
+            set(version "0.1.0.${CMAKE_MATCH_1}${CMAKE_MATCH_2}")
+        endif()
     endif()
 endif()
 if(NOT BUILD_TYPE)
