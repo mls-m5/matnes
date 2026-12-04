@@ -15,7 +15,8 @@ IDS = {'.': 0, '#': 1, 'M': 3, 'B': 4, 'L': 5, '-': 6, ',': 7, '=': 8, 'D': 9}
 #   c Crawler  h Hopper  f Flyer  t Turret  o bolt  e battery  b magnet boots
 #   l checkpoint lamp (stands on the floor; Bitt restarts beside it)
 #   p moving platform (32x8, top at the row's top, sways 32 px right and back,
-#     all in step: gaps between them stay constant)
+#     all in step: gaps between them stay constant). Neighbours sit on
+#     different rows, so at most 8 platform sprites share a line.
 KINDS = {'c': 1, 'h': 2, 'f': 3, 't': 4, 'o': 6, 'e': 7, 'l': 8, 'p': 10, 'b': 11}
 
 
@@ -89,7 +90,7 @@ one.spawns = [
     (97, 6, 'f'),
     (106, 6, 't'), (110, 11, 'e'), (114, 11, 'l'),
     (116, 5, 'f'), (118, 11, 'c'),
-    (123, 10, 'p'), (126, 8, 'o'), (128, 10, 'p'), (131, 8, 'o'), (133, 10, 'p'),
+    (123, 10, 'p'), (126, 7, 'o'), (128, 9, 'p'), (131, 7, 'o'), (133, 10, 'p'),
     (141, 11, 'h'), (145, 9, 't'),
     (149, 7, 'l'), (152, 6, 'o'), (154, 6, 'o'), (156, 7, 'e'),
 ]
@@ -153,7 +154,7 @@ three.spawns = [
     (8, 10, 'o'), (10, 10, 'o'), (12, 11, 'c'),
     (22, 8, 'o'), (25, 8, 'o'),
     (30, 11, 'l'), (36, 11, 'h'), (44, 11, 't'),
-    (47, 10, 'p'), (50, 8, 'o'), (52, 10, 'p'), (55, 8, 'o'), (57, 10, 'p'),
+    (47, 10, 'p'), (50, 7, 'o'), (52, 9, 'p'), (55, 7, 'o'), (57, 10, 'p'),
     (64, 11, 'l'), (68, 5, 'f'), (72, 11, 'e'), (74, 11, 'c'),
     (84, 7, 'l'), (88, 6, 'o'), (90, 7, 'e'), (92, 6, 'o'),
 ]

@@ -115,7 +115,7 @@ the game reports events on stderr:
 | `LEVEL n`, `EXIT X=xxxx` | A new level begins, Bitt reached the level's exit |
 | `PICK M`, `MAGNET ON X= Y=`, `MAGNET OFF X= Y=` | Magnet boots picked up, Bitt sticks to / lets go of a magnet plate |
 | `BOSS START`, `BOSS STUCK X=`, `BOSS OPEN`, `BOSS HIT HP=hh`, `BOSS DOWN SCORE=`, `WIN SCORE=` | The boss fights (STUCK: The Drill, OPEN: the Core's shield) |
-| `STATUS E= L= BOLTS= SCORE= LAG= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw) |
+| `STATUS E= L= BOLTS= SCORE= LAG= OVF= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw), `OVF` play frames where the PPU saw more than 8 sprites on a line |
 
 ## Files
 
@@ -172,6 +172,14 @@ end screens and the credits with a pixel. `test/rostbit.cmake` also plays
 lines show that LAG only grows by the level redraws. The web smoke test
 replays the same recording in WASM to the LEVEL 1 CLEAR screen. The sound can
 be inspected with `matnes-check frames --play ... --wav sound.wav`.
+
+**8 sprites per line.** The game is made for the hardware limit (on by
+default in matnes-check, so the tests see it). Shadow OAM is filled in
+priority order: HUD, Bitt, the boss, shots, enemies and items (starting at a
+slot that rotates every frame), enemy bullets, explosions last. When a line
+overflows, explosions and then sparks or actors flicker, but the HUD, Bitt
+and the bosses never disappear. Neighbouring moving platforms sit on
+different rows so that at most 8 platform sprites share a line.
 
 Enemies run on `tick` (frames since the last start), not on the global frame
 counter, so NTSC and PAL give exactly the same course of events.
