@@ -27,6 +27,7 @@ struct KnownDump {
     std::size_t prgRamSize;
     bool battery;
     const char *name;
+    PresentationHint presentation;
 };
 
 // Reference releases from docs/sunsoft-roadmap.md; board data from NES Directory
@@ -35,13 +36,16 @@ struct KnownDump {
 // SCN/ESP, nesdir.github.io/BA327FD9_Germany.html) uses NES-JSROM-01 with
 // 8 KiB WRAM; Mr. Gimmick (NES-G8-SCN) uses NES-JLROM-01, which lists no
 // WRAM. None of the boards has a battery.
+// Presentation (D3 pass): European Batman works on an NTSC machine; Mr.
+// Gimmick's FME-7 IRQ splits are counted for PAL, so it stays a PAL machine
+// locked to the display.
 constexpr std::array<KnownDump, 3> knownDumps = {{
     {0x03ec46afu, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Ntsc, 8 * 1024, false,
-     "Batman: Return of the Joker (USA), NES-BTR"},
+     "Batman: Return of the Joker (USA), NES-BTR", PresentationHint::MachineRate},
     {0xba327fd9u, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Pal, 8 * 1024, false,
-     "Batman: Return of the Joker (Europe), NES-JSROM-01"},
+     "Batman: Return of the Joker (Europe), NES-JSROM-01", PresentationHint::NtscMachine},
     {0xa713dd30u, 69, 256 * 1024, 128 * 1024, BoardType::Fme7, Region::Pal, 0, false,
-     "Mr. Gimmick (Scandinavia), NES-JLROM-01"},
+     "Mr. Gimmick (Scandinavia), NES-JLROM-01", PresentationHint::PalLocked},
 }};
 
 std::string hex8(uint32_t value) {
@@ -64,7 +68,8 @@ uint32_t prgChrCrc32(const cartrige::RomData &rom) { return crc32(rom.charRomDat
 std::optional<BoardProfile> knownBoardProfile(uint32_t prgChrCrc) {
     for (const auto &dump : knownDumps) {
         if (dump.crc == prgChrCrc) {
-            return BoardProfile{dump.type, dump.region, dump.prgRamSize, dump.battery, ProfileSource::KnownDump, dump.name};
+            return BoardProfile{dump.type, dump.region, dump.prgRamSize, dump.battery, ProfileSource::KnownDump, dump.name,
+                                dump.presentation};
         }
     }
     return std::nullopt;

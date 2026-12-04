@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "state_tools.h"
 #include "nes_ppu.h"
 #include "apu2a03.h"
 #include "board_profile.h"
@@ -255,6 +256,9 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
 
 int main(int argc, char **argv) {
     try {
+        if (argc >= 2 && std::string_view(argv[1]) == "state") {
+            return matnes::statetools::run(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);
+        }
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg" &&
                          std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run" &&
                          std::string_view(argv[1]) != "state-verify")) {

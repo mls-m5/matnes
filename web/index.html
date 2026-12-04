@@ -36,11 +36,13 @@
 
     <p><label for="region">Bildtakt:</label>
       <select id="region" disabled>
-        <option value="60hz" selected>60 Hz (NTSC-maskin, standard)</option>
-        <option value="pal">50 Hz (PAL-maskin, original för europeiska utgåvor)</option>
-        <option value="profile">Kortprofilens region</option>
+        <option value="auto" selected>Standard för spelet</option>
+        <option value="60hz">60 Hz (NTSC-maskin)</option>
+        <option value="pal-locked">PAL-maskin låst till skärmen (inget ryck)</option>
+        <option value="pal">Exakt PAL 50 Hz (original)</option>
+        <option value="profile">Kortprofilens region i egen takt</option>
       </select>
-      Gäller nästa ROM som öppnas.</p>
+      Ett byte startar om spelet i det nya läget och sparas för just det spelet.</p>
     <p><label for="rom">Öppna en egen .nes-fil:</label>
       <input id="rom" type="file" accept=".nes" disabled></p>
     <p>Egna ROM-filer läses lokalt i webbläsaren och skickas inte till någon server.

@@ -66,6 +66,10 @@ public:
     // Frontend reports how many samples are still queued in the device.
     void setBacklog(std::size_t queued, std::size_t target);
     double rateAdjust() const { return _adjust; } // 1.0 = exact emulated time.
+    // Emulated seconds per real second (e.g. 1.2 for PAL locked to 60 Hz):
+    // fewer samples per emulated second so playback matches real time.
+    void setSpeed(double speed);
+    double speed() const { return _speed; }
     float peak() const { return _peak; }
     uint64_t samplesProduced() const { return _produced; }
     void reset();
@@ -73,6 +77,7 @@ private:
     double _cpuHz;
     unsigned _sampleRate;
     double _adjust = 1.0;
+    double _speed = 1.0;
     double _phase = 0.0;  // In "sample units * cpuHz".
     double _step = 0.0;   // sampleRate * adjust per CPU cycle.
     double _sum = 0.0;
