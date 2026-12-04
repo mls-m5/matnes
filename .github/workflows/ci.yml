@@ -56,6 +56,35 @@ jobs:
           ctest --test-dir build/gui --output-on-failure -R native_cli
           build/gui/matnes --version
 
+  aarch64:
+    # PI1: Raspberry Pi OS 64-bit. Cross-compiled core and CLI, statically
+    # linked, with the whole CTest suite run under qemu (binfmt).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the unit test framework
+        run: git submodule update --init --depth 1 test/mls-unit-test
+
+      - name: Install the aarch64 cross compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user-static binfmt-support
+
+      - name: Cross-compile and test under qemu
+        run: |
+          cmake -S . -B build/pi -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
+            -DMATNES_BUILD_GUI=OFF -DMATNES_STATIC=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/pi --parallel
+          file build/pi/matnes-check | grep -q 'ARM aarch64'
+          build/pi/matnes-check --version
+          ctest --test-dir build/pi --output-on-failure -j4 --timeout 600
+
   wasm:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

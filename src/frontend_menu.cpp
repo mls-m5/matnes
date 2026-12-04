@@ -151,7 +151,7 @@ std::vector<std::string> PauseMenu::lines(const Status &status, const input::Bin
                                                                                   (status.runAhead > 1 ? "S" : "")),
                std::string("AUDIO DELAY: ") + (status.lowLatencyAudio ? "25 MS (LOW)" : "50 MS"),
                "RESET GAME",
-               "QUIT"};
+               status.console ? "BACK TO ROM LIST" : "QUIT"};
         return out;
     }
     const auto &player = bindings.players[_player];

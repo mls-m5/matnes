@@ -52,3 +52,12 @@ endif()
 if(NOT err MATCHES "presentations [0-9]+ new [0-9]+ repeated [0-9]+ skipped 0")
     message(FATAL_ERROR "presentation report missing: ${err}")
 endif()
+# PI4: the console ROM list finds ROMs in a folder and draws itself.
+file(MAKE_DIRECTORY "${WORK}/console-roms/stick")
+file(COPY "${WORK}/native-controller.nes" DESTINATION "${WORK}/console-roms/stick")
+execute_process(COMMAND "${MATNES}" --console "${WORK}/console-roms" --launcher-snapshot "${WORK}/launcher.ppm"
+    RESULT_VARIABLE status ERROR_VARIABLE err TIMEOUT 20)
+file(SIZE "${WORK}/launcher.ppm" size)
+if(NOT status EQUAL 0 OR NOT size EQUAL 184335)
+    message(FATAL_ERROR "console ROM list failed: ${status} ${size}: ${err}")
+endif()
