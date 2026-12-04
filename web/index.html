@@ -70,11 +70,15 @@
     #rom-list .remove { background: #602030; box-shadow: inset -3px -3px 0 #301018, inset 3px 3px 0 #a04050, 2px 2px 0 #000; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     /* A ROM that does not start says why, on top of the screen. */
-    #load-error { position: absolute; inset: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    #load-error, #zip-choice { position: absolute; inset: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 0.6rem; padding: 1rem; background: rgba(12, 12, 24, 0.94); text-align: center; }
     #load-error h2 { color: var(--red); margin: 0; }
     #load-error p { margin: 0; max-width: 34rem; overflow-wrap: anywhere; }
-    #load-error[hidden] { display: none; }
+    #load-error[hidden], #zip-choice[hidden] { display: none; }
+    #zip-choice h2 { color: var(--accent); margin: 0; }
+    #zip-choice-list { display: flex; flex-direction: column; gap: 0.4rem; max-height: 60%; overflow-y: auto;
+      width: min(100%, 26rem); padding: 4px; }
+    #zip-choice-list button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* The drawer. */
     #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(28rem, 100vw); box-sizing: border-box; overflow-y: auto;
       background: var(--panel); border-left: 4px solid var(--edge); box-shadow: -4px 0 0 #000; padding: 0 1rem 2rem; z-index: 10; }
@@ -115,6 +119,12 @@
         <p class="note">Choose another file, or a program in the menu.</p>
         <button id="load-error-close" type="button">OK</button>
       </div>
+      <div id="zip-choice" role="dialog" aria-labelledby="zip-choice-title" hidden>
+        <h2 id="zip-choice-title">Choose a game</h2>
+        <p id="zip-choice-name" class="note"></p>
+        <div id="zip-choice-list"></div>
+        <button id="zip-choice-cancel" type="button">Cancel</button>
+      </div>
     </div>
     <p id="warning" role="alert" hidden></p>
     <div class="controls">
@@ -126,9 +136,9 @@
     <p id="status" class="note" role="status">Loading WebAssembly…</p>
   </main>
   <div class="below">
-    <button id="drop-zone" type="button" disabled>Drop a .nes file here or click to choose
+    <button id="drop-zone" type="button" disabled>Drop a .nes or .zip file here or click to choose
       <small>Read only in this browser, never uploaded.</small></button>
-    <input id="rom" class="visually-hidden" type="file" accept=".nes" tabindex="-1" aria-hidden="true">
+    <input id="rom" class="visually-hidden" type="file" accept=".nes,.zip" tabindex="-1" aria-hidden="true">
     <section id="my-roms" hidden aria-labelledby="my-roms-title">
       <h2 id="my-roms-title">Your ROMs</h2>
       <ul id="rom-list"></ul>
@@ -246,7 +256,8 @@
         <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
         both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen, <kbd>Esc</kbd> = this menu.</p>
       <p>In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
-      <p class="note">Mappers: 0 (NROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key
+      <p class="note">Files: .nes, or a .zip with the .nes inside. Mappers: 0 (NROM), 1 (MMC1), 2 (UxROM),
+        3 (CNROM), 4 (MMC3), 7 (AxROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key
         (the browser's rule).</p>
     </details>
     <details>

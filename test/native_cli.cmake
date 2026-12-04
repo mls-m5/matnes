@@ -91,3 +91,17 @@ file(SHA256 "${WORK}/screen-es3.ppm" es3)
 if(NOT es2 STREQUAL es3)
     message(FATAL_ERROR "ES 2.0 and ES 3.0 draw different pictures")
 endif()
+# The window opens a zipped ROM like the plain file (same picture and RAM).
+file(REMOVE "${WORK}/native-controller.zip")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf native-controller.zip --format=zip native-controller.nes
+    WORKING_DIRECTORY "${WORK}")
+execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.zip" --exit-after 30
+    --screen-snapshot "${WORK}/screen-zip.ppm"
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=30 \\$0010=00 00 [0-9A-F][0-9A-F] 78 \\$6000=00")
+    message(FATAL_ERROR "native zipped ROM failed: ${status}: ${out}${err}")
+endif()
+file(SHA256 "${WORK}/screen-zip.ppm" zipped)
+if(NOT zipped STREQUAL es3)
+    message(FATAL_ERROR "the zipped ROM draws a different picture")
+endif()

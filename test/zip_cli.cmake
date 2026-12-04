@@ -1,0 +1,40 @@
+# matnes-check reads zipped ROMs: archives written by CMake's own zip writer
+# (libarchive, deflate), a single .nes, several (choice by ARCHIVE.zip/ENTRY),
+# and none. The trace must be identical to the plain .nes file.
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}/set")
+file(COPY "${ROM}" DESTINATION "${WORK}")
+get_filename_component(name "${ROM}" NAME)
+file(COPY "${ROM}" DESTINATION "${WORK}/set")
+file(RENAME "${WORK}/set/${name}" "${WORK}/set/second.nes")
+file(COPY "${ROM}" DESTINATION "${WORK}/set")
+file(WRITE "${WORK}/notes.txt" "not a game\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf single.zip --format=zip "${name}" WORKING_DIRECTORY "${WORK}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf several.zip --format=zip set WORKING_DIRECTORY "${WORK}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf none.zip --format=zip notes.txt WORKING_DIRECTORY "${WORK}")
+
+function(trace rom out_var)
+    execute_process(COMMAND "${CHECK}" trace --rom "${rom}" --max-cycles 40
+        RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 10)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "trace of ${rom} failed: ${status}: ${err}")
+    endif()
+    set(${out_var} "${out}" PARENT_SCOPE)
+endfunction()
+trace("${WORK}/${name}" plain)
+trace("${WORK}/single.zip" zipped)
+trace("${WORK}/several.zip/set/second.nes" member)
+trace("${WORK}/several.zip/second.nes" byName)
+if(NOT zipped STREQUAL plain OR NOT member STREQUAL plain OR NOT byName STREQUAL plain)
+    message(FATAL_ERROR "zipped ROM traces differ from the plain file")
+endif()
+execute_process(COMMAND "${CHECK}" trace --rom "${WORK}/several.zip" --max-cycles 40
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 10)
+if(status EQUAL 0 OR NOT err MATCHES "several.zip contains several .nes files: set/${name}, set/second.nes|several.zip contains several .nes files: set/second.nes, set/${name}")
+    message(FATAL_ERROR "several .nes files not reported: ${err}")
+endif()
+execute_process(COMMAND "${CHECK}" trace --rom "${WORK}/none.zip" --max-cycles 40
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 10)
+if(status EQUAL 0 OR NOT err MATCHES "none.zip contains no .nes file \\(it has: notes.txt\\)")
+    message(FATAL_ERROR "zip without .nes not reported: ${err}")
+endif()

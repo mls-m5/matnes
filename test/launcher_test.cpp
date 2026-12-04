@@ -1,3 +1,4 @@
+#include "board_profile.h"
 #include "launcher.h"
 #include "mls-unit-test/unittest.h"
 
@@ -21,6 +22,30 @@ std::filesystem::path makeTree() {
     }
     return root;
 }
+
+// A stored (uncompressed) zip of the given entries.
+std::string storedZip(const std::vector<std::pair<std::string, std::string>> &items) {
+    const auto le16 = [](std::string &out, unsigned v) { out += static_cast<char>(v); out += static_cast<char>(v >> 8); };
+    const auto le32 = [&](std::string &out, uint32_t v) { le16(out, v & 0xffff); le16(out, v >> 16); };
+    std::string file, central;
+    for (const auto &[name, data] : items) {
+        const auto offset = static_cast<uint32_t>(file.size());
+        const uint32_t crc = matnes::crc32(data), size = static_cast<uint32_t>(data.size());
+        le32(file, 0x04034b50); le16(file, 20); le16(file, 0); le16(file, 0); le32(file, 0);
+        le32(file, crc); le32(file, size); le32(file, size); le16(file, static_cast<unsigned>(name.size())); le16(file, 0);
+        file += name + data;
+        le32(central, 0x02014b50); le16(central, 20); le16(central, 20); le16(central, 0); le16(central, 0); le32(central, 0);
+        le32(central, crc); le32(central, size); le32(central, size); le16(central, static_cast<unsigned>(name.size()));
+        le16(central, 0); le16(central, 0); le16(central, 0); le16(central, 0); le32(central, 0); le32(central, offset);
+        central += name;
+    }
+    const auto at = static_cast<uint32_t>(file.size());
+    file += central;
+    le32(file, 0x06054b50); le32(file, 0); le16(file, static_cast<unsigned>(items.size()));
+    le16(file, static_cast<unsigned>(items.size())); le32(file, static_cast<uint32_t>(central.size())); le32(file, at);
+    le16(file, 0);
+    return file;
+}
 }
 
 TEST_SUIT_BEGIN(Launcher)
@@ -32,6 +57,25 @@ TEST_CASE("ROMs are found in folders and one level down on a stick, sorted, any 
     EXPECT_EQ(roms[0].filename().string(), "Alpha.NES");
     EXPECT_EQ(roms[1].filename().string(), "Batman.nes");
     EXPECT_EQ(roms[2].filename().string(), "zelda-like.nes"); // deep.nes is two levels down: not listed.
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Zips are listed: one row for a single .nes, one per entry for several, bad zips left out") {
+    const auto root = std::filesystem::temp_directory_path() / ("matnes-launcher-zip-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    std::ofstream(root / "Single.zip", std::ios::binary) << storedZip({{"readme.txt", "hi"}, {"Single (E).nes", "x"}});
+    std::ofstream(root / "Pack.ZIP", std::ios::binary) << storedZip({{"b.nes", "x"}, {"a.nes", "y"}});
+    std::ofstream(root / "Broken.zip", std::ios::binary) << "PK not really";
+    std::ofstream(root / "Docs.zip", std::ios::binary) << storedZip({{"manual.txt", "x"}});
+    const auto roms = findRoms({root});
+    ASSERT_TRUE(roms.size() == 3u);
+    EXPECT_EQ(roms[0].lexically_relative(root).generic_string(), "Pack.ZIP/a.nes");
+    EXPECT_EQ(roms[1].lexically_relative(root).generic_string(), "Pack.ZIP/b.nes");
+    EXPECT_EQ(roms[2].lexically_relative(root).generic_string(), "Single.zip");
+    Launcher launcher({root}, false);
+    EXPECT_EQ(launcher.rows()[0], "A");
+    EXPECT_EQ(launcher.rows()[2], "SINGLE");
     std::filesystem::remove_all(root);
 }
 

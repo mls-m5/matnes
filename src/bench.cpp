@@ -1,5 +1,7 @@
 #include "bench.h"
 
+#include "rom_file.h"
+
 #include "board_profile.h"
 #include "emulator_session.h"
 #include "matnes_version.h"
@@ -116,7 +118,7 @@ int runCommand(const std::vector<std::string> &args, std::ostream &out, std::ost
     }
     if (!rom || !input) throw std::invalid_argument("bench needs --rom and --input REPLAY.mnr");
 
-    const std::string romBytes = readFile(*rom);
+    const std::string romBytes = romfile::read(*rom); // .nes, .zip or ARCHIVE.zip/ENTRY.nes.
     std::istringstream recordingText(readFile(*input));
     const Recording recording = parseRecording(recordingText);
     EmulatorSession session;
