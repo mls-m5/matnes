@@ -3,43 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>matnes – CPU- och bildtest</title>
+  <title>matnes – NES-emulator</title>
   <style>
-    #screen { display: block; width: min(100%, 768px); aspect-ratio: 16 / 15; background: #000; }
+    #screen { display: block; width: min(100%, 768px); aspect-ratio: 16 / 15; background: #000; image-rendering: pixelated; }
+    kbd { border: 1px solid #888; border-radius: 3px; padding: 0 0.3em; }
   </style>
   <script defer src="matnes.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <main>
-    <h1>matnes – CPU- och bildtest</h1>
-    <canvas id="screen" width="256" height="240" aria-label="Rullande testmönster"></canvas>
-    <p id="screen-status" role="status">Testmönster – inte spelgrafik.</p>
-    <p>Den här versionen kör CPU-kod från iNES 1.0-ROM:ar med mapper 0 (NROM).
-      Den visar inte spelgrafik och har ännu inget ljud eller handkontrollstöd.</p>
-
-    <p><label for="region">Region:</label>
-      <select id="region" disabled>
-        <option value="auto" selected>Automatisk (kortprofil)</option>
-        <option value="ntsc">NTSC (60 Hz)</option>
-        <option value="pal">PAL (50 Hz)</option>
-      </select>
-      Gäller nästa ROM som öppnas.</p>
-    <p><button id="example" type="button" disabled>Kör exempel-ROM</button></p>
-    <p><label for="rom">Öppna en egen .nes-fil:</label>
-      <input id="rom" type="file" accept=".nes" disabled></p>
-    <p>Egna ROM-filer läses lokalt i webbläsaren och skickas inte till någon server.</p>
+    <h1>matnes</h1>
+    <canvas id="screen" width="256" height="240" aria-label="NES-bild" tabindex="0"></canvas>
+    <p id="screen-status" role="status">Startar demon…</p>
 
     <p>
-      <button id="step" type="button" disabled>Kör 5 CPU-cykler</button>
-      <button id="run" type="button" disabled>Starta</button>
+      <button id="pause" type="button" disabled>Pausa</button>
+      <button id="reset" type="button" disabled>Återställ</button>
+      <button id="example" type="button" disabled>Starta demon igen</button>
     </p>
+    <p>Kontroller: piltangenter, <kbd>X</kbd> = A, <kbd>Z</kbd> = B,
+      <kbd>Backsteg</kbd> = Select, <kbd>Enter</kbd> = Start.
+      Demon visar vilka knappar som är nedtryckta; B flyttar den orange rutan.</p>
+
+    <p><label for="region">Bildtakt:</label>
+      <select id="region" disabled>
+        <option value="60hz" selected>60 Hz (NTSC-maskin, standard)</option>
+        <option value="pal">50 Hz (PAL-maskin, original för europeiska utgåvor)</option>
+        <option value="profile">Kortprofilens region</option>
+      </select>
+      Gäller nästa ROM som öppnas.</p>
+    <p><label for="rom">Öppna en egen .nes-fil:</label>
+      <input id="rom" type="file" accept=".nes" disabled></p>
+    <p>Egna ROM-filer läses lokalt i webbläsaren och skickas inte till någon server.
+      Mappers: 0 (NROM) och 69 (Sunsoft FME-7). Ljud kommer senare.</p>
     <p id="status" role="status">Laddar WebAssembly…</p>
-    <dl>
-      <dt>Programräknare</dt><dd id="pc">–</dd>
-      <dt>Ackumulator</dt><dd id="accumulator">–</dd>
-      <dt>RAM på $0010</dt><dd id="ram">–</dd>
-    </dl>
   </main>
 </body>
 </html>

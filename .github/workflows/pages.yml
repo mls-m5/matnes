@@ -52,21 +52,33 @@ jobs:
 
           async function smokeTest() {
             const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
+            // A1 through the web API: 60 Hz (NTSC), PAL and board-profile choices.
             const rom = fs.readFileSync(site + 'examples/ram-smoke.nes');
             const ptr = wasm._malloc(rom.length);
             assert(ptr);
             try {
               wasm.HEAPU8.set(rom, ptr);
               assert.equal(wasm._matnes_load(ptr, rom.length, 3), 0); // Unknown choice.
-              // Auto (header profile: NTSC), explicit NTSC, explicit PAL: same CPU result.
-              for (const [choice, region] of [[0, 0], [1, 0], [2, 1]]) {
+              for (const [choice, region] of [[0, 0], [1, 1], [2, 0]]) {
                 assert.equal(wasm._matnes_load(ptr, rom.length, choice), 1);
                 assert.equal(wasm._matnes_region(), region);
-                assert.equal(wasm._matnes_tick(5), 5);
+                assert.equal(wasm._matnes_step_pictures(1), 1);
                 assert.equal(wasm._matnes_read_ram(0x10), 0x42);
               }
             } finally {
               wasm._free(ptr);
+            }
+            // WEBBDEMO and C4: the embedded controller program draws a picture
+            // and B on pad 1 moves its sprite one pixel per picture.
+            for (const choice of [0, 1]) {
+              assert.equal(wasm._matnes_load_demo(choice), 1);
+              assert.equal(wasm._matnes_step_pictures(20), 20);
+              assert(wasm._matnes_picture_checksum() > 0);
+              assert.equal(wasm._matnes_read_ram(0x13), 120);
+              wasm._matnes_set_buttons(0, 0x02);
+              assert.equal(wasm._matnes_step_pictures(30), 30);
+              const x = wasm._matnes_read_ram(0x13);
+              assert(x >= 148 && x <= 151, 'sprite X ' + x);
             }
           }
 

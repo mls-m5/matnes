@@ -1,0 +1,91 @@
+#pragma once
+
+#include "machine.h"
+#include "screen_frames.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+
+namespace matnes {
+// Display-locked pacing (owner decision, roadmap F): one emulated picture per
+// display refresh when the rates are close, never a catch-up storm.
+// Each callback adds elapsed * picturesPerSecond to a debt and runs the
+// rounded amount (0..maxPerCallback); the remainder is clamped to +-0.45, so a
+// 60.10 Hz machine on a 60.00 Hz display runs exactly one picture per refresh
+// (0.17 % slower) instead of doubling a picture every few seconds.
+class FramePacer {
+public:
+    static constexpr int maxPerCallback = 2;
+    explicit FramePacer(double picturesPerSecond = 60.0) : _rate(picturesPerSecond) {}
+    void setRate(double picturesPerSecond) { _rate = picturesPerSecond; }
+    double rate() const { return _rate; }
+    // Timestamps in seconds; the first call after reset() runs one picture.
+    int picturesFor(double now);
+    void reset() { _last.reset(); _debt = 0; }
+private:
+    double _rate;
+    std::optional<double> _last;
+    double _debt = 0;
+};
+
+// How the machine clock is chosen when a ROM is loaded.
+enum class RegionMode : uint8_t {
+    Hz60,    // Default: NTSC machine for every ROM, European ones included.
+    Pal50,   // PAL machine (the European originals' speed and pitch).
+    Profile, // The board profile's region (known dump or header).
+};
+
+// One emulator for any frontend: native SDL and the web page share this.
+// No GL, audio device, wall clock or file I/O; the frontend passes time in.
+class EmulatorSession {
+public:
+    // Replaces any running machine. On failure nothing keeps running and
+    // error() explains why. The ROM bytes are not kept beyond the machine.
+    bool load(std::span<const uint8_t> nesFile, RegionMode mode = RegionMode::Hz60);
+    bool load(cartrige::RomData rom, RegionMode mode = RegionMode::Hz60);
+    void unload();
+    bool loaded() const { return _machine != nullptr; }
+
+    // Emulates the pictures due at `nowSeconds` (paced) and returns how many.
+    // Paused or unloaded sessions emulate nothing; errors unload the machine.
+    int advance(double nowSeconds);
+    // Exactly one picture, ignoring time (tests, single stepping).
+    bool stepPicture();
+
+    // The single place between pictures where frontends may save or load
+    // state, record input or fill a rewind buffer (ST3). Called after every
+    // completed picture, never in the middle of one.
+    using PictureHook = std::function<void(EmulatorSession &)>;
+    void setBetweenPictures(PictureHook hook) { _betweenPictures = std::move(hook); }
+
+    void setPaused(bool paused);
+    bool paused() const { return _paused; }
+    // Held buttons (button::*) per pad; also cleared on load, pause and unload.
+    void setButtons(unsigned port, uint8_t mask);
+    void releaseButtons();
+    void reset();
+
+    const ScreenFrames *frames() const; // Null without a machine.
+    uint64_t pictureNumber() const;
+    const Machine *machine() const { return _machine.get(); }
+    Region region() const;
+    double picturesPerSecond() const;
+    const std::string &error() const { return _error; }
+    const std::string &description() const { return _description; }
+
+private:
+    std::unique_ptr<Machine> _machine;
+    FramePacer _pacer;
+    PictureHook _betweenPictures;
+    bool _paused = false;
+    std::string _error;
+    std::string _description;
+};
+
+// NES pictures per second for a region: master / (divider * dots per picture).
+double picturesPerSecond(const TimingProfile &timing);
+} // namespace matnes

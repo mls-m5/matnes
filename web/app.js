@@ -1,81 +1,104 @@
 "use strict";
 
+// Browser I/O only: time, keys, ROM bytes and canvas size go to the C++
+// session, which emulates and draws. ROM files never leave the browser.
+
 const byId = (id) => document.getElementById(id);
 const screenCanvas = byId("screen");
+const screenStatus = byId("screen-status");
 const example = byId("example");
 const fileInput = byId("rom");
-const step = byId("step");
-const run = byId("run");
+const pauseButton = byId("pause");
+const resetButton = byId("reset");
 const status = byId("status");
 const regionSelect = byId("region");
 const maxRomSize = 8 * 1024 * 1024;
 
+const buttons = {a: 0x01, b: 0x02, select: 0x04, start: 0x08, up: 0x10, down: 0x20, left: 0x40, right: 0x80};
+const keyMap = {
+    KeyX: buttons.a, KeyZ: buttons.b, Backspace: buttons.select, ShiftRight: buttons.select,
+    Enter: buttons.start, ArrowUp: buttons.up, ArrowDown: buttons.down, ArrowLeft: buttons.left,
+    ArrowRight: buttons.right,
+};
+
 let wasm;
-let loaded = false;
 let busy = false;
-let frame = null;
+let running = false;
+let paused = false;
+let held = 0;
+let lastStatus = 0;
+
+const regionChoice = () => ({"60hz": 0, pal: 1, profile: 2}[regionSelect.value] ?? 0);
 
 function updateControls() {
     example.disabled = fileInput.disabled = regionSelect.disabled = !wasm || busy;
-    step.disabled = !loaded || frame !== null;
-    run.disabled = !loaded;
-    run.textContent = frame === null ? "Starta" : "Pausa";
+    pauseButton.disabled = resetButton.disabled = !running;
+    pauseButton.textContent = paused ? "Fortsätt" : "Pausa";
 }
 
-function stop() {
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
-    updateControls();
+function setButtons(mask) {
+    held = mask;
+    if (wasm) wasm._matnes_set_buttons(0, held);
 }
 
-function showRegisters() {
-    const hex = (value, digits) => "$" + value.toString(16).toUpperCase().padStart(digits, "0");
-    byId("pc").textContent = loaded ? hex(wasm._matnes_pc(), 4) : "–";
-    byId("accumulator").textContent = loaded ? hex(wasm._matnes_accumulator(), 2) : "–";
-    byId("ram").textContent = loaded ? hex(wasm._matnes_read_ram(0x10), 2) : "–";
+function describe() {
+    if (!running) return;
+    const region = wasm._matnes_region() === 1 ? "PAL" : "NTSC";
+    const rate = wasm._matnes_pictures_per_second().toFixed(2);
+    screenStatus.textContent = `${region}-maskin, ${rate} bilder/s, bild ${wasm._matnes_picture_number()}` +
+        (paused ? " (pausad)" : "");
 }
 
-function tick(cycles) {
-    if (wasm._matnes_tick(cycles) < 0) {
-        showRegisters();
-        loaded = false;
-        stop();
-        status.textContent = "CPU:n stannade: " + wasm.UTF8ToString(wasm._matnes_error());
-        return false;
+function frame(timestamp) {
+    requestAnimationFrame(frame);
+    if (!wasm) return;
+    const result = wasm._matnes_frame(timestamp / 1000);
+    if (result < 0) {
+        running = false;
+        status.textContent = "Emuleringen stannade: " + wasm.UTF8ToString(wasm._matnes_error());
+        updateControls();
     }
-    showRegisters();
-    return true;
+    if (timestamp - lastStatus > 500) {
+        lastStatus = timestamp;
+        describe();
+    }
 }
 
-async function loadRom(name, readBytes, isExample = false) {
+function started(name) {
+    running = wasm._matnes_loaded() === 1;
+    paused = false;
+    setButtons(0);
+    status.textContent = running
+        ? "Kör " + name + ": " + wasm.UTF8ToString(wasm._matnes_description())
+        : "Kunde inte starta " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
+    updateControls();
+    screenCanvas.focus();
+}
+
+function startDemo() {
+    wasm._matnes_load_demo(0);
+    started("demon (egen CC0-ROM)");
+}
+
+async function loadRom(name, readBytes) {
     if (busy) return;
     busy = true;
-    loaded = false;
-    stop();
-    showRegisters();
+    running = false;
+    wasm._matnes_unload(); // Old machine, pictures and input go away before reading.
+    updateControls();
     status.textContent = "Läser " + name + "…";
     try {
         const bytes = new Uint8Array(await readBytes());
-        if (bytes.length < 16 || bytes.length > maxRomSize) {
-            throw new Error("Ogiltig ROM-storlek (max 8 MiB).");
-        }
+        if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Ogiltig ROM-storlek (max 8 MiB).");
         const address = wasm._malloc(bytes.length);
         if (!address) throw new Error("Inte tillräckligt med minne.");
         try {
             wasm.HEAPU8.set(bytes, address);
-            const region = {auto: 0, ntsc: 1, pal: 2}[regionSelect.value] ?? 0;
-            loaded = wasm._matnes_load(address, bytes.length, region) === 1;
+            wasm._matnes_load(address, bytes.length, regionChoice());
         } finally {
             wasm._free(address);
         }
-        if (!loaded) throw new Error(wasm.UTF8ToString(wasm._matnes_error()));
-        showRegisters();
-        status.textContent = "Laddad: " + name + " (" + (wasm._matnes_region() === 1 ? "PAL" : "NTSC") + ")";
-        if (isExample && tick(5)) {
-            status.textContent = wasm._matnes_read_ram(0x10) === 0x42
-                ? "Exemplet godkänt: RAM[$0010] = $42."
-                : "Exemplet misslyckades: väntade $42 i RAM[$0010].";
-        }
+        started(name);
     } catch (error) {
         status.textContent = "Kunde inte öppna " + name + ": " + error.message;
     } finally {
@@ -84,13 +107,7 @@ async function loadRom(name, readBytes, isExample = false) {
     }
 }
 
-example.addEventListener("click", () => {
-    loadRom("ram-smoke.nes", async () => {
-        const response = await fetch("examples/ram-smoke.nes");
-        if (!response.ok) throw new Error("Exempelfilen kunde inte hämtas.");
-        return response.arrayBuffer();
-    }, true);
-});
+example.addEventListener("click", () => startDemo());
 
 fileInput.addEventListener("change", () => {
     const file = fileInput.files[0];
@@ -102,45 +119,56 @@ fileInput.addEventListener("change", () => {
     });
 });
 
-step.addEventListener("click", () => {
-    if (tick(5)) status.textContent = "Körde 5 CPU-cykler.";
+pauseButton.addEventListener("click", () => {
+    paused = !paused;
+    wasm._matnes_set_paused(paused ? 1 : 0); // Also releases held buttons.
+    held = 0;
+    updateControls();
+    describe();
 });
 
-run.addEventListener("click", () => {
-    if (frame !== null) {
-        stop();
-        status.textContent = "Pausad.";
-        return;
-    }
-    const advance = () => {
-        if (tick(1000)) frame = requestAnimationFrame(advance);
-    };
-    frame = requestAnimationFrame(advance);
-    updateControls();
-    status.textContent = "Kör CPU (diagnostik, inte realtid)…";
+resetButton.addEventListener("click", () => {
+    wasm._matnes_reset();
+    screenCanvas.focus();
+});
+
+window.addEventListener("keydown", (event) => {
+    const bit = keyMap[event.code];
+    if (!bit || !running) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    event.preventDefault();
+    setButtons(held | bit);
+});
+window.addEventListener("keyup", (event) => {
+    const bit = keyMap[event.code];
+    if (!bit) return;
+    setButtons(held & ~bit);
+});
+// No stuck buttons when the page loses focus or is hidden.
+window.addEventListener("blur", () => setButtons(0));
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden) setButtons(0);
 });
 
 function resizeScreen() {
     const bounds = screenCanvas.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
-    const error = wasm._matnes_draw_screen(Math.round(bounds.width * ratio),
-                                          Math.round(bounds.height * ratio));
-    byId("screen-status").textContent = error
-        ? "Bildtestet kunde inte visas: " + wasm.UTF8ToString(error)
-        : "Testmönster – inte spelgrafik.";
+    const error = wasm._matnes_draw_screen(Math.round(bounds.width * ratio), Math.round(bounds.height * ratio));
+    if (error) screenStatus.textContent = "Bilden kunde inte visas: " + wasm.UTF8ToString(error);
 }
 
 async function init() {
     try {
         wasm = await createMatnes();
-        status.textContent = "Välj en ROM eller kör exemplet.";
-        updateControls();
     } catch (error) {
         status.textContent = "WebAssembly kunde inte starta: " + error.message;
         return;
     }
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     window.addEventListener("resize", resizeScreen);
+    resizeScreen();
+    startDemo(); // WEBBDEMO: an own program starts at once.
+    requestAnimationFrame(frame);
 }
 
 init();

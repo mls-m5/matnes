@@ -15,6 +15,7 @@ add_library(matnes_core STATIC
     src/machine.cpp
     src/cpu_io_map.cpp
     src/nes_ppu.cpp
+    src/emulator_session.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
     src/assembler.cpp
@@ -44,6 +45,12 @@ if(EMSCRIPTEN)
         SUFFIX ".js"
     )
     target_link_libraries(matnes PRIVATE matnes_core)
+    # WEBBDEMO: the page starts this own program; its source is assembled in WASM.
+    set(MATNES_WEB_DEMO_PATH examples/tests/controller.asm)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${MATNES_WEB_DEMO_PATH}" MATNES_WEB_DEMO_SOURCE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${MATNES_WEB_DEMO_PATH}")
+    configure_file(src/web_demo_rom.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/web_demo_rom.h" @ONLY)
+    target_include_directories(matnes PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_options(matnes_core PUBLIC -fexceptions)
     target_link_options(matnes PRIVATE
         --no-entry
@@ -121,12 +128,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             ppu_render
             ppu_sprites
             controller
+            emulator_session
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
-    foreach(test_name IN ITEMS nrom trace)
+    foreach(test_name IN ITEMS nrom trace emulator_session)
         target_compile_definitions(${test_name}_test PRIVATE
             MATNES_EXAMPLE_ROM="${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes"
         )
@@ -175,6 +183,15 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(dbg_cli PROPERTIES TIMEOUT 120)
     target_compile_definitions(controller_test PRIVATE
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
+    if(MATNES_BUILD_GUI)
+        add_test(NAME native_cli COMMAND ${CMAKE_COMMAND}
+            -DMATNES=$<TARGET_FILE:matnes> -DASM=$<TARGET_FILE:matnes-asm>
+            -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
+            -DCONTROLLER=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/test/native_cli.cmake)
+        set_tests_properties(native_cli PROPERTIES TIMEOUT 60)
+    endif()
     target_compile_definitions(apu2a03_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
 endif()
