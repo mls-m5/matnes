@@ -36,7 +36,8 @@ let lastPictureTime = 0;
 let speedFactor = 1;
 let currentRom = null; // {name, bytes, crc}; stays in the page.
 
-const regionChoice = () => ({"60hz": 0, pal: 1, profile: 2}[regionSelect.value] ?? 0);
+const regionChoice = () => ({auto: 0, "60hz": 1, "pal-locked": 2, pal: 3, profile: 4}[regionSelect.value] ?? 0);
+const modeLabels = {1: "60 Hz NTSC", 2: "PAL låst", 3: "exakt PAL", 4: "profil"};
 
 const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
 
@@ -57,7 +58,8 @@ function describe() {
     if (!running) return;
     const region = wasm._matnes_region() === 1 ? "PAL" : "NTSC";
     const rate = wasm._matnes_pictures_per_second().toFixed(2);
-    screenStatus.textContent = `${region}-maskin ${rate} bilder/s · skärm ${(1 / displayInterval).toFixed(1)} Hz · ` +
+    const mode = modeLabels[wasm._matnes_mode()] ?? "";
+    screenStatus.textContent = `${region}-maskin (${mode}) ${rate} bilder/s · skärm ${(1 / displayInterval).toFixed(1)} Hz · ` +
         `fart ${speedFactor.toFixed(3)} · emulering ${emulateMs.toFixed(2)} ms · bild ${wasm._matnes_picture_number()}` +
         (paused ? " (pausad)" : "");
 }

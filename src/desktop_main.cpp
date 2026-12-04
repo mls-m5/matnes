@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-// matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] [--exit-after N]
+// matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
 //        [--debug-snapshot OUT.ppm]
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
@@ -33,7 +33,9 @@
 // States (ST3): 0-9 choose the slot, F5 save, F9 load (also kept as
 // ROM.slotN.mnss next to the ROM), hold Tab to rewind, F12 start/stop an
 // input recording (ROM.N.mnr). --play REC.mnr plays a recording.
-// Speed (F): M cycles 60 Hz / PAL / profile and restarts the game; the choice
+// Speed (F): the default comes from the board profile (Batman Europe: NTSC
+// machine 60 Hz, Mr. Gimmick: PAL locked). M cycles 60 Hz / PAL locked /
+// exact PAL 50 Hz and restarts the game; the choice
 // is remembered per game (region-choices.txt). The title shows machine,
 // measured display rate and speed factor; timings are printed on exit.
 
@@ -84,14 +86,10 @@ uint8_t padButtons(SDL_GameController *pad) {
     return mask;
 }
 
-const char *modeName(matnes::RegionMode mode) {
-    switch (mode) {
-    case matnes::RegionMode::Pal50: return "pal";
-    case matnes::RegionMode::Profile: return "profile";
-    default: return "60hz";
-    }
-}
+const char *modeName(matnes::RegionMode mode) { return matnes::regionModeName(mode); }
 std::optional<matnes::RegionMode> parseMode(std::string_view value) {
+    if (value == "auto") return matnes::RegionMode::Auto;
+    if (value == "pal-locked") return matnes::RegionMode::PalLocked;
     if (value == "60hz" || value == "ntsc") return matnes::RegionMode::Hz60;
     if (value == "pal") return matnes::RegionMode::Pal50;
     if (value == "profile") return matnes::RegionMode::Profile;
@@ -112,7 +110,7 @@ Options parse(int argc, char **argv) {
         const std::string_view arg(argv[i]);
         if (arg == "--region" && i + 1 < argc) {
             options.region = parseMode(argv[++i]);
-            if (!options.region) throw std::invalid_argument("--region must be 60hz, pal or profile");
+            if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
             options.play = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
@@ -123,7 +121,7 @@ Options parse(int argc, char **argv) {
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] "
+            throw std::invalid_argument("usage: matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
                                         "[--exit-after N] [--debug-snapshot OUT.ppm]");
         }
     }
@@ -339,7 +337,7 @@ int run(const Options &options) {
     matnes::EmulatorSession session;
     std::vector<uint8_t> romBytes;
     std::string crc;
-    matnes::RegionMode mode = matnes::RegionMode::Hz60;
+    matnes::RegionMode mode = matnes::RegionMode::Auto; // Board profile's presentation hint.
     if (options.rom) {
         std::ifstream file(*options.rom, std::ios::binary);
         if (!file) throw std::runtime_error("cannot open " + *options.rom);
@@ -355,7 +353,8 @@ int run(const Options &options) {
             source = "saved for this game";
         }
         if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
-        std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(mode), source);
+        std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(session.mode()), source);
+        mode = session.mode();
         if (options.play) {
             std::ifstream in(*options.play);
             if (!in) throw std::runtime_error("cannot open " + *options.play);
@@ -540,9 +539,10 @@ int run(const Options &options) {
                     if (key == SDLK_TAB) rewinding = true;
                     if (key == SDLK_m) {
                         // Cycle 60 Hz -> PAL -> profile; restarts the game, remembered per game.
-                        mode = mode == matnes::RegionMode::Hz60   ? matnes::RegionMode::Pal50
-                               : mode == matnes::RegionMode::Pal50 ? matnes::RegionMode::Profile
-                                                                   : matnes::RegionMode::Hz60;
+                        // Cycle NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz.
+                        mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
+                               : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
+                                                                       : matnes::RegionMode::Hz60;
                         if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
                         session.setAudioRate(AudioOut::rate);
                         session.setDebugging(debugWindow != nullptr);

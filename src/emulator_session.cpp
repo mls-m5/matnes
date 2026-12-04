@@ -22,10 +22,15 @@ int FramePacer::picturesFor(double now) {
     if (!_last) {
         _last = now;
         _debt = 0;
+        _callbacks = 1;
         return 1;
     }
     const double elapsed = std::max(0.0, now - *_last);
     _last = now;
+    if (elapsed > 0.002 && elapsed < 0.1) { // Ignore pauses and hidden tabs.
+        _interval = _measured++ == 0 ? elapsed : _interval + 0.1 * (elapsed - _interval);
+    }
+    if (_locked) return (_callbacks++ % divider()) == 0 ? 1 : 0;
     _debt += elapsed * _rate;
     const auto pictures = static_cast<int>(std::clamp(std::lround(_debt), 0L, static_cast<long>(maxPerCallback)));
     // Keep only a small remainder: drift is absorbed (display lock) and a
@@ -64,6 +69,27 @@ double StageTiming::percentile(double fraction) const {
     return 100.0;
 }
 
+RegionMode resolveMode(RegionMode mode, const BoardProfile *profile) {
+    if (mode != RegionMode::Auto) return mode;
+    if (!profile) return RegionMode::Hz60;
+    switch (profile->presentation) {
+    case PresentationHint::NtscMachine: return RegionMode::Hz60;
+    case PresentationHint::PalLocked: return RegionMode::PalLocked;
+    default: return profile->region == Region::Pal ? RegionMode::PalLocked : RegionMode::Hz60;
+    }
+}
+
+const char *regionModeName(RegionMode mode) {
+    switch (mode) {
+    case RegionMode::Auto: return "auto";
+    case RegionMode::Hz60: return "60hz";
+    case RegionMode::Pal50: return "pal";
+    case RegionMode::Profile: return "profile";
+    case RegionMode::PalLocked: return "pal-locked";
+    }
+    return "?";
+}
+
 bool EmulatorSession::load(std::span<const uint8_t> nesFile, RegionMode mode) {
     unload();
     try {
@@ -81,14 +107,18 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
     try {
         auto cartridge = std::make_unique<Cartridge>(std::move(rom));
         const Region profileRegion = cartridge->profile() ? cartridge->profile()->region : Region::Ntsc;
+        mode = resolveMode(mode, cartridge->profile() ? &*cartridge->profile() : nullptr);
         Region region = profileRegion;
         if (mode == RegionMode::Hz60) region = Region::Ntsc;
-        if (mode == RegionMode::Pal50) region = Region::Pal;
+        if (mode == RegionMode::Pal50 || mode == RegionMode::PalLocked) region = Region::Pal;
         _description = cartridge->profile() ? describeBoard(*cartridge->profile(), cartridge->rom()) : std::string{};
         if (region != profileRegion) _description += std::string(" machine=") + regionName(region);
+        _description += std::string(" mode=") + regionModeName(mode);
+        _mode = mode;
         _machine = std::make_unique<Machine>(std::move(cartridge), std::make_unique<NesPpu>(),
                                              std::make_unique<Apu2A03>(region), nullptr, region);
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
+        _pacer.setLocked(mode == RegionMode::PalLocked);
         _ramSearch = {};
         startAudio();
         _debugPort = DebugPort{};
@@ -319,6 +349,9 @@ void EmulatorSession::setDebugging(bool enabled) {
 int EmulatorSession::advance(double nowSeconds) {
     if (!_machine || _paused) return 0;
     const int due = _pacer.picturesFor(nowSeconds);
+    // Locked mode runs emulated time at the display's pace: resample audio
+    // to that speed so it neither starves nor piles up.
+    if (_audio) _audio->setSpeed(_pacer.locked() ? _pacer.rate() / matnes::picturesPerSecond(_machine->timing()) : 1.0);
     int done = 0;
     while (done < due && stepPicture()) ++done;
     return done;

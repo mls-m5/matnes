@@ -16,6 +16,14 @@ enum class BoardType { Nrom, Fme7, Sunsoft5b };
 enum class Region { Ntsc, Pal };
 enum class ProfileSource { Header, KnownDump, Explicit };
 
+// Presentation default for a known release (roadmap F), not emulation code:
+// how a frontend shows the game unless the user picks another mode.
+enum class PresentationHint {
+    MachineRate, // The profile's region at its own rate (NTSC games: 60 Hz).
+    NtscMachine, // A PAL release that works on an NTSC machine at 60 Hz.
+    PalLocked,   // PAL machine, one picture per display refresh (raster IRQs need PAL timing).
+};
+
 struct BoardProfile {
     BoardType type = BoardType::Nrom;
     Region region = Region::Ntsc;
@@ -23,6 +31,7 @@ struct BoardProfile {
     bool battery = false;       // Reported only; no save file I/O yet.
     ProfileSource source = ProfileSource::Header;
     std::string name;           // Known board/release, or a short description.
+    PresentationHint presentation = PresentationHint::MachineRate;
 };
 
 // A manual choice for dumps that cannot be identified (CLI/web selection).

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <vector>
 
 // Roadmap F: injected display timestamps through the real session and
 // machine; present() stands for one display refresh showing the newest picture.
@@ -50,37 +51,90 @@ TEST_CASE("60 Hz mode on a steady 60 Hz display: 600 new pictures in 600 present
 }
 
 TEST_CASE("60 Hz mode at 120 and 144 Hz: every picture shown, presentations about 2x and 2.4x") {
-    const Run r120 = simulate(RegionMode::Hz60, 120.0, 10.0);
+    // 2 s each (Debug builds are slow); the 10 s cases below are the roadmap's.
+    const Run r120 = simulate(RegionMode::Hz60, 120.0, 2.0);
     EXPECT_EQ(r120.stats.skipped, 0u);
-    EXPECT_TRUE(r120.stats.newPictures >= 600 && r120.stats.newPictures <= 602);
+    EXPECT_TRUE(r120.stats.newPictures >= 120 && r120.stats.newPictures <= 122);
     EXPECT_TRUE(r120.stats.presentations >= 2 * r120.stats.newPictures - 2 &&
                 r120.stats.presentations <= 2 * r120.stats.newPictures + 1);
-    const Run r144 = simulate(RegionMode::Hz60, 144.0, 10.0);
+    const Run r144 = simulate(RegionMode::Hz60, 144.0, 2.0);
     EXPECT_EQ(r144.stats.skipped, 0u);
-    EXPECT_TRUE(r144.stats.newPictures >= 600 && r144.stats.newPictures <= 602);
+    EXPECT_TRUE(r144.stats.newPictures >= 120 && r144.stats.newPictures <= 122);
     EXPECT_EQ(r144.maxPerRefresh, 1);
 }
 
 TEST_CASE("PAL mode at 50, 60 and 100 Hz: 500 pictures in ten seconds, none skipped") {
-    const Run r50 = simulate(RegionMode::Pal50, 50.0, 10.0);
-    EXPECT_EQ(r50.stats.newPictures, 500u);
+    const Run r50 = simulate(RegionMode::Pal50, 50.0, 2.0);
+    EXPECT_EQ(r50.stats.newPictures, 100u);
     EXPECT_EQ(r50.stats.repeats, 0u);
     const Run r60 = simulate(RegionMode::Pal50, 60.0, 10.0);
     EXPECT_EQ(r60.stats.presentations, 600u);
     EXPECT_TRUE(r60.stats.newPictures >= 499 && r60.stats.newPictures <= 501);
     EXPECT_EQ(r60.stats.skipped, 0u);
-    const Run r100 = simulate(RegionMode::Pal50, 100.0, 10.0);
-    EXPECT_TRUE(r100.stats.newPictures >= 499 && r100.stats.newPictures <= 501);
+    const Run r100 = simulate(RegionMode::Pal50, 100.0, 2.0);
+    EXPECT_TRUE(r100.stats.newPictures >= 99 && r100.stats.newPictures <= 101);
     EXPECT_EQ(r100.stats.skipped, 0u);
 }
 
 TEST_CASE("A late callback or a hidden tab never causes a catch-up storm") {
-    const Run late = simulate(RegionMode::Hz60, 60.0, 4.0, 2.0, 0.1); // One 100 ms late refresh.
+    const Run late = simulate(RegionMode::Hz60, 60.0, 2.0, 1.0, 0.1); // One 100 ms late refresh.
     EXPECT_TRUE(late.maxPerRefresh <= FramePacer::maxPerCallback);
     EXPECT_TRUE(late.stats.skipped <= 1u);
-    const Run hidden = simulate(RegionMode::Hz60, 60.0, 4.0, 2.0, 30.0); // 30 s without callbacks.
+    const Run hidden = simulate(RegionMode::Hz60, 60.0, 2.0, 1.0, 30.0); // 30 s without callbacks.
     EXPECT_TRUE(hidden.maxPerRefresh <= FramePacer::maxPerCallback);
-    EXPECT_TRUE(hidden.stats.newPictures <= 241u); // No 30 s worth of pictures.
+    EXPECT_TRUE(hidden.stats.newPictures <= 121u); // No 30 s worth of pictures.
+}
+
+TEST_CASE("PAL locked to the display: one PAL picture per refresh at 50/60 Hz, every other at 100/120 Hz") {
+    const Run r60 = simulate(RegionMode::PalLocked, 60.0, 10.0);
+    EXPECT_EQ(r60.stats.presentations, 600u);
+    EXPECT_EQ(r60.stats.newPictures, 600u); // About 20 % faster than PAL, without judder.
+    EXPECT_EQ(r60.stats.repeats, 0u);
+    EXPECT_EQ(r60.stats.skipped, 0u);
+    const Run r50 = simulate(RegionMode::PalLocked, 50.0, 2.0);
+    EXPECT_EQ(r50.stats.newPictures, 100u);
+    EXPECT_EQ(r50.stats.repeats, 0u);
+    const Run r120 = simulate(RegionMode::PalLocked, 120.0, 2.0);
+    EXPECT_TRUE(r120.stats.newPictures >= 119 && r120.stats.newPictures <= 121);
+    EXPECT_EQ(r120.stats.skipped, 0u);
+    EXPECT_EQ(r120.maxPerRefresh, 1);
+    const Run r100 = simulate(RegionMode::PalLocked, 100.0, 2.0);
+    EXPECT_TRUE(r100.stats.newPictures >= 99 && r100.stats.newPictures <= 101);
+}
+
+TEST_CASE("Presentation defaults come from the board profile hint; unknown PAL dumps get PAL locked") {
+    BoardProfile batmanEurope;
+    batmanEurope.region = Region::Pal;
+    batmanEurope.presentation = PresentationHint::NtscMachine;
+    BoardProfile gimmick;
+    gimmick.region = Region::Pal;
+    gimmick.presentation = PresentationHint::PalLocked;
+    BoardProfile unknownPal;
+    unknownPal.region = Region::Pal;
+    BoardProfile ntsc;
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, &batmanEurope) == RegionMode::Hz60);
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, &gimmick) == RegionMode::PalLocked);
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, &unknownPal) == RegionMode::PalLocked);
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, &ntsc) == RegionMode::Hz60);
+    EXPECT_TRUE(resolveMode(RegionMode::Pal50, &gimmick) == RegionMode::Pal50); // The user can always choose.
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, nullptr) == RegionMode::Hz60);
+}
+
+TEST_CASE("PAL locked at 60 Hz resamples audio to real time: 3 s give 144000 samples, not 172800") {
+    EmulatorSession session;
+    session.setAudioRate(48000);
+    ASSERT_TRUE(session.load(controllerRom(), RegionMode::PalLocked));
+    EXPECT_TRUE(session.region() == Region::Pal);
+    std::vector<float> drain(8192);
+    std::size_t samples = 0;
+    for (int i = 0; i < 180; ++i) { // 3 s.
+        session.advance(i / 60.0);
+        while (session.audioAvailable() > 0) {
+            samples += session.readAudio({drain.data(), std::min(drain.size(), session.audioAvailable())});
+        }
+    }
+    EXPECT_TRUE(std::abs(static_cast<double>(samples) - 144000.0) < 144000.0 * 0.006);
+    EXPECT_TRUE(std::abs(session.audio()->speed() - 60.0 / 50.007) < 0.01);
 }
 
 TEST_CASE("Presentation log and stage timing arithmetic") {

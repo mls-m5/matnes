@@ -39,10 +39,16 @@ const matnes::NesPpu *ppu() {
     return session.machine() ? dynamic_cast<const matnes::NesPpu *>(&session.machine()->ppuClock()) : nullptr;
 }
 
+// 0 = auto (board profile default), 1 = NTSC machine 60 Hz, 2 = PAL locked to
+// the display, 3 = exact PAL 50 Hz, 4 = profile region at its own rate.
 matnes::RegionMode regionMode(unsigned choice) {
-    if (choice == 1) return matnes::RegionMode::Pal50;
-    if (choice == 2) return matnes::RegionMode::Profile;
-    return matnes::RegionMode::Hz60;
+    switch (choice) {
+    case 1: return matnes::RegionMode::Hz60;
+    case 2: return matnes::RegionMode::PalLocked;
+    case 3: return matnes::RegionMode::Pal50;
+    case 4: return matnes::RegionMode::Profile;
+    default: return matnes::RegionMode::Auto;
+    }
 }
 
 const char *draw() {
@@ -127,7 +133,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_step_pictures(unsigned count) {
     return static_cast<int>(done);
 }
 
-// choice: 0 = 60 Hz (NTSC machine, default), 1 = PAL 50 Hz, 2 = board profile.
+// choice: see regionMode().
 EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned choice) {
     ++generation;
     error.clear();
@@ -136,7 +142,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
         error = "Invalid ROM file size";
         return 0;
     }
-    if (choice > 2) {
+    if (choice > 4) {
         error = "Invalid region choice";
         return 0;
     }
@@ -186,6 +192,17 @@ EMSCRIPTEN_KEEPALIVE int matnes_loaded() { return session.loaded() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int matnes_region() {
     if (!session.loaded()) return -1;
     return session.region() == matnes::Region::Pal ? 1 : 0;
+}
+// Resolved mode: 1 = NTSC 60 Hz, 2 = PAL locked, 3 = exact PAL, 4 = profile, -1 none.
+EMSCRIPTEN_KEEPALIVE int matnes_mode() {
+    if (!session.loaded()) return -1;
+    switch (session.mode()) {
+    case matnes::RegionMode::Hz60: return 1;
+    case matnes::RegionMode::PalLocked: return 2;
+    case matnes::RegionMode::Pal50: return 3;
+    case matnes::RegionMode::Profile: return 4;
+    default: return 0;
+    }
 }
 EMSCRIPTEN_KEEPALIVE double matnes_pictures_per_second() { return session.loaded() ? session.picturesPerSecond() : 0; }
 EMSCRIPTEN_KEEPALIVE double matnes_picture_number() { return static_cast<double>(session.pictureNumber()); }
