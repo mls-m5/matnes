@@ -772,7 +772,9 @@ void NesPpu::loadState(StateReader &in) {
     next->_oamAddress = in.u8();
     next->_readBuffer = in.u8();
     next->_ioLatch = in.u8();
-    for (auto &stamp : next->_latchStamp) stamp = in.u64();
+    if (in.atLeast(6)) {
+        for (auto &stamp : next->_latchStamp) stamp = in.u64();
+    }
     in.bytes(next->_oam);
     in.bytes(next->_palette);
     in.bytes(next->_ciram);
@@ -819,10 +821,11 @@ void NesPpu::loadState(StateReader &in) {
     next->_skipDot = in.boolean();
     next->_vblankAge = in.u32();
     next->_suppressVblank = in.boolean();
-    next->_dataReadCooldown = StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown");
+    // Version 4 has no $2007 read cooldown: no read in flight.
+    next->_dataReadCooldown = in.atLeast(5) ? StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown") : 0;
     next->_extraPendingCount = 0; // Drawing-only extras are not state; rebuilt next line.
     next->_extraLineCount = 0;
-    next->_lastDataValue = in.u8();
+    next->_lastDataValue = in.atLeast(5) ? in.u8() : 0;
     in.bytes(next->_working);
     in.bytes(next->_completed);
     for (const auto *frame : {&next->_working, &next->_completed}) {
@@ -835,6 +838,9 @@ void NesPpu::loadState(StateReader &in) {
     next->_frames.restore(frames, [&](bool completed, std::size_t i) {
         return palette[completed ? next->_completed[i] : next->_working[i]];
     });
+    // Before version 6 there were no decay stamps: every latch bit counts as
+    // just driven.
+    if (!in.atLeast(6)) next->_latchStamp.fill(frames);
     *this = *next;
 }
 } // namespace matnes

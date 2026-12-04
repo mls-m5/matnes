@@ -158,6 +158,27 @@ SHA-256 for the locally built OFFICIAL_ONLY singles, in table order:
 16-special   8426e06ad5f4d82a706fc654e77ab61ae265b35ab36c9843e632a63106306307
 ```
 
+## Interrupt timing (cpu_interrupts_v2, 2026-12-04)
+
+All five `cpu_interrupts_v2` singles pass (1-cli_latency, 2-nmi_and_brk,
+3-nmi_and_irq, 4-irq_and_dma, 5-branch_delays_irq), together with
+`apu_test` 8/8 and `apu_reset` 6/6. The tests synchronise to the APU's
+frame counter (`sync_apu`: `$4017` = 0, a fixed delay, `BIT $4015`) and then
+place the frame IRQ at known clocks around NMIs, OAM DMA and branches.
+
+The last missing piece was the IRQ path: the machine raises the CPU's IRQ
+input from the APU's level of the previous cycle (`Machine::_apuIrqSeen`),
+so the CPU sees an APU IRQ one cycle after the APU sets it, while a `$4015`
+read in that cycle already sees the flag. Before, results alternated with
+the delay's parity (3) or were one clock early (4, 5). Things that did not
+work, for reference: letting `$4015` reads see a flag set later in the same
+cycle breaks `apu_test` 4-6; letting the IRQ line see it a cycle early
+removes the alternation but lands two clocks off; which `$4017` write
+parity gets the 3- or 4-cycle delay makes no difference (the tests
+re-synchronise). Mapper IRQs reach the CPU without the extra cycle
+(`mmc3_test`). The delayed level is saved at the end of the `MACH`
+savestate section; older version-5 states take it from the loaded APU.
+
 ## Regression without external data
 
 `test/diagnostics_test.cpp` uses hand-written bytes and a separate hand-written

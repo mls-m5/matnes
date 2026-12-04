@@ -23,10 +23,11 @@ StateReader header(std::string_view state, SavestateInfo &info) {
     if (state.substr(0, 4) != magic) throw StateError("not a matnes savestate (missing MNSS header)");
     (void)in.raw(4);
     info.version = in.u16();
-    if (info.version != savestateVersion) {
-        throw StateError("savestate format version " + std::to_string(info.version) + " is not supported (expected " +
-                         std::to_string(savestateVersion) + ")");
+    if (info.version < oldestSavestateVersion || info.version > savestateVersion) {
+        throw StateError("savestate format version " + std::to_string(info.version) + " is not supported (" +
+                         std::to_string(oldestSavestateVersion) + "-" + std::to_string(savestateVersion) + " are)");
     }
+    in.setVersion(info.version);
     info.romCrc = in.u32();
     const auto region = in.u8();
     if (region > 1) throw StateError("savestate has an unknown region");

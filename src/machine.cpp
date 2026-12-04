@@ -154,8 +154,10 @@ void Machine::tickCpuCycle() {
     } else {
         for (unsigned dot = 0; dot < dots; ++dot) _cpu.setNmiLine(((levels >> dot) & 1u) != 0);
     }
-    // These levels are available to the following CPU tick's interrupt poll.
-    _cpu.setIrqLine(_cartridge->irqPending() || (_nesApu ? _nesApu->irqPending() : _apu->irqPending()));
+    // These levels are available to the following CPU tick's interrupt
+    // poll; the APU's own level one cycle later (see _apuIrqSeen).
+    _cpu.setIrqLine(_cartridge->irqPending() || _apuIrqSeen);
+    _apuIrqSeen = _nesApu ? _nesApu->irqPending() : _apu->irqPending();
 }
 
 void Machine::stallCpuCycles(uint64_t cycles) {
@@ -198,6 +200,7 @@ void Machine::saveState(StateWriter &out) const {
     out.u8(_dma.value);
     out.u64(_dma.oamTransfers);
     out.u64(_dma.dmcTransfers);
+    out.boolean(_apuIrqSeen); // Format 7.
     out.endSection();
     out.beginSection("PPU ");
     _ppu->saveState(out);
@@ -240,6 +243,7 @@ void Machine::loadState(StateReader &in) {
     dma.value = machine.u8();
     dma.oamTransfers = machine.u64();
     dma.dmcTransfers = machine.u64();
+    const std::optional<bool> apuIrqSeen = machine.atLeast(7) ? std::optional<bool>(machine.boolean()) : std::nullopt;
     machine.finish();
     _clocks = clocks;
     _ppuPhase = phase;
@@ -253,6 +257,9 @@ void Machine::loadState(StateReader &in) {
     auto apu = in.section("APU ");
     _apu->loadState(apu);
     apu.finish();
+    // Before format 7: the APU's level now is the level one cycle ago unless
+    // it changed in the very last cycle.
+    _apuIrqSeen = apuIrqSeen.value_or(_apu->irqPending());
     auto mapper = in.section("MAPR");
     _cartridge->loadState(mapper);
     mapper.finish();

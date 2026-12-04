@@ -46,13 +46,13 @@ wanted; for now everything is fetched.
 
 ## Result (main at the time of writing)
 
-299 ROMs: **105 pass**, 8 fail (blargg), **57 run**, 118 static, 10 black,
+299 ROMs: **109 pass**, 4 fail (blargg), **57 run**, 118 static, 10 black,
 1 load error, **0 mapper missing, 0 crashes, 0 timeouts**.
 
 | Mapper | Result |
 |---|---|
-| 0 NROM | 89 pass, 3 fail, 34 run, 95 static, 6 black |
-| 1 MMC1 | 8 pass, 1 fail, 5 run, 5 static, 3 black |
+| 0 NROM | 92 pass, 34 run, 95 static, 6 black |
+| 1 MMC1 | 9 pass, 5 run, 5 static, 3 black |
 | 2 UxROM | 3 run |
 | 3 CNROM | 4 run, 5 static |
 | 4 MMC3 | 8 pass, 4 fail, 4 run, 7 static, 1 black |
@@ -62,7 +62,7 @@ wanted; for now everything is fetched.
 | 22 VRC2 | 1 run |
 | 28 Action 53 | 1 run, 1 static |
 | 34 BNROM | 1 run |
-| ? | 1 load error (not an iNES file) |
+| ? | 1 load error |
 
 All nine homebrew titles start and animate (allpads and sfxed wait on a
 static screen for input, as expected).
@@ -71,26 +71,32 @@ static screen for input, as expected).
 
 Core (agent3):
 
-1. **CPU interrupt timing** – `cpu_interrupts_v2` 3-nmi_and_irq,
-   4-irq_and_dma, 5-branch_delays_irq (and the combined ROM) fail: NMI/IRQ
-   hijacking order, IRQ during OAM DMA, and the one-instruction IRQ delay
-   after a taken branch. Proposal: compare the interrupt polling point with
-   nesdev's "CPU interrupts" and the branch-delay rule.
+1. **CPU interrupt timing – fixed.** `cpu_interrupts_v2` 3-5 failed because
+   the CPU saw the APU's IRQ in the same cycle the APU raised it; on the
+   2A03 it reaches the CPU's IRQ input one cycle later. With that delay
+   (mapper IRQs are not delayed) all five singles pass, together with
+   `apu_test` 8/8 and `apu_reset` 6/6 (docs/cpu-reference-checks.md).
 2. **MMC3 IRQ** – `mmc3_test` / `mmc3_test_2` 4-scanline_timing #12
-   ("Scanline 239 IRQ should occur later when $2000=$10"): probably A12
-   clocking when sprites use `$1000` comes a little early. The 6-MMC6 / 6-MMC3_alt failures are
-   expected for a revision B MMC3 (each board revision fails one of them).
-3. **Open bus**: `ppu_open_bus` and `cpu_exec_space_apu` now pass (and the
-   `apu_reset` tests).
-4. **Black screens worth a look**: `stars_se/StarsSE.NES` sits in an IRQ storm
-   (the IRQ handler is a bare RTI and the APU frame IRQ, enabled at power-on,
-   is never acknowledged; check against hardware whether the frame IRQ flag
-   or the I flag should keep this demo running).
-   `dmc_tests/*` and `volume_tests/volumes.nes` are sound-only tests, so
-   black is expected.
+   ("Scanline 239 IRQ should occur later when $2000=$10") is still open: a
+   sub-dot timing question in the A12 reporting (docs/mappers.md). The
+   6-MMC6 / 6-MMC3_alt failures are expected for a revision B MMC3 (each
+   board revision fails one of them).
+3. **Open bus and reset**: `ppu_open_bus` (agent4), `cpu_exec_space_apu`
+   (controllers power on as if latched with no buttons, so an opcode fetch
+   from `$4016` reads `$40`) and all `apu_reset` tests (`Apu2A03::reset()`
+   on the reset button) pass.
+4. **Black screens**: `dmc_tests/*` and `volume_tests/volumes.nes` are
+   sound-only tests, so black is expected.
 
 Investigated, not emulator bugs:
 
+- `stars_se/StarsSE.NES`: the shipped binary (unlike the included source)
+  calls the music init at `$8000`, which executes CLI; nothing ever reads
+  `$4015` or writes `$4017` (a trace shows no access to `$4014-$4017`), so
+  the frame IRQ that power-on enables (`$4017` = `$00`, confirmed by
+  `apu_reset`) stays asserted and the bare-RTI handler re-enters forever
+  (RTI restores I at once, so no instruction runs in between). It was
+  probably made on emulators without a frame IRQ.
 - `blargg_litewall-9/-10c` are interactive: the wall starts dark and lights
   up with the D-pad (`matnes-check frames --hold 30-250:right` shows it).
   The harness holds only Start, so they stay black.
@@ -166,9 +172,9 @@ differ.
 | 50 | 0 | nes-test-roms/cpu_exec_space/test_cpu_exec_space_ppuio.nes | pass | PASS: Blargg status 0 cycles=1367817 resets=0 [0;37mTEST:test_cpu_exec_space_ppuio [0;33mThis program verifies that the CPU can execute code from any possible |
 | 51 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/1-cli_latency.nes | pass | PASS: Blargg status 0 cycles=477905 resets=0 1-cli_latency Passed |
 | 52 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/2-nmi_and_brk.nes | pass | PASS: Blargg status 0 cycles=3217732 resets=0 NMI BRK 00 27  36  00  26  36  00  26  36  00  36  00  00  36  00  00  36  00  00  36  00  00  36  00  00  27  36  |
-| 53 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/3-nmi_and_irq.nes | fail | FAIL: Blargg status 1 cycles=4111150 resets=0 NMI BRK 23  00  21  00  21  00  20  00  21  00  20  00  21  00  20  00  25  21  20  00  25  21  25  20  A29766A7 3 |
-| 54 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes | fail | FAIL: Blargg status 1 cycles=2175393 resets=0 0 +0 0 +1 1 +2 1 +3 2 +4 2 +5 4 +6 4 +7 7 +8 7 +9 7 +10 7 +11 8 +12 8 +13 ... 8 +524 8 +525 8 +526 9 +527 60DD7EBF |
-| 55 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes | fail | FAIL: Blargg status 1 cycles=3604858 resets=0 test_jmp T+ CK PC 00 00 03  01 01 04  02 00 04  03 02 07  04 01 07  05 00 07  06 01 08  07 00 08  08 02 08  09 01  |
+| 53 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/3-nmi_and_irq.nes | pass | PASS: Blargg status 0 cycles=3813340 resets=0 NMI BRK 23  00  21  00  21  00  20  00  20  00  20  00  20  00  20  00  20  00  20  00  25  20  25  20  3-nmi_and_ |
+| 54 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes | pass | PASS: Blargg status 0 cycles=2086057 resets=0 0 +0 1 +1 1 +2 2 +3 2 +4 4 +5 4 +6 7 +7 7 +8 7 +9 7 +10 8 +11 8 +12 8 +13 ... 8 +524 8 +525 8 +526 9 +527 4-irq_an |
+| 55 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes | pass | PASS: Blargg status 0 cycles=11496693 resets=0 test_jmp T+ CK PC 00 02 04  01 01 04  02 03 07  03 02 07  04 01 07  05 02 08  06 01 08  07 03 08  08 02 08  09 01 |
 | 56 | 0 | nes-test-roms/cpu_reset/ram_after_reset.nes | pass | PASS: Blargg status 0 cycles=4464976 resets=1 ram_after_reset Passed |
 | 57 | 0 | nes-test-roms/cpu_reset/registers.nes | pass | PASS: Blargg status 0 cycles=4673441 resets=1 A  X  Y  P  S 34 56 78 FF 0F  registers Passed |
 | 58 | 0 | nes-test-roms/cpu_timing_test6/cpu_timing_test.nes | runs | 2 distinct of 3 pictures |
@@ -348,7 +354,7 @@ differ.
 | 232 | 1 | nes-test-roms/blargg_litewall/blargg_litewall-9.nes | black | 1 distinct of 3 pictures |
 | 233 | 1 | nes-test-roms/blargg_nes_cpu_test5/cpu.nes | runs | 3 distinct of 3 pictures |
 | 234 | 1 | nes-test-roms/blargg_nes_cpu_test5/official.nes | runs | 3 distinct of 3 pictures |
-| 235 | 1 | nes-test-roms/cpu_interrupts_v2/cpu_interrupts.nes | fail | FAIL: Blargg status 1 cycles=8366228 resets=0 NMI BRK 23  00  21  00  21  00  20  00  21  00  20  00  21  00  20  00  25  21  20  00  25  21  25  20  A29766A7 3 |
+| 235 | 1 | nes-test-roms/cpu_interrupts_v2/cpu_interrupts.nes | pass | PASS: Blargg status 0 cycles=21767458 resets=0 test_jmp T+ CK PC 00 02 04  01 01 04  02 03 07  03 02 07  04 01 07  05 02 08  06 01 08  07 03 08  08 02 08  09 01 |
 | 236 | 1 | nes-test-roms/instr_misc/instr_misc.nes | pass | PASS: Blargg status 0 cycles=6698508 resets=0 04-dummy_reads_apu Passed All 4 tests passed |
 | 237 | 1 | nes-test-roms/instr_test-v3/all_instrs.nes | pass | PASS: Blargg status 0 cycles=69624971 resets=0 All 15 tests passed |
 | 238 | 1 | nes-test-roms/instr_test-v3/official_only.nes | pass | PASS: Blargg status 0 cycles=53692318 resets=0 All 15 tests passed |

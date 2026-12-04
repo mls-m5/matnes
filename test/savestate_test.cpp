@@ -206,4 +206,37 @@ TEST_CASE("Wrong ROM, region, version or corrupt data fail and leave the machine
     expectError(corrupt, "raster position");
 }
 
+TEST_CASE("Older formats 4 and 5 still load: the old build's hash after 30 more pictures, then a v7 round trip") {
+    // test/data/ram-smoke-v{4,5}.mnss were saved after 30 pictures of
+    // web/examples/ram-smoke.nes by builds that wrote formats 4 and 5
+    // (commits before e794159 and bf17bf8); both of those builds reported
+    // hash C49A9ADF8C614267 after loading and running 30 more pictures.
+    // Missing fields get defaults: no $2007 read in flight (4), PPU latch
+    // bits just driven (4, 5), the CPU's APU IRQ level from the APU (4-6).
+    const auto rom = readFile(MATNES_SOURCE_DIR "/web/examples/ram-smoke.nes");
+    for (const char *name : {"ram-smoke-v4.mnss", "ram-smoke-v5.mnss"}) {
+        const auto state = readFile(std::string(MATNES_SOURCE_DIR "/test/data/") + name);
+        const auto info = inspectSavestate(state);
+        EXPECT_TRUE(info.version == 4 || info.version == 5);
+        std::istringstream romStream(rom, std::ios::binary);
+        Machine machine(cartrige::loadRom(romStream));
+        loadMachineState(machine, state);
+        EXPECT_EQ(machine.ppuClock().frameNumber(), 30u);
+        for (int i = 0; i < 30; ++i) ASSERT_TRUE(machine.runUntilFrame(2 * 33248));
+        EXPECT_EQ(machineHash(machine), 0xC49A9ADF8C614267ull);
+        const std::string current = saveMachineState(machine);
+        EXPECT_EQ(inspectSavestate(current).version, savestateVersion);
+        std::istringstream romStream2(rom, std::ios::binary);
+        Machine other(cartrige::loadRom(romStream2));
+        loadMachineState(other, current);
+        EXPECT_EQ(machineHash(other), machineHash(machine));
+    }
+    // Formats outside 4..current are refused with a clear message.
+    auto tooOld = readFile(MATNES_SOURCE_DIR "/test/data/ram-smoke-v4.mnss");
+    tooOld[4] = 3;
+    std::istringstream romStream(rom, std::ios::binary);
+    Machine machine(cartrige::loadRom(romStream));
+    EXPECT_THROW(loadMachineState(machine, tooOld), StateError);
+}
+
 TEST_SUIT_END

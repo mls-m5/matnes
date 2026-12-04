@@ -130,6 +130,11 @@ private:
     std::unique_ptr<IApu> _apu;
     // The standard devices, when the machine has them: both classes are
     // final, so per-cycle calls through these are direct (and inlinable).
+    // The APU's IRQ output reaches the CPU's IRQ input one cycle after the
+    // APU raises it (blargg cpu_interrupts_v2 3-5 together with apu_test
+    // 4-6, which time $4015 reads of the same flag). Mapper IRQs are not
+    // delayed (mmc3_test). Saved at the end of the MACH section (format 7).
+    bool _apuIrqSeen = false;
     NesPpu *_nesPpu = nullptr;
     Apu2A03 *_nesApu = nullptr;
     std::unique_ptr<IControllerPorts> _controllers;
