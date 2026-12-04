@@ -370,6 +370,8 @@ void NesPpu::catchUp() {
 // and advance() do there (shift, fetch, fine Y at 256, pixel), without the
 // per-dot range checks for the other parts of the line.
 void NesPpu::renderVisibleSpan() {
+    _spriteRowUsed = (_mask & maskSprites) && (_lineSpriteCount != 0 || _extraLineCount != 0);
+    if (_spriteRowUsed) buildSpriteRow();
     const bool shiftBackground = (_mask & maskBackground) != 0;
     const bool vblank = (_status & statusVblank) != 0;
     for (int dot = 1; dot <= 256; ++dot) {
@@ -384,9 +386,54 @@ void NesPpu::renderVisibleSpan() {
         }
         fetchBackground();
         if (dot == 256) _scroll.v = incrementFineY(_scroll.v);
-        outputPixel();
+        spanPixel(dot - 1);
     }
     _dot = 257;
+}
+
+// The line's sprites cannot change inside a span (they are loaded at dot
+// 321; register writes sync first), so the sprite layer is resolved once:
+// per x the first opaque sprite in OAM order, then the extra sprites of the
+// limit-off option, exactly as outputPixel() picks them per pixel.
+void NesPpu::buildSpriteRow() {
+    _spriteRow.fill(SpriteDot{});
+    const auto place = [this](const LineSprite &sprite, bool zero) {
+        for (unsigned column = 0; column < 8; ++column) {
+            const unsigned x = sprite.x + column;
+            if (x > 255) break;
+            SpriteDot &dot = _spriteRow[x];
+            if (dot.value != 0) continue;
+            const unsigned bit = 7u - column;
+            const auto value = static_cast<uint8_t>((((sprite.high >> bit) & 1u) << 1) | ((sprite.low >> bit) & 1u));
+            if (value == 0) continue;
+            dot = {value, static_cast<uint8_t>(4u + (sprite.attributes & 3u)), (sprite.attributes & 0x20u) != 0, zero};
+        }
+    };
+    for (std::size_t i = 0; i < _lineSpriteCount; ++i) place(_lineSprites[i], _lineSprites[i].zero);
+    for (std::size_t i = 0; i < _extraLineCount; ++i) place(_extraLine[i], false);
+}
+
+// outputPixel() for a span (rendering on, sprite row built by renderVisibleSpan).
+inline void NesPpu::spanPixel(int x) {
+    uint8_t pixel = 0, palette = 0;
+    if ((_mask & maskBackground) && (x >= 8 || (_mask & maskBackgroundLeft))) {
+        const auto bit = static_cast<uint16_t>(0x8000u >> _scroll.x);
+        pixel = static_cast<uint8_t>(((_patternHigh & bit) ? 2u : 0u) | ((_patternLow & bit) ? 1u : 0u));
+        palette = static_cast<uint8_t>(((_attributeHigh & bit) ? 2u : 0u) | ((_attributeLow & bit) ? 1u : 0u));
+    }
+    SpriteDot sprite{};
+    if (_spriteRowUsed && (x >= 8 || (_mask & maskSpritesLeft))) sprite = _spriteRow[static_cast<std::size_t>(x)];
+    if (sprite.zero && pixel != 0 && x != 255 && !(_status & statusSpriteZero)) {
+        _status = static_cast<uint8_t>(_status | statusSpriteZero);
+        _spriteZeroHitDot = static_cast<uint32_t>(_scanline * dotsPerLine + _dot);
+    }
+    uint8_t colour;
+    if (sprite.value != 0 && (!sprite.behind || pixel == 0)) {
+        colour = readPalette(static_cast<uint16_t>(0x3f00u + sprite.palette * 4u + sprite.value));
+    } else {
+        colour = readPalette(pixel == 0 ? 0x3f00 : static_cast<uint16_t>(0x3f00u + palette * 4u + pixel));
+    }
+    _working[static_cast<std::size_t>(_scanline * ScreenFrames::width + x)] = colour;
 }
 
 void NesPpu::transferLineSprites() {
