@@ -220,11 +220,10 @@ scale_low:
     .byte $AB, $7C, $52, $3F, $1C, $FD, $E1, $D5
 scale_high:
     .byte $01, $01, $01, $01, $01, $00, $00, $00
-; "apu\n\nPassed\n" and "apu\n\nFailed\n", zero-terminated.
 text_pass:
-    .byte $61, $70, $75, $0A, $0A, $50, $61, $73, $73, $65, $64, $0A, $00
+    .byte "apu\n\nPassed\n", 0
 text_fail:
-    .byte $61, $70, $75, $0A, $0A, $46, $61, $69, $6C, $65, $64, $0A, $00
+    .byte "apu\n\nFailed\n", 0
 
 .org $FFFA
 .word nmi, reset, irq

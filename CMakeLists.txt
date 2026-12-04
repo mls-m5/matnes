@@ -99,6 +99,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             diagnostics
             assembler
             assembler_program
+            assembler_asm4
             assembler_rom
             cartridge
             machine

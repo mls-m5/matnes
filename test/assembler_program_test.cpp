@@ -129,7 +129,7 @@ TEST_CASE("Unresolved and duplicate labels report their actual source line") {
     expectError("foo: NOP\n\nFoO: .byte $00", 3, "duplicate label 'FOO'");
     expectError("1bad: NOP", 1, "invalid label");
     expectError("foo-bar: NOP", 1, "invalid label");
-    expectError(".org missing\nmissing: NOP", 1, "expected '$'");
+    expectError(".org missing\nmissing: NOP", 1, "must be known in the first pass");
 }
 
 TEST_CASE("Overlapping origins and partial overlaps reject even zero-valued output") {
@@ -140,10 +140,10 @@ TEST_CASE("Overlapping origins and partial overlaps reject even zero-valued outp
     expectBytes(gaps, 0x0f, {2, 1});
 }
 
-TEST_CASE("Malformed directives lists and unsupported expressions fail explicitly") {
+TEST_CASE("Malformed directives lists and incomplete expressions fail explicitly") {
     for (const char *source : {".byte", ".word", ".org", ".unknown $00", ".byte $01,",
             ".word $01,, $02", ".byte $GG", ".byte $100", ".word $10000", ".org $10000",
-            ".byte $01+2", "LDA target+1\ntarget: NOP"}) {
+            ".byte $01+", "LDA target+\ntarget: NOP"}) { // ASM4 made `$01+2` and `target+1` valid.
         bool caught = false;
         try { (void)assemble(source); }
         catch (const std::invalid_argument &error) {

@@ -60,7 +60,8 @@ int main(int argc, char **argv) {
             if (!fs::is_regular_file(outputPath)) throw std::invalid_argument("output exists and is not a regular file");
             if (fs::equivalent(inputPath, outputPath)) throw std::invalid_argument("input and output refer to the same file");
         }
-        const auto rom = matnes::assembleNrom(input);
+        // The input path names diagnostics and anchors .include/.incbin.
+        const auto rom = matnes::buildNromAssembly(matnes::assembleProgram(input, matnes::nromAssemblyStart, inputPath));
         input.close();
         // Parsing and vector validation are complete before touching output.
         saveAtomically(rom, outputPath);
