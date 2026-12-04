@@ -24,3 +24,18 @@ execute_process(COMMAND "${MATNES}" "${WORK}/missing.nes" RESULT_VARIABLE status
 if(status EQUAL 0)
     message(FATAL_ERROR "a missing ROM must fail")
 endif()
+# ST3: a recording made by matnes-check plays back through the native frontend.
+if(CHECK)
+    execute_process(COMMAND "${CHECK}" frames --rom "${WORK}/native-controller.nes" --frames 40 --ppm "${WORK}/native-rec.ppm"
+        --hold 5-30:b --record "${WORK}/native.mnr"
+        RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 20)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "recording failed: ${err}")
+    endif()
+    execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --region profile --play "${WORK}/native.mnr"
+        --exit-after 40 RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+    # 26 pictures with B: sprite X 120 + 26 = 146 ($92).
+    if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=40 \\$0010=00 00 [0-9A-F][0-9A-F] 92 ")
+        message(FATAL_ERROR "native playback failed: ${status}: ${out}${err}")
+    endif()
+endif()

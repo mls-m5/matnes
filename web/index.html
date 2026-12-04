@@ -45,6 +45,22 @@
       <input id="rom" type="file" accept=".nes" disabled></p>
     <p>Egna ROM-filer läses lokalt i webbläsaren och skickas inte till någon server.
       Mappers: 0 (NROM) och 69 (Sunsoft FME-7). Ljudet startar när du klickar eller trycker på en tangent (webbläsarens regel).</p>
+    <h2>Tillstånd</h2>
+    <p><label for="slot">Plats</label>
+      <select id="slot">
+        <option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option>
+        <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+      </select>
+      <button id="save-slot" type="button" disabled>Spara</button>
+      <button id="load-slot" type="button" disabled>Ladda</button>
+      <button id="download-slot" type="button" disabled>Ladda ned</button>
+      <label for="upload-slot">Ladda upp:</label>
+      <input id="upload-slot" type="file" accept=".mnss" disabled></p>
+    <p><button id="rewind" type="button" disabled>Håll för att spola tillbaka</button>
+      <button id="record" type="button" disabled>Spela in</button>
+      <label for="play-recording">Spela upp inspelning:</label>
+      <input id="play-recording" type="file" accept=".mnr" disabled></p>
+    <p>Tillstånd och inspelningar stannar i webbläsaren tills du laddar ned dem.</p>
     <p id="status" role="status">Laddar WebAssembly…</p>
     <p><label><input id="debug-toggle" type="checkbox"> Visa felsökningspanel</label></p>
   </main>

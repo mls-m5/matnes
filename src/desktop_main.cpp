@@ -15,15 +15,20 @@
 #include <string_view>
 #include <vector>
 
-// matnes [ROM.nes] [--region 60hz|pal|profile] [--exit-after N]
+// matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] [--exit-after N]
+//        [--debug-snapshot OUT.ppm]
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
 // Without a ROM the window shows the scrolling screen test pattern.
 // Keys: arrows, X = A, Z = B, Right Shift/Backspace = Select, Enter = Start,
 // P = pause, R = reset, Escape = quit. The first SDL game controller also works.
 // Debugger (DBG2): F1 opens/closes the debug window; F2 pause/continue,
-// F3 one instruction, F4 one picture; RAM search: F6 new search, F7 increased,
-// F8 decreased, F9 changed, F10 unchanged.
+// F3 one instruction, F4 one picture. RAM search: F6 new search, F7 increased,
+// F8 decreased, F10 unchanged, Shift+F10 changed; F11 locks the candidates
+// (at most 16) at their current values, Shift+F11 unlocks all.
+// States (ST3): 0-9 choose the slot, F5 save, F9 load (also kept as
+// ROM.slotN.mnss next to the ROM), hold Tab to rewind, F12 start/stop an
+// input recording (ROM.N.mnr). --play REC.mnr plays a recording.
 
 namespace {
 
@@ -77,6 +82,7 @@ struct Options {
     matnes::RegionMode region = matnes::RegionMode::Hz60;
     uint64_t exitAfter = 0;
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
+    std::optional<std::string> play;          // Recording (.mnr) to play from the start.
 };
 
 Options parse(int argc, char **argv) {
@@ -89,6 +95,8 @@ Options parse(int argc, char **argv) {
             else if (value == "pal") options.region = matnes::RegionMode::Pal50;
             else if (value == "profile") options.region = matnes::RegionMode::Profile;
             else throw std::invalid_argument("--region must be 60hz, pal or profile");
+        } else if (arg == "--play" && i + 1 < argc) {
+            options.play = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
             options.debugSnapshot = std::string(argv[++i]);
         } else if (arg == "--exit-after" && i + 1 < argc) {
@@ -97,7 +105,8 @@ Options parse(int argc, char **argv) {
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes] [--region 60hz|pal|profile] [--exit-after N]");
+            throw std::invalid_argument("usage: matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] "
+                                        "[--exit-after N] [--debug-snapshot OUT.ppm]");
         }
     }
     return options;
@@ -284,6 +293,11 @@ int run(const Options &options) {
         if (!file) throw std::runtime_error("cannot open " + *options.rom);
         const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
         if (!session.load(bytes, options.region)) throw std::runtime_error(session.error());
+        if (options.play) {
+            std::ifstream in(*options.play);
+            if (!in) throw std::runtime_error("cannot open " + *options.play);
+            if (!session.play(matnes::parseRecording(in))) throw std::runtime_error(session.error());
+        }
         std::fprintf(stderr, "matnes: %s (%.3f pictures/s)\n", session.description().c_str(),
                      session.picturesPerSecond());
     }
@@ -317,6 +331,46 @@ int run(const Options &options) {
     std::string searchNote;
     double lastDebug = 0;
     bool debugDirty = false;
+    int slot = 1;
+    int recordings = 0;
+    bool rewinding = false;
+    double lastRewind = 0;
+    const auto slotPath = [&](int n) { return *options.rom + ".slot" + std::to_string(n) + ".mnss"; };
+    const auto setTitle = [&](const std::string &note) {
+        std::string text = title + "  [slot " + std::to_string(slot) + "]";
+        if (session.recording()) text += "  REC";
+        if (session.playing()) text += "  PLAY";
+        if (!note.empty()) text += "  " + note;
+        SDL_SetWindowTitle(window.get(), text.c_str());
+    };
+    const auto saveSlot = [&] {
+        if (!session.saveSlot(slot)) return setTitle("save failed: " + session.error());
+        std::ofstream out(slotPath(slot), std::ios::binary | std::ios::trunc);
+        out << *session.slotState(slot);
+        setTitle(out ? "saved" : "saved (file not written)");
+    };
+    const auto loadSlot = [&] {
+        bool ok = session.hasSlot(slot) ? session.loadSlot(slot) : false;
+        if (!session.hasSlot(slot)) {
+            std::ifstream in(slotPath(slot), std::ios::binary);
+            if (in) ok = session.importSlot(slot, std::string{std::istreambuf_iterator<char>(in), {}});
+        }
+        keys = 0;
+        audioOut.clear();
+        setTitle(ok ? "loaded" : "nothing to load in this slot");
+    };
+    const auto toggleRecording = [&] {
+        if (!session.recording()) {
+            setTitle(session.startRecording() ? "" : "recording failed: " + session.error());
+            return;
+        }
+        const auto text = session.stopRecording();
+        const std::string path = *options.rom + "." + std::to_string(++recordings) + ".mnr";
+        std::ofstream out(path);
+        out << *text;
+        std::fprintf(stderr, "matnes: wrote %s\n", path.c_str());
+        setTitle(out ? "recording saved" : "recording NOT saved");
+    };
     const auto filterRam = [&](matnes::debugview::RamSearch::Filter filter, const char *name) {
         if (!session.machine()) return;
         session.ramSearch().filter(matnes::debugview::readRam(*session.machine()), filter);
@@ -364,11 +418,46 @@ int run(const Options &options) {
                 }
                 if (event.key.keysym.sym == SDLK_F7) filterRam(matnes::debugview::RamSearch::Filter::Increased, "INCREASED");
                 if (event.key.keysym.sym == SDLK_F8) filterRam(matnes::debugview::RamSearch::Filter::Decreased, "DECREASED");
-                if (event.key.keysym.sym == SDLK_F9) filterRam(matnes::debugview::RamSearch::Filter::Changed, "CHANGED");
-                if (event.key.keysym.sym == SDLK_F10) filterRam(matnes::debugview::RamSearch::Filter::Unchanged, "UNCHANGED");
+                if (event.key.keysym.sym == SDLK_F10) {
+                    if (event.key.keysym.mod & KMOD_SHIFT) {
+                        filterRam(matnes::debugview::RamSearch::Filter::Changed, "CHANGED");
+                    } else {
+                        filterRam(matnes::debugview::RamSearch::Filter::Unchanged, "UNCHANGED");
+                    }
+                }
+                if (event.key.keysym.sym == SDLK_F11 && session.machine()) {
+                    auto &search = session.ramSearch();
+                    if (event.key.keysym.mod & KMOD_SHIFT) {
+                        const auto locks = search.locks();
+                        for (const auto &lock : locks) search.unlock(lock.first);
+                        searchNote = "(UNLOCKED)";
+                    } else if (search.candidates().size() <= 16) {
+                        for (uint16_t address : search.candidates()) {
+                            search.lock(address, session.machine()->peek(address).value_or(0));
+                        }
+                        searchNote = "(LOCKED " + std::to_string(search.candidates().size()) + ")";
+                    } else {
+                        searchNote = "(TOO MANY TO LOCK)";
+                    }
+                    debugDirty = true;
+                }
+                if (session.loaded() && options.rom) {
+                    const SDL_Keycode key = event.key.keysym.sym;
+                    if (key >= SDLK_0 && key <= SDLK_9) {
+                        slot = key - SDLK_0;
+                        setTitle("");
+                    }
+                    if (key == SDLK_F5) saveSlot();
+                    if (key == SDLK_F9) loadSlot();
+                    if (key == SDLK_F12) toggleRecording();
+                    if (key == SDLK_TAB) rewinding = true;
+                }
                 keys |= keyButton(event.key.keysym.sym);
                 break;
-            case SDL_KEYUP: keys &= static_cast<uint8_t>(~keyButton(event.key.keysym.sym)); break;
+            case SDL_KEYUP:
+                keys &= static_cast<uint8_t>(~keyButton(event.key.keysym.sym));
+                if (event.key.keysym.sym == SDLK_TAB) rewinding = false;
+                break;
             case SDL_WINDOWEVENT:
                 if (debugWindow && event.window.windowID == debugWindow->id()) {
                     if (event.window.event == SDL_WINDOWEVENT_CLOSE) {
@@ -378,7 +467,10 @@ int run(const Options &options) {
                     break;
                 }
                 if (event.window.event == SDL_WINDOWEVENT_CLOSE) return 0;
-                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) keys = 0; // No stuck buttons.
+                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                    keys = 0; // No stuck buttons.
+                    rewinding = false;
+                }
                 break;
             case SDL_CONTROLLERDEVICEADDED:
                 if (!pad) pad = SDL_GameControllerOpen(event.cdevice.which);
@@ -395,7 +487,16 @@ int run(const Options &options) {
         }
         if (session.loaded()) {
             session.setButtons(0, static_cast<uint8_t>(keys | padButtons(pad)));
-            session.advance(seconds()); // Emulate first, then present the newest whole picture.
+            if (rewinding) {
+                // Hold Tab: step back one saved state about six times a second.
+                if (seconds() - lastRewind > 0.16) {
+                    lastRewind = seconds();
+                    setTitle(session.rewindStep() ? "rewind" : "no older state");
+                    audioOut.clear();
+                }
+            } else {
+                session.advance(seconds()); // Emulate first, then present the newest whole picture.
+            }
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());
             audioOut.feed(session);
             if (options.exitAfter != 0 && session.pictureNumber() >= options.exitAfter) {

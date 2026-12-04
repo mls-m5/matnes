@@ -30,8 +30,12 @@ let lastStatus = 0;
 
 const regionChoice = () => ({"60hz": 0, pal: 1, profile: 2}[regionSelect.value] ?? 0);
 
+const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
+
 function updateControls() {
     example.disabled = fileInput.disabled = regionSelect.disabled = !wasm || busy;
+    for (const id of stateControls) byId(id).disabled = !running;
+    byId("record").textContent = wasm && wasm._matnes_recording() ? "Stoppa inspelning och ladda ned" : "Spela in";
     pauseButton.disabled = resetButton.disabled = !running;
     pauseButton.textContent = paused ? "Fortsätt" : "Pausa";
 }
@@ -97,6 +101,94 @@ function pumpAudio() {
 function flushAudio() {
     audioNext = 0; // Already scheduled blocks finish; nothing old is queued after this.
 }
+
+// ---- ST3: slots, rewind and recordings ------------------------------------
+const slot = () => Number(byId("slot").value);
+
+function download(name, bytes, type) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes], {type}));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function withHeap(file, use) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const address = wasm._malloc(Math.max(1, bytes.length));
+    try {
+        wasm.HEAPU8.set(bytes, address);
+        return use(address, bytes.length);
+    } finally {
+        wasm._free(address);
+    }
+}
+
+byId("save-slot").addEventListener("click", () => {
+    status.textContent = wasm._matnes_save_slot(slot()) ? `Sparat på plats ${slot()}.` : "Kunde inte spara.";
+});
+byId("load-slot").addEventListener("click", () => {
+    flushAudio();
+    status.textContent = wasm._matnes_load_slot(slot()) ? `Laddade plats ${slot()}.` : `Plats ${slot()} är tom.`;
+    debugDirty = true;
+});
+byId("download-slot").addEventListener("click", () => {
+    const size = wasm._matnes_slot_size(slot());
+    if (!size) {
+        status.textContent = `Plats ${slot()} är tom.`;
+        return;
+    }
+    download(`matnes-plats${slot()}.mnss`, wasm.HEAPU8.slice(wasm._matnes_slot_data(slot()),
+                                                             wasm._matnes_slot_data(slot()) + size),
+             "application/octet-stream");
+});
+byId("upload-slot").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    flushAudio();
+    const ok = await withHeap(file, (address, length) => wasm._matnes_import_slot(slot(), address, length));
+    status.textContent = ok ? `Laddade ${file.name} på plats ${slot()}.`
+                            : "Tillståndet passar inte: " + wasm.UTF8ToString(wasm._matnes_error());
+    debugDirty = true;
+});
+let rewindTimer = null;
+function stopRewind() {
+    if (rewindTimer === null) return;
+    clearInterval(rewindTimer);
+    rewindTimer = null;
+    setPaused(false);
+}
+byId("rewind").addEventListener("pointerdown", () => {
+    if (!running || rewindTimer !== null) return;
+    setPaused(true);
+    const step = () => {
+        status.textContent = wasm._matnes_rewind_step() ? "Spolar tillbaka…" : "Inget äldre tillstånd.";
+        debugDirty = true;
+    };
+    step();
+    rewindTimer = setInterval(step, 160);
+});
+for (const type of ["pointerup", "pointerleave", "pointercancel"]) byId("rewind").addEventListener(type, stopRewind);
+byId("record").addEventListener("click", () => {
+    if (wasm._matnes_recording()) {
+        const text = wasm.UTF8ToString(wasm._matnes_stop_recording());
+        download("matnes-inspelning.mnr", text, "text/plain");
+        status.textContent = "Inspelningen laddades ned.";
+    } else {
+        status.textContent = wasm._matnes_start_recording() ? "Spelar in…" : "Kunde inte börja spela in.";
+    }
+    updateControls();
+});
+byId("play-recording").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    flushAudio();
+    const ok = await withHeap(file, (address, length) => wasm._matnes_play_recording(address, length));
+    status.textContent = ok ? "Spelar upp " + file.name + "."
+                            : "Inspelningen passar inte: " + wasm.UTF8ToString(wasm._matnes_error());
+});
 
 // ---- DBG2 side panel ---------------------------------------------------
 const debugPanel = byId("debug");

@@ -1,6 +1,7 @@
 #include "assembler_rom.h"
 #include "debug_view.h"
 #include "emulator_session.h"
+#include "recording.h"
 #include "screen_renderer.h"
 #include "web_demo_rom.h" // Generated: the embedded demo program's assembly source.
 
@@ -192,6 +193,47 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }
+
+// ---- ST3: quick slots, rewind and recordings (files never leave the page) ---
+std::string recordingText;
+
+EMSCRIPTEN_KEEPALIVE int matnes_save_slot(int slot) { return session.saveSlot(slot) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int matnes_load_slot(int slot) { return session.loadSlot(slot) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE unsigned matnes_slot_size(int slot) {
+    const std::string *state = session.slotState(slot);
+    return state ? static_cast<unsigned>(state->size()) : 0;
+}
+EMSCRIPTEN_KEEPALIVE const char *matnes_slot_data(int slot) {
+    const std::string *state = session.slotState(slot);
+    return state ? state->data() : nullptr;
+}
+// Upload: stores the bytes in `slot` and loads them; a bad file changes nothing.
+EMSCRIPTEN_KEEPALIVE int matnes_import_slot(int slot, const char *data, unsigned size) {
+    if (!data) return 0;
+    if (session.importSlot(slot, std::string(data, size))) return 1;
+    error = session.error();
+    return 0;
+}
+EMSCRIPTEN_KEEPALIVE int matnes_rewind_step() { return session.rewindStep() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE unsigned matnes_rewind_depth() { return static_cast<unsigned>(session.rewindDepth()); }
+EMSCRIPTEN_KEEPALIVE int matnes_start_recording() { return session.startRecording() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int matnes_recording() { return session.recording() ? 1 : 0; }
+// Returns the .mnr text ("" if nothing was recording).
+EMSCRIPTEN_KEEPALIVE const char *matnes_stop_recording() {
+    recordingText = session.stopRecording().value_or("");
+    return recordingText.c_str();
+}
+EMSCRIPTEN_KEEPALIVE int matnes_play_recording(const char *text, unsigned size) {
+    try {
+        std::istringstream input(std::string(text, size));
+        if (session.play(matnes::parseRecording(input))) return 1;
+        error = session.error();
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    return 0;
+}
+EMSCRIPTEN_KEEPALIVE int matnes_playing() { return session.playing() ? 1 : 0; }
 
 // ---- E4 audio: the page starts WebAudio after a user gesture ----------------
 EMSCRIPTEN_KEEPALIVE void matnes_set_audio_rate(unsigned sampleRate) { session.setAudioRate(sampleRate); }

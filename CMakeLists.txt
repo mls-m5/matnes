@@ -155,6 +155,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             emulator_session
             debug_view
             audio_output
+            session_state
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -216,13 +217,15 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     if(MATNES_BUILD_GUI)
         add_test(NAME native_cli COMMAND ${CMAKE_COMMAND}
-            -DMATNES=$<TARGET_FILE:matnes> -DASM=$<TARGET_FILE:matnes-asm>
+            -DMATNES=$<TARGET_FILE:matnes> -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
             -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
             -DCONTROLLER=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/native_cli.cmake)
         set_tests_properties(native_cli PROPERTIES TIMEOUT 60)
     endif()
+    target_compile_definitions(session_state_test PRIVATE
+        MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     target_compile_definitions(audio_output_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
     target_compile_definitions(apu2a03_test PRIVATE
