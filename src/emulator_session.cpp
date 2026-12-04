@@ -217,6 +217,7 @@ void EmulatorSession::startAudio() {
                          (static_cast<double>(t.masterHzDenominator) * t.cpuDivider);
     _audio = std::make_unique<audio::PcmGenerator>(cpuHz, _sampleRate);
     _audioTap.apu = apu;
+    _audioTap.mixer = {};
     _audioTap.pcm = _audio.get();
     _machine->setCycleListener(&_audioTap);
 }

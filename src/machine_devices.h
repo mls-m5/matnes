@@ -20,6 +20,20 @@ public:
     virtual void setTiming(const TimingProfile &) {}
     virtual void clockDot(Cartridge &cartridge) = 0;
     virtual bool nmiAsserted() const = 0;
+    // Runs `count` (<= 8) dots; bit i of the result is nmiAsserted() after
+    // dot i, so the CPU's edge latch still sees every dot. One virtual call
+    // per CPU cycle instead of two per dot; NesPpu overrides it.
+    // Brings deferred work up to date before anything outside the PPU can
+    // observe or change it (PI3 catch-up); a no-op for per-dot PPUs.
+    virtual void sync() {}
+    virtual unsigned clockDots(Cartridge &cartridge, unsigned count) {
+        unsigned levels = 0;
+        for (unsigned dot = 0; dot < count; ++dot) {
+            clockDot(cartridge);
+            if (nmiAsserted()) levels |= 1u << dot;
+        }
+        return levels;
+    }
     virtual uint64_t frameNumber() const = 0;
     // CPU $2000..3FFF, already reduced to register 0..7. A read returns the
     // PPU's full data byte (the PPU drives all eight lines from its own latch).
@@ -45,6 +59,10 @@ public:
     virtual void loadState(StateReader &) { throw StateError("this APU does not support savestates"); }
     // E2 DMC sample DMA: address wanted now, and the byte the DMA fetched.
     virtual std::optional<uint16_t> dmcDmaRequest() const { return std::nullopt; }
+    // Optional fast path: a flag, valid after each clockCpu(), that is true
+    // exactly when dmcDmaRequest() has a value; lets the machine skip a
+    // virtual call per cycle. nullptr: always ask dmcDmaRequest().
+    virtual const bool *dmcDmaRequestFlag() const { return nullptr; }
     virtual void dmcDmaComplete(uint8_t) {}
 };
 // Standard pad button mask, in the order the pad shifts them out.
