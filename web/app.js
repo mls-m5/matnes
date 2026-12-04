@@ -940,6 +940,7 @@ async function init() {
     });
     fitScreen();
     resizeScreen();
+    byId("gl-info").textContent = "Graphics: " + wasm.UTF8ToString(wasm._matnes_gl_description());
     buildProgramMenu();
     renderRomList();
     startProgram(0); // WEBBDEMO: Rostbit starts at once.

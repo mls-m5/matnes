@@ -134,7 +134,7 @@ if(EMSCRIPTEN)
         -sEXPORTED_FUNCTIONS=_malloc,_free
         -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString
         -sALLOW_MEMORY_GROWTH=1
-        -sMIN_WEBGL_VERSION=2
+        -sMIN_WEBGL_VERSION=1
         -sMAX_WEBGL_VERSION=2
     )
     # WEBBDEMO menu: sources of Rostbit and the TROM programs, assembled in the
@@ -153,7 +153,7 @@ if(EMSCRIPTEN)
     endforeach()
 elseif(MATNES_BUILD_GUI)
     find_package(SDL2 CONFIG REQUIRED)
-    find_path(MATNES_GLES_INCLUDE_DIR NAMES GLES3/gl3.h REQUIRED)
+    find_path(MATNES_GLES_INCLUDE_DIR NAMES GLES2/gl2.h REQUIRED) # PI2: the ES 2.0 subset
     find_library(MATNES_GLES_LIBRARY NAMES GLESv2 REQUIRED)
     add_executable(matnes src/desktop_main.cpp src/screen_renderer.cpp)
     target_include_directories(matnes PRIVATE "${MATNES_GLES_INCLUDE_DIR}")
