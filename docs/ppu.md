@@ -139,3 +139,20 @@ fortfarande valfria testdubblar.
 - FME-7-bankbyte vid scanline 99 dot 300: rad 99 behåller den gamla CHR-banken
   och rad 100 använder den nya.
 - Rendering av: bakgrundsfärgen och palettricket. `Machine(rom)` har en `NesPpu`.
+
+## Bildutskrift: `matnes-check frames`
+
+```sh
+matnes-check frames --rom R.nes --frames N --ppm UT.ppm [--board ... --region ...]
+```
+
+Kommandot kör tills PPU:n har publicerat N bilder och skriver den sista som
+binär PPM (P6, 256×240, RGB från `nesRgbPalette`). Filen skrivs först till
+`UT.ppm.tmp` och döps sedan om. Budgeten är två PAL-bilder i CPU-cykler per
+begärd bild; överskriden budget ger TIMEOUT och exitkod 1. Kortprofil och
+region väljs som för övriga kommandon. `--hold` för knappar kommer med
+handkontrollen i C4. DBG1:s `run` kan senare ta över kommandot.
+
+Lokalt med ägarens egna dumpar (ingen bilddata i Git): efter 300 PAL-bilder,
+med bara bakgrund, visar Batman (Europa) sin titelskärm och Mr. Gimmick
+(Skandinavien) introtexten.
