@@ -91,11 +91,10 @@ TEST_CASE("Actual mapper mirroring is wired to the same constexpr CIRAM rule") {
     }
 }
 
-TEST_CASE("Normal factory still refuses mapper69 and malformed unsupported NROM boards") {
-    auto mapper69 = testRom();
-    mapper69.header.flags6 = 0x50;
-    mapper69.header.flags7 = 0x40;
-    EXPECT_THROW(matnes::Cartridge{mapper69}, std::runtime_error);
+TEST_CASE("Normal factory refuses unimplemented mappers and malformed unsupported NROM boards") {
+    auto mapper1 = testRom();
+    mapper1.header.flags6 = 0x10;
+    EXPECT_THROW(matnes::Cartridge{mapper1}, std::runtime_error);
     auto badPrg = testRom();
     badPrg.progRomData.resize(123);
     EXPECT_THROW(matnes::Cartridge{badPrg}, std::runtime_error);

@@ -5,8 +5,8 @@
 #include <memory>
 
 namespace matnes {
-// CPU, PPU and timing contract shared by mapper implementations. Mapper 69
-// will implement this interface later; the normal factory currently supports 0.
+// CPU, PPU and timing contract shared by mapper implementations. The normal
+// factory supports mapper 0 (NROM) and 69 (FME-7, src/mapper69.h).
 class IMapper : public IBusComponent {
 public:
     virtual std::optional<uint8_t> ppuRead(uint16_t address) = 0;
