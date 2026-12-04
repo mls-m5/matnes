@@ -95,6 +95,27 @@ with several games shows a chooser over the screen (Esc or Cancel keeps the
 running game); the unpacked `.nes` is stored under its CRC with the zip's
 name. See [ROM files](rom-files.md).
 
+**Unknown mapper 69 dumps.** FME-7 and Sunsoft 5B share mapper 69 and an iNES
+file has no region, so a mapper 69 dump that is not in the known-dump table
+(`romfile::needsBoardChoice`) needs a choice: board FME-7 or Sunsoft 5B,
+machine NTSC or PAL. Known dumps such as the Batman releases and Gimmick!
+never ask.
+- Web: a chooser over the screen (Start or Cancel; Esc cancels and keeps the
+  running game). The choice is stored with the ROM's IndexedDB record and used
+  on the next start; *Choose the board again* under Info and debugger changes
+  it. API: `matnes_needs_board_choice`, and `matnes_load_explicit` with board
+  2 = Sunsoft 5B.
+- Native: the console launcher shows the four combinations and Cancel (Back
+  returns to the list). On the command line, `matnes --board fme7|5b --region
+  ntsc|pal GAME` (the error message prints this command). The choice is saved
+  per PRG+CHR CRC in `boards.txt` in the configuration directory. For such a
+  game the M key switches the chosen machine between NTSC and PAL.
+- Tests: `launcher_test` (the board rows, Back, Cancel, the returned
+  profile), `native_cli` (the message, `--board` without a region, the start
+  with `--board fme7 --region pal`, remembered without flags, on the own
+  FME-7 TROM) and the browser check (chooser, then remembered after a
+  reload).
+
 **Load errors.** A ROM that does not start shows a box over the screen with
 the reason, for example "Could not start Mega Man 2.nes: Unsupported mapper 1
 (MMC1); ...", and the machine stays stopped instead of falling back to the

@@ -252,19 +252,28 @@ EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
     }
 }
 
-// Explicit board profile (board: 0 NROM, 1 FME-7; region: 0 NTSC, 1 PAL) for
-// dumps the profile table cannot identify, e.g. own FME-7 programs.
+// 1 when the .nes is a mapper 69 dump the profile table does not know: the page
+// asks for the board and region and loads with matnes_load_explicit.
+EMSCRIPTEN_KEEPALIVE int matnes_needs_board_choice(const char *data, unsigned size) {
+    return data && matnes::romfile::needsBoardChoice(std::string_view(data, size)) ? 1 : 0;
+}
+
+// Explicit board profile (board: 0 NROM, 1 FME-7, 2 Sunsoft 5B; region: 0 NTSC,
+// 1 PAL) for dumps the profile table cannot identify, e.g. own FME-7 programs.
 EMSCRIPTEN_KEEPALIVE int matnes_load_explicit(const char *data, unsigned size, unsigned board, unsigned region) {
     ++generation;
     error.clear();
     session.unload();
-    if (!data || size < 16 || size > maxRomSize || board > 1 || region > 1) {
+    if (!data || size < 16 || size > maxRomSize || board > 2 || region > 1) {
         error = "Invalid ROM size, board or region";
         return 0;
     }
     try {
         std::istringstream input(std::string(data, size), std::ios::binary);
-        matnes::ExplicitProfile profile{board == 1 ? matnes::BoardType::Fme7 : matnes::BoardType::Nrom,
+        const matnes::BoardType type = board == 2   ? matnes::BoardType::Sunsoft5b
+                                       : board == 1 ? matnes::BoardType::Fme7
+                                                    : matnes::BoardType::Nrom;
+        matnes::ExplicitProfile profile{type,
                                         region == 1 ? matnes::Region::Pal : matnes::Region::Ntsc, std::nullopt,
                                         std::nullopt};
         if (session.load(matnes::cartrige::loadRom(input), profile)) return 1;

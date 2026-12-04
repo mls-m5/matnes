@@ -1,5 +1,6 @@
 #pragma once
 
+#include "board_profile.h"
 #include "debug_view.h"
 #include "frontend_menu.h"
 
@@ -26,6 +27,8 @@ enum class Action { None, Start, Rescan, Shutdown, Quit };
 struct Command {
     Action action = Action::None;
     std::filesystem::path rom;
+    // Set when the player chose the board for an unknown mapper 69 dump.
+    std::optional<ExplicitProfile> profile;
 };
 
 class Launcher {
@@ -36,17 +39,24 @@ public:
     // Up/Down move, Left/Right page, Select starts or confirms, Back cancels.
     // Shut down needs a second Select ("PRESS A AGAIN TO SHUT DOWN").
     Command handle(menu::MenuInput input);
+    // An unknown mapper 69 dump: the rows become FME-7/5B x NTSC/PAL and
+    // Cancel; Select starts the ROM with that profile, Back cancels.
+    void askBoard(const std::filesystem::path &rom);
+    bool askingBoard() const { return _boardFor.has_value(); }
     void draw(debugview::Image &picture, const std::string &version, const std::string &message) const;
     std::size_t cursor() const { return _cursor; }
     std::vector<std::string> rows() const; // ROM names, then the actions.
     bool confirmingShutdown() const { return _confirm; }
 
 private:
-    std::size_t count() const { return _roms.size() + (_allowQuit ? 3 : 2); }
+    std::size_t count() const { return _boardFor ? boardChoices + 1 : _roms.size() + (_allowQuit ? 3 : 2); }
+    static constexpr std::size_t boardChoices = 4;
     std::vector<std::filesystem::path> _directories;
     std::vector<std::filesystem::path> _roms;
     bool _allowQuit;
     std::size_t _cursor = 0;
     bool _confirm = false;
+    std::optional<std::filesystem::path> _boardFor;
+    std::size_t _listCursor = 0; // Where the list was before askBoard.
 };
 } // namespace matnes::launcher

@@ -1,7 +1,8 @@
 // Web UI check in a real (headless) Chromium: the simple page, the menu
 // drawer, an unsupported-mapper message, a dropped ROM, "Your ROMs" kept over a
 // reload (IndexedDB) and removed again, zipped ROMs (single game, and the
-// chooser for several), and the phone layout. Screenshots go to
+// chooser for several), the board chooser for an unknown mapper 69 dump
+// (remembered), and the phone layout. Screenshots go to
 // OUT_DIR. No game ROM is needed: SMOKE is the CC0 web/examples/ram-smoke.nes and
 // the mapper-5 file is a generated empty header.
 //
@@ -97,19 +98,35 @@ const server = http.createServer((q, r) => {
   await page.click('#zip-choice-list button:has-text("Second")'); await page.waitForTimeout(800);
   console.log('status after choice:', await page.textContent('#status'));
   if (!/Playing Two\.zip: Second\.nes/.test(await page.textContent('#status'))) fail('chosen zip entry did not start');
+  // An unknown mapper 69 dump (generated: all-zero PRG): the board chooser,
+  // remembered with the stored ROM.
+  const unknown69 = Buffer.alloc(16 + 32768 + 8192); Buffer.from('NES\x1a').copy(unknown69);
+  unknown69[4] = 2; unknown69[5] = 1; unknown69[6] = 0x50; unknown69[7] = 0x40;
+  await page.setInputFiles('#rom', {name: 'Own Sunsoft.nes', mimeType: 'application/octet-stream', buffer: unknown69});
+  await page.waitForTimeout(500);
+  if (!await page.isVisible('#board-choice')) fail('no board chooser for an unknown mapper 69 dump');
+  await page.check('#board-5b'); await page.check('#region-pal');
+  await page.screenshot({path: `${out}/desktop-board-choice.png`});
+  await page.click('#board-choice-start'); await page.waitForTimeout(800);
+  console.log('status after board choice:', await page.textContent('#status'), '|', await page.textContent('#rom-info'));
+  if (!/Playing Own Sunsoft/.test(await page.textContent('#status')) || !/5b/i.test(await page.textContent('#rom-info'))) fail('chosen board did not start');
   // Persistence over a reload
   await page.reload(); await page.waitForTimeout(3000);
   const names = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('stored after reload:', names);
   // Smoke (the dropped .nes and Smoke.zip share one CRC: kept once, newest name), Two.zip: Second, Mapper Five.
-  if (names.length !== 3 || !names.includes('Two.zip: Second')) fail('expected 3 stored ROMs');
+  if (names.length !== 4 || !names.includes('Two.zip: Second')) fail('expected 4 stored ROMs');
+  await page.click('#rom-list li:has-text("Own Sunsoft") .play'); await page.waitForTimeout(800);
+  console.log('stored unknown dump:', await page.textContent('#status'), '| chooser shown:', await page.isVisible('#board-choice'));
+  if (await page.isVisible('#board-choice') || !/Playing Own Sunsoft/.test(await page.textContent('#status'))) fail('the chosen board was not remembered');
+  if (await page.$eval('#board-again', (button) => button.hidden)) fail('no way to choose the board again');
   await page.screenshot({path: `${out}/desktop-roms.png`, fullPage: true});
   await page.click('#rom-list li:has-text("Smoke") .play'); await page.waitForTimeout(800);
   console.log('status after stored play:', await page.textContent('#status'));
   await page.click('#rom-list li:has-text("Mapper Five") .remove'); await page.waitForTimeout(500);
   const after = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('after remove:', after);
-  if (after.length !== 2) fail('remove did not work');
+  if (after.length !== 3) fail('remove did not work');
   // Phone
   const phone = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
   const p2 = await phone.newPage();
