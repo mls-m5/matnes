@@ -1,0 +1,94 @@
+name: CI
+
+# H regression guard: native CTest (headless, Release with LTO, and the SDL
+# frontend with the offscreen driver) and the WebAssembly build with its Node
+# suite. Only the project's own CC0 programs and licensed examples are used;
+# no game ROMs or external test ROMs.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0 # git describe needs the v* tags for the version.
+          persist-credentials: false
+
+      - name: Fetch the unit test framework
+        run: git submodule update --init --depth 1 test/mls-unit-test
+
+      - name: Install SDL2 and OpenGL ES
+        run: |
+          sudo apt-get update
+          # Mesa EGL and the software driver let SDL's offscreen video run on the runner.
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+
+      - name: Headless Debug build and CTest
+        run: |
+          cmake -S . -B build/core -DMATNES_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/core --parallel
+          ctest --test-dir build/core --output-on-failure -j4
+
+      - name: Release build with LTO and CTest
+        run: |
+          cmake -S . -B build/release -DMATNES_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/release --parallel
+          ctest --test-dir build/release --output-on-failure -j4
+
+      - name: SDL frontend through its real loop (offscreen video, dummy audio)
+        run: |
+          cmake -S . -B build/gui -DMATNES_BUILD_GUI=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/gui --parallel
+          ctest --test-dir build/gui --output-on-failure -R native_cli
+          build/gui/matnes --version
+
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EMSDK_VERSION: '7.0.1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Own CC0 test ROMs with the native host tools
+        run: |
+          cmake -S . -B build/host -DMATNES_BUILD_GUI=OFF -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/host --parallel --target matnes-asm matnes-png2chr
+          mkdir -p trom
+          build/host/matnes-png2chr examples/tests/fme7_chr.png -o trom/fme7.chr
+          build/host/matnes-asm examples/tests/fme7.asm -o trom/fme7.nes --fme7 128 --chr trom/fme7.chr
+          build/host/matnes-asm examples/tests/pal-ntsc.asm -o trom/pal-ntsc.nes
+
+      - name: Install Emscripten
+        run: |
+          sdk="$RUNNER_TEMP/emsdk"
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$sdk"
+          "$sdk/emsdk" install "$EMSDK_VERSION"
+          "$sdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Build the WebAssembly site and run the Node suite
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build/wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build/wasm --parallel
+          test -s build/wasm/site/index.html
+          node --check build/wasm/site/app.js
+          node tools/web-smoke.cjs trom

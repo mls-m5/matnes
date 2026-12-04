@@ -102,10 +102,30 @@ bool EmulatorSession::load(std::span<const uint8_t> nesFile, RegionMode mode) {
     }
 }
 
+bool EmulatorSession::load(cartrige::RomData rom, const ExplicitProfile &profile) {
+    unload();
+    try {
+        return start(std::make_unique<Cartridge>(std::move(rom), profile), RegionMode::Profile);
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+}
+
 bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
     unload();
     try {
-        auto cartridge = std::make_unique<Cartridge>(std::move(rom));
+        return start(std::make_unique<Cartridge>(std::move(rom)), mode);
+    } catch (const std::exception &e) {
+        _audio.reset();
+        _machine.reset();
+        _error = e.what();
+        return false;
+    }
+}
+
+bool EmulatorSession::start(std::unique_ptr<Cartridge> cartridge, RegionMode mode) {
+    try {
         const Region profileRegion = cartridge->profile() ? cartridge->profile()->region : Region::Ntsc;
         mode = resolveMode(mode, cartridge->profile() ? &*cartridge->profile() : nullptr);
         Region region = profileRegion;
