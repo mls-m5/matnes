@@ -7,17 +7,19 @@ source, level data and graphics are not under a free licence (see the
 
 An original platformer for the NES (NROM-256, 32 KiB PRG + 8 KiB CHR-ROM,
 vertical mirroring). Bitt runs and jumps (variable height, coyote time,
-buffered jump) through level 1, *The Shaft* (176 columns, eleven screens),
-with a spark gun and a charged shot, four enemy types, bolts and batteries, a
-HUD, three checkpoints, moving platforms and the boss **The Drill**. Music and
-sound effects come from a small sound driver of its own; Start pauses.
+buffered jump) through two levels: *The Shaft* (176 columns, eleven screens)
+with moving platforms and the boss **The Drill**, and *The Magnet Halls* (160
+columns), where the **magnet boots** let him walk on blue plates in the
+ceiling, ending at the Core's gate. He has a spark gun and a charged shot;
+there are four enemy types, bolts and batteries, a HUD and checkpoints. Music
+and sound effects come from a small sound driver of its own; Start pauses.
 
 ## Playing
 
 | Button | Action |
 |---|---|
 | Left/right | Run |
-| A | Jump (release early for a lower jump) |
+| A | Jump (release early for a lower jump); with the magnet boots, hold A under a magnet plate to stick to it |
 | B | Spark forwards, at most three at a time |
 | Hold B ~1 s, release | Charged shot (3 damage, passes through enemies) |
 | Start | Pause (in the attract demo: stop it and start playing) |
@@ -36,14 +38,28 @@ sound effects come from a small sound driver of its own; Start pauses.
   Collected items do not come back; enemies return when you leave a place and
   come back, or after a death.
 - **Checkpoint**: the lamp lights up (grey → warm) when Bitt reaches it.
-- **Moving platforms** (grey metal) glide 64 px back and forth over the wide
-  pit and carry Bitt along.
+- **Moving platforms** (grey metal): three platforms sway 32 px back and forth
+  over the wide pit, all in step, so the gaps between them (48 px) never
+  change, and carry Bitt along. Their position comes from the frame count
+  since the level (or the last restart) began, not from when they appeared,
+  and they are only removed far outside the screen: waiting at the edge is
+  always safe.
 - **The Drill**: once Bitt has dropped into the boss room the camera locks.
   The Drill charges from wall to wall (jump over it), drills itself stuck and
   then glows warm: only then does it take damage (20 HP; spark 1, charged
   shot 3). Each time it is stuck three rocks fall from the ceiling at fixed
   spots away from the wall; the rocks can be shot. Other shots bounce off.
-  Winning gives 5000 points and an end screen; Start leads back to the title.
+  Winning gives 5000 points and the LEVEL 1 CLEAR screen; Start leads to
+  level 2.
+- **Magnet boots** (level 2): an item (a horseshoe magnet) at the start of
+  The Magnet Halls. With them, jump up under a blue **magnet plate** and hold
+  A: Bitt sticks to it upside down and walks along the ceiling (he can shoot
+  but not jump) until the plate ends or A is released; a hit knocks him off.
+  Plates cross pits, a gap between two plates is bridged by dropping onto a
+  pillar and jumping up again (coyote time helps), and a wall too high to
+  jump is passed on the ceiling.
+- **The Core's gate** ends level 2 and the game: a victory screen ("YOU
+  SWITCHED OFF THE CORE!"), then the title.
 - **Sound**: the melody (original, E minor, eight bars) plays on pulse 2 and
   the triangle, faster in the boss room, with a fanfare after the win. The
   effects (jump, shot, hit, explosion, damage, pickup, checkpoint, death,
@@ -79,17 +95,20 @@ the game reports events on stderr:
 | `CHECKPOINT X= Y=` | New restart point |
 | `DEATH L=ll X= Y=`, `RESPAWN X= Y= E=ee`, `GAMEOVER SCORE=...` | Death (lives left), restart, game over |
 | `PAUSE` / `RESUME` | Start during play |
+| `LEVEL n`, `EXIT X=xxxx` | A new level begins, Bitt reached the level's exit |
+| `PICK M`, `MAGNET ON X= Y=`, `MAGNET OFF X= Y=` | Magnet boots picked up, Bitt sticks to / lets go of a magnet plate |
 | `BOSS START`, `BOSS STUCK X=`, `BOSS HIT HP=hh`, `BOSS DOWN SCORE=`, `WIN SCORE=` | The boss fight |
 | `STATUS E= L= BOLTS= SCORE= LAG= X= Y=` | Select: values straight from RAM; `LAG` counts frames the game did not finish in time (4 per level redraw) |
 
 ## Files
 
-- `rostbit.asm` – memory map (zero page, object tables at `$0500`, spawn flags
-  at `$0600`, boss at `$0700`), reset, main loop and NMI (OAM DMA, column,
-  scroll, sound).
+- `rostbit.asm` – memory map (zero page, the current level's `lvl_*` entry,
+  object tables at `$0500`, spawn flags at `$0600`, boss at `$0700`), reset,
+  main loop and NMI (OAM DMA, column, scroll, sound).
 - `src/video.asm`, `src/title.asm` (title and end screens), `src/input.asm`
   (pad and demo input), `src/level.asm` (metatiles, column streaming, camera,
-  collision), `src/player.asm` (movement, jumps, sprites), `src/events.asm`
+  collision, `load_level`), `src/player.asm` (movement, jumps, magnet boots,
+  sprites), `src/events.asm`
   (demo script and debug events, which also start sound effects),
   `src/game.asm` (game flow, energy, damage, death, score), `src/sprites.asm`
   (OAM allocation, HUD, pause, hit boxes), `src/gun.asm` (the spark gun),
@@ -100,9 +119,11 @@ the game reports events on stderr:
   holds the font and the mine's metatiles, table 1 Bitt, enemies, items and
   the HUD). Feel free to replace the PNG with your own art using the same
   grid and four colour indices.
-- `tools/make_level.py` builds `level1.inc` from an ASCII map and a spawn list
-  (`SPAWNS`: c/h/f/t enemies, o bolt, e battery, l checkpoint lamp, p moving
-  platform).
+- `tools/make_level.py` builds `levels.inc` from an ASCII map and a spawn
+  list per level (c/h/f/t enemies, o bolt, e battery, b magnet boots, l
+  checkpoint lamp, p moving platform; map `=` magnet plate, `D` the Core's
+  gate) plus `level_table`: map, width, camera limit, spawns, boss flag, exit
+  and background palette per level.
 - `tools/make_sound.py` builds `sound.inc`: period tables for NTSC and PAL,
   the songs (lead and bass as note/length pairs) and the sound effects
   (register values per frame).
@@ -120,13 +141,15 @@ the game reports events on stderr:
   shot, bolts, battery, damage, checkpoint, death and restart. The `STATUS`
   lines check energy, lives, bolts, score and that no frame lags.
 
-`test/rostbit_level1.cmake` (CTest `rostbit_level1`) replays
-`test/rostbit-level1.mnr`, all of level 1 from the title to the won boss
-fight and back to the title (3881 frames), in NTSC and PAL and compares every
-debug line with `test/rostbit-level1.events`. The `STATUS` lines show
-`LAG=04` all the way, so no frame runs late, not even in the boss fight. The
-end screen is checked with a pixel. The sound can be inspected with
-`matnes-check frames --play ... --wav sound.wav`.
+`test/rostbit_game.cmake` (CTest `rostbit_game`) replays
+`test/rostbit-game.mnr`, the whole game from the title through both levels to
+the won game and back to the title (6240 frames), in NTSC and PAL and
+compares every debug line with `test/rostbit-game.events`. It waits eight
+platform cycles at the wide pit before crossing, uses every magnet-boot
+situation of level 2 and checks both end screens with a pixel. The `STATUS`
+lines show that LAG only grows by the level redraws. The web smoke test
+replays the same recording in WASM to the LEVEL 1 CLEAR screen. The sound can
+be inspected with `matnes-check frames --play ... --wav sound.wav`.
 
 Enemies run on `tick` (frames since the last start), not on the global frame
 counter, so NTSC and PAL give exactly the same course of events.
@@ -144,6 +167,7 @@ Graphics (pattern table 1, sprites):
 | `$30–$33` | Turret |
 | `$34` / `$35` / `$36` | enemy bullet / bolt / battery |
 | `$37` / `$38` | checkpoint lamp (top, post) |
+| `$39` | magnet boots item |
 | `$3B–$3E` | explosion 16×16 |
 | `$40–$42` | HUD energy: 2, 1, 0 filled steps per sprite |
 | `$44–$47` | falling rock 16×16 |
@@ -151,4 +175,8 @@ Graphics (pattern table 1, sprites):
 | `$5A–$5E` | "PAUSE" |
 | `$60–$6F` / `$70–$7F` | The Drill 32×32, two frames (the drill turns), row by row |
 
-Later: the magnet boots and more levels (see the game design).
+Background metatiles (pattern table 0): `$40–$5B` the mine (rock, moss,
+metal, crate, lamp, plank, wall texture), `$5C–$5F` magnet plate, `$60–$63`
+the Core's gate.
+
+Later: more levels and a boss for level 2 (see the game design).

@@ -5,7 +5,7 @@
 
 BOSS_ROOM_X = BOSS_COLUMN * 16  ; Camera locks here; also the room's left wall.
 BOSS_LEFT = BOSS_ROOM_X         ; Boss x range (its 32-pixel width inside).
-BOSS_RIGHT = (LEVEL_COLUMNS - 2) * 16 - 32
+BOSS_RIGHT = (LEVEL1_COLUMNS - 2) * 16 - 32
 BOSS_FLOOR_Y = 192 - 32
 BOSS_HP = 20
 BOSS_DAMAGE = 3
@@ -31,6 +31,10 @@ BS_WON = 7
 ; Called every play frame. Starts the fight when Bitt has dropped into the
 ; room, runs the state machine and Bitt's contact damage.
 boss_update:
+    LDA lvl_boss      ; Only level 1 has the boss room.
+    BNE @fight
+    RTS
+@fight:
     LDA BOSS_FLASH
     BEQ @state
     DEC BOSS_FLASH
@@ -241,7 +245,7 @@ boss_won:
     DEC BOSS_TIMER
     BNE @done
     JSR event_win
-    JMP enter_victory
+    JMP enter_level_end
 @done:
     RTS
 
@@ -371,6 +375,8 @@ shot_hit_boss:
 
 ; Camera target while the fight runs: the room, reached at 3 pixels a frame.
 boss_camera:
+    LDA lvl_boss
+    BEQ @free
     LDA BOSS_STATE
     BEQ @free
     CMP #BS_WON

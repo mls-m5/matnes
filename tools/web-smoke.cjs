@@ -121,7 +121,7 @@ async function smokeTest() {
 }
 
 // WEBBDEMO menu: every own program is assembled in WASM and runs; Rostbit's
-// level-1 recording reaches the won boss fight with the native score.
+// whole-game recording reaches the won boss fight with the native score.
 async function programTest() {
   const wasm = await createMatnes({wasmBinary: fs.readFileSync(site + 'matnes.wasm')});
   const count = wasm._matnes_program_count();
@@ -148,14 +148,14 @@ async function programTest() {
   const crc = (wasm._matnes_rom_crc(at, rostbit.length) >>> 0).toString(16).toUpperCase().padStart(8, '0');
   assert.equal(wasm._matnes_load(at, rostbit.length, 0), 1);
   wasm._free(at);
-  const text = fs.readFileSync('test/rostbit-level1.mnr', 'utf8').replace('rom-crc 00000000', 'rom-crc ' + crc);
+  const text = fs.readFileSync('test/rostbit-game.mnr', 'utf8').replace('rom-crc 00000000', 'rom-crc ' + crc);
   const bytes = Buffer.from(text);
   const rec = wasm._malloc(bytes.length);
   wasm.HEAPU8.set(bytes, rec);
   assert.equal(wasm._matnes_play_recording(rec, bytes.length), 1, wasm.UTF8ToString(wasm._matnes_error()));
   wasm._free(rec);
-  assert.equal(wasm._matnes_step_pictures(3799), 3799);
-  assert.equal(wasm._matnes_read_ram(0x12), 2); // End screen.
+  assert.equal(wasm._matnes_step_pictures(4199), 4199);
+  assert.equal(wasm._matnes_read_ram(0x12), 2); // The level-clear screen.
   const score = [0, 1, 2, 3, 4, 5].map((i) => wasm._matnes_read_ram(0x44 + i)).join('');
   assert.equal(score, '007630');
 }

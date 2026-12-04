@@ -195,6 +195,14 @@ event_pick_energy:    LDA #SFX_ENERGY
     JSR print_energy
     JMP dbg_newline
 
+; "PICK M": the magnet boots.
+event_pick_boots:
+    LDA #SFX_1UP
+    JSR play_sfx
+    LDA #<event_pick_boots_text
+    LDX #>event_pick_boots_text
+    JMP dbg_print
+
 ; "1UP L=ll"
 event_extra_life:    LDA #SFX_1UP
     JSR play_sfx
@@ -324,6 +332,40 @@ event_win:
     JSR print_score
     JMP dbg_newline
 
+; "LEVEL n" when a new level begins; "EXIT X=xxxx" at the level's exit.
+event_level:
+    LDA #<event_level_text
+    LDX #>event_level_text
+    JSR dbg_print
+    LDA level
+    CLC
+    ADC #'1'
+    STA DEBUG_PORT
+    JMP dbg_newline
+
+event_exit:
+    LDA #<event_exit_text
+    LDX #>event_exit_text
+    JSR dbg_print
+    LDA px_hi
+    JSR dbg_hex
+    LDA px_lo
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "MAGNET ON X= Y=" / "MAGNET OFF X= Y="
+event_magnet:
+    LDA #<event_magnet_on_text
+    LDX #>event_magnet_on_text
+    LDY magnet
+    BNE @print
+    LDA #<event_magnet_off_text
+    LDX #>event_magnet_off_text
+@print:
+    JSR dbg_print
+    JSR print_position
+    JMP dbg_newline
+
 ; "PAUSE" / "RESUME"
 event_pause:    LDA #SFX_PAUSE
     JSR play_sfx
@@ -407,6 +449,16 @@ event_boss_down_text:
     .byte "BOSS DOWN", 0
 event_win_text:
     .byte "WIN", 0
+event_pick_boots_text:
+    .byte "PICK M\n", 0
+event_level_text:
+    .byte "LEVEL ", 0
+event_exit_text:
+    .byte "EXIT X=", 0
+event_magnet_on_text:
+    .byte "MAGNET ON", 0
+event_magnet_off_text:
+    .byte "MAGNET OFF", 0
 event_pause_text:
     .byte "PAUSE\n", 0
 event_resume_text:
@@ -428,7 +480,7 @@ event_lives_text:
 shot_letters:
     .byte "-SC"
 actor_letters:
-    .byte "-CHFTRBELPM"
+    .byte "-CHFTRBELPMM"
 event_x_text:
     .byte " X=", 0
 event_y_text:

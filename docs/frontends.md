@@ -84,7 +84,7 @@ huvudlöst med `SDL_VIDEODRIVER=offscreen`:
   `matnes_load_demo` (controller from `web_demo_rom.h`) stays for the replay
   API and the tests.
   `tools/web-smoke.cjs` builds and runs every program and replays
-  `test/rostbit-level1.mnr` in WASM to the won boss fight (score 007630).
+  `test/rostbit-game.mnr` in WASM to the won boss fight (score 007630).
 - `requestAnimationFrame` anropar `matnes_frame(t)`, som emulerar enligt
   regulatorn och ritar den senaste hela spelbilden med samma GL-renderare som
   native. Renderaren byggs om vid varje laddning, så att en gammal bild aldrig

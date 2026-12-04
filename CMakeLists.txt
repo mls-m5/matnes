@@ -295,10 +295,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit.cmake)
     set_tests_properties(rostbit PROPERTIES TIMEOUT 600)
-    add_test(NAME rostbit_level1 COMMAND ${CMAKE_COMMAND}
-        -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-level1-test
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit_level1.cmake)
-    set_tests_properties(rostbit_level1 PROPERTIES TIMEOUT 600)
+    add_test(NAME rostbit_game COMMAND ${CMAKE_COMMAND}
+        -DCHECK=$<TARGET_FILE:matnes-check> -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-game-test
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit_game.cmake)
+    set_tests_properties(rostbit_game PROPERTIES TIMEOUT 600)
     add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm

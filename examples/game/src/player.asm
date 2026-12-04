@@ -41,6 +41,12 @@ reset_player:
     RTS
 
 player_update:
+    LDA magnet
+    BEQ @floor
+    JSR player_run    ; On a magnet plate: run along the ceiling, no jumps.
+    JSR player_move_x
+    JMP magnet_hold
+@floor:
     LDA hurt_lock
     BEQ @control
     DEC hurt_lock     ; Knocked back: keep the push, no run control.
@@ -51,6 +57,61 @@ player_update:
     JSR player_jump
     JSR player_move_x
     JMP player_move_y
+
+; Magnet boots (level 2): Bitt stays on the plate while A is held and a plate
+; is right above his head (x+3 or x+12); otherwise he lets go and falls.
+magnet_hold:
+    LDA buttons
+    AND #BTN_A
+    BEQ @release
+    LDA py_lo
+    CLC
+    ADC #1
+    STA tmp2
+    JSR probe_magnet
+    BCS @done
+@release:
+    LDA #0
+    STA magnet
+    STA on_ground
+    STA vy_lo
+    STA vy_hi
+    STA coyote
+    LDA py_lo
+    STA peak_y
+    JMP event_magnet
+@done:
+    RTS
+
+; Carry set if a magnet plate is at y = tmp2 under x+3 or x+12.
+probe_magnet:
+    CLC
+    LDA px_lo
+    ADC #3
+    STA probe_x_lo
+    LDA px_hi
+    ADC #0
+    STA probe_x_hi
+    LDA tmp2
+    JSR tile_at
+    CMP #MT_MAGNET
+    BEQ @yes
+    CLC
+    LDA px_lo
+    ADC #12
+    STA probe_x_lo
+    LDA px_hi
+    ADC #0
+    STA probe_x_hi
+    LDA tmp2
+    JSR tile_at
+    CMP #MT_MAGNET
+    BEQ @yes
+    CLC
+    RTS
+@yes:
+    SEC
+    RTS
 
 player_run:
     LDA buttons
@@ -339,10 +400,13 @@ player_move_y:
     LDA py_hi
     ADC tmp0
     STA py_hi
-    BNE @fell
+    BNE @to_fell
     LDA py_lo
     CMP #232
-    BCS @fell
+    BCC @in_map
+@to_fell:
+    JMP @fell
+@in_map:
     CMP peak_y
     BCS @no_peak
     STA peak_y
@@ -406,7 +470,21 @@ player_move_y:
     STA py_sub
     STA vy_lo
     STA vy_hi
-    RTS
+    LDA boots          ; Head on a magnet plate with A held: stick to it.
+    BEQ @done
+    LDA buttons
+    AND #BTN_A
+    BEQ @done
+    LDA py_lo
+    CLC
+    ADC #1
+    STA tmp2
+    JSR probe_magnet
+    BCC @done
+    LDA #1
+    STA magnet
+    STA on_ground
+    JMP event_magnet
 @fell:
     JSR event_pit
     JMP player_die
@@ -465,19 +543,32 @@ draw_player:
     BEQ @attr
     ORA #FLIP_H
 @attr:
+    LDY magnet        ; Hanging from a plate: upside down, feet up.
+    BEQ @upright
+    ORA #FLIP_V
     STA spr_attr
+    LDA spr_tile
+    CLC
+    ADC #4
+    STA spr_tile
+    LDA #$FE          ; Rows bottom to top: tile steps -2.
+    BNE @rows
+@upright:
+    STA spr_attr
+    LDA #2
+@rows:
+    STA tmp3
+    LDX #3
+@row:
     JSR put_pair
     LDA spr_y
     CLC
     ADC #8
     STA spr_y
-    INC spr_tile
-    INC spr_tile
-    JSR put_pair
-    LDA spr_y
+    LDA spr_tile
     CLC
-    ADC #8
-    STA spr_y
-    INC spr_tile
-    INC spr_tile
-    JMP put_pair
+    ADC tmp3
+    STA spr_tile
+    DEX
+    BNE @row
+    RTS
