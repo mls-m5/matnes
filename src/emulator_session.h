@@ -4,9 +4,12 @@
 #include "debug_tools.h"
 #include "debug_view.h"
 #include "machine.h"
+#include "recording.h"
 #include "screen_frames.h"
 
+#include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -71,6 +74,29 @@ public:
     void setAudioBacklog(std::size_t queued, std::size_t target);
     const audio::PcmGenerator *audio() const { return _audio.get(); }
 
+    // ST3 (frontend part): quick slots, rewind and input recording, all
+    // between pictures through saveMachineState/loadMachineState.
+    static constexpr int slotCount = 10;
+    bool saveSlot(int slot);                       // false + error() on failure.
+    bool loadSlot(int slot);
+    bool hasSlot(int slot) const;
+    const std::string *slotState(int slot) const;  // Raw savestate bytes or null.
+    bool importSlot(int slot, std::string state);  // Loads it too (web upload).
+    // Rewind: one state every `rewindInterval` pictures (2 s at 60 Hz) in a
+    // ring of `rewindCapacity`; each rewindStep() goes back one state.
+    static constexpr uint64_t rewindInterval = 120;
+    static constexpr std::size_t rewindCapacity = 60;
+    bool rewindStep();
+    std::size_t rewindDepth() const { return _rewind.size(); }
+    // Recording from the frontend's held buttons, starting from a savestate.
+    bool startRecording();
+    std::optional<std::string> stopRecording(); // .mnr text, or nothing if not recording.
+    bool recording() const { return _recorder.has_value(); }
+    // Playback replaces live input until the recording ends.
+    bool play(const Recording &recording);
+    bool playing() const { return _playback.has_value(); }
+    uint64_t playbackFrame() const { return _playbackFrame; }
+
     // DBG2: debugging adds a RAM snapshot per picture (for "changed since the
     // last picture"), the debug port ($401B) text and RAM search locks.
     // Views only read; none of this changes emulated timing.
@@ -111,6 +137,19 @@ private:
     debugview::RamSearch _ramSearch;
     DebugPort _debugPort;
     void beforePicture();
+    void afterPicture();
+    std::array<std::optional<std::string>, slotCount> _slots;
+    std::deque<std::string> _rewind;
+    uint64_t _picturesSinceLoad = 0;
+    std::array<uint8_t, 2> _pads{};
+    struct Rec {
+        Recording header;
+        InputRecorder recorder;
+        uint64_t frames = 0;
+    };
+    std::optional<Rec> _recorder;
+    std::optional<Recording> _playback;
+    uint64_t _playbackFrame = 0;
     void startAudio();
     struct AudioTap final : ICycleListener {
         const Apu2A03 *apu = nullptr;

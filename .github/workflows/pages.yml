@@ -112,6 +112,44 @@ jobs:
             assert.equal(wasm._matnes_audio_available(), 0);
             wasm._matnes_set_paused(1);
             assert.equal(wasm._matnes_audio_available(), 0);
+            // ST3 in the page: slots, a rejected upload, rewind and a recording.
+            assert.equal(wasm._matnes_load_demo(0), 1);
+            wasm._matnes_set_buttons(0, 0x02);
+            assert.equal(wasm._matnes_step_pictures(10), 10);
+            assert.equal(wasm._matnes_save_slot(2), 1);
+            const savedX = wasm._matnes_read_ram(0x13);
+            const size = wasm._matnes_slot_size(2);
+            assert(size > 1000);
+            const saved = wasm.HEAPU8.slice(wasm._matnes_slot_data(2), wasm._matnes_slot_data(2) + size);
+            assert.equal(wasm._matnes_step_pictures(10), 10);
+            assert.notEqual(wasm._matnes_read_ram(0x13), savedX);
+            assert.equal(wasm._matnes_load_slot(2), 1);
+            assert.equal(wasm._matnes_read_ram(0x13), savedX);
+            const junk = wasm._malloc(16);
+            assert.equal(wasm._matnes_import_slot(3, junk, 16), 0);
+            wasm._free(junk);
+            const copy = wasm._malloc(size);
+            wasm.HEAPU8.set(saved, copy);
+            assert.equal(wasm._matnes_import_slot(4, copy, size), 1);
+            wasm._free(copy);
+            assert.equal(wasm._matnes_step_pictures(130), 130);
+            assert.equal(wasm._matnes_rewind_depth(), 1);
+            assert.equal(wasm._matnes_rewind_step(), 1);
+            assert.equal(wasm._matnes_start_recording(), 1);
+            wasm._matnes_set_buttons(0, 0x02); // Rewind and slot loads release the pads.
+            const startX = wasm._matnes_read_ram(0x13);
+            assert.equal(wasm._matnes_step_pictures(20), 20);
+            const endX = wasm._matnes_read_ram(0x13);
+            const text = wasm.UTF8ToString(wasm._matnes_stop_recording());
+            assert.match(text, /^MATNES-RECORDING 1/);
+            assert(endX > startX);
+            const bytes = Buffer.from(text);
+            const rec = wasm._malloc(bytes.length);
+            wasm.HEAPU8.set(bytes, rec);
+            assert.equal(wasm._matnes_play_recording(rec, bytes.length), 1);
+            wasm._free(rec);
+            assert.equal(wasm._matnes_step_pictures(20), 20);
+            assert.equal(wasm._matnes_read_ram(0x13), endX);
           }
 
           smokeTest().catch(error => {

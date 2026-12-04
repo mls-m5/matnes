@@ -3,6 +3,7 @@
 #include "apu2a03.h"
 #include "board_profile.h"
 #include "nes_ppu.h"
+#include "savestate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,6 +74,12 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
 }
 
 void EmulatorSession::unload() {
+    _slots = {};
+    _rewind.clear();
+    _picturesSinceLoad = 0;
+    _pads = {};
+    _recorder.reset();
+    _playback.reset();
     _audio.reset();
     _machine.reset();
     _pacer.reset();
@@ -88,6 +95,7 @@ bool EmulatorSession::stepPicture() {
         beforePicture();
         if (_machine->runUntilFrame(2 * 33248)) {
             _ramSearch.apply(*_machine); // Value locks hold between pictures.
+            afterPicture();
             if (_betweenPictures) _betweenPictures(*this);
             return true;
         }
@@ -134,6 +142,123 @@ void EmulatorSession::setAudioBacklog(std::size_t queued, std::size_t target) {
 
 void EmulatorSession::beforePicture() {
     if (_debugging) _previousRam = debugview::readRam(*_machine);
+    if (_playback) {
+        if (_playbackFrame >= _playback->frames) {
+            _playback.reset(); // Finished: live input again.
+            releaseButtons();
+        } else {
+            const auto pads = _playback->padsAt(_playbackFrame++);
+            _machine->setButtons(0, pads[0]);
+            _machine->setButtons(1, pads[1]);
+            _pads = pads;
+        }
+    }
+    if (_recorder) _recorder->recorder.frame(_recorder->frames++, _pads);
+}
+
+void EmulatorSession::afterPicture() {
+    ++_picturesSinceLoad;
+    if (_picturesSinceLoad % rewindInterval == 0) {
+        _rewind.push_back(saveMachineState(*_machine));
+        if (_rewind.size() > rewindCapacity) _rewind.pop_front();
+    }
+}
+
+bool EmulatorSession::saveSlot(int slot) {
+    if (!_machine || slot < 0 || slot >= slotCount) return false;
+    try {
+        _slots[static_cast<std::size_t>(slot)] = saveMachineState(*_machine);
+        return true;
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+}
+
+bool EmulatorSession::loadSlot(int slot) {
+    if (!_machine || slot < 0 || slot >= slotCount || !_slots[static_cast<std::size_t>(slot)]) return false;
+    try {
+        loadMachineState(*_machine, *_slots[static_cast<std::size_t>(slot)]); // Unchanged on failure.
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+    releaseButtons();
+    _pacer.reset();
+    if (_audio) _audio->reset();
+    return true;
+}
+
+bool EmulatorSession::hasSlot(int slot) const {
+    return slot >= 0 && slot < slotCount && _slots[static_cast<std::size_t>(slot)].has_value();
+}
+
+const std::string *EmulatorSession::slotState(int slot) const {
+    return hasSlot(slot) ? &*_slots[static_cast<std::size_t>(slot)] : nullptr;
+}
+
+bool EmulatorSession::importSlot(int slot, std::string state) {
+    if (slot < 0 || slot >= slotCount) return false;
+    auto previous = std::move(_slots[static_cast<std::size_t>(slot)]);
+    _slots[static_cast<std::size_t>(slot)] = std::move(state);
+    if (loadSlot(slot)) return true;
+    _slots[static_cast<std::size_t>(slot)] = std::move(previous);
+    return false;
+}
+
+bool EmulatorSession::rewindStep() {
+    if (!_machine || _rewind.empty()) return false;
+    try {
+        loadMachineState(*_machine, _rewind.back());
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+    if (_rewind.size() > 1) _rewind.pop_back(); // Keep the oldest point to land on.
+    _picturesSinceLoad = 0;
+    _pacer.reset();
+    if (_audio) _audio->reset();
+    return true;
+}
+
+bool EmulatorSession::startRecording() {
+    if (!_machine || _playback) return false;
+    try {
+        Rec rec;
+        rec.header.romCrc = prgChrCrc32(_machine->cartridge().rom());
+        rec.header.region = _machine->timing().region;
+        rec.header.startState = saveMachineState(*_machine);
+        _recorder = std::move(rec);
+        return true;
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+}
+
+std::optional<std::string> EmulatorSession::stopRecording() {
+    if (!_recorder) return std::nullopt;
+    Recording recording = std::move(_recorder->header);
+    recording.frames = _recorder->frames;
+    recording.changes = _recorder->recorder.changes();
+    _recorder.reset();
+    return formatRecording(recording);
+}
+
+bool EmulatorSession::play(const Recording &recording) {
+    if (!_machine) return false;
+    try {
+        prepareMachineForRecording(*_machine, recording);
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+    _recorder.reset();
+    _playback = recording;
+    _playbackFrame = 0;
+    _pacer.reset();
+    if (_audio) _audio->reset();
+    return true;
 }
 
 bool EmulatorSession::stepInstruction() {
@@ -177,6 +302,8 @@ void EmulatorSession::setPaused(bool paused) {
 }
 
 void EmulatorSession::setButtons(unsigned port, uint8_t mask) {
+    if (_playback) return; // The recording owns the pads.
+    _pads[port & 1u] = mask;
     if (_machine) _machine->setButtons(port, mask);
 }
 
