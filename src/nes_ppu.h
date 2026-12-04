@@ -196,6 +196,16 @@ private:
     void stepDot();
     void renderVisibleSpan();
     void renderLineTail();
+    struct SpriteDot {
+        uint8_t value = 0; // 0: transparent.
+        uint8_t palette = 0;
+        bool behind = false;
+        bool zero = false;
+    };
+    void buildSpriteRow();
+    void spanPixel(int x);
+    std::array<SpriteDot, ScreenFrames::width> _spriteRow{};
+    bool _spriteRowUsed = false;
     void useCartridge(Cartridge &cartridge);
     void refreshWindows();
     // PI3: CHR blocks and nametable offsets cached from the cartridge while
