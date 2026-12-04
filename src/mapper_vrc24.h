@@ -33,6 +33,9 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
     std::span<uint8_t> workRam() override { return _prgRam; }
+    const uint8_t *prgWindow(uint16_t address) const override {
+        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + prgOffset((address >> 13) & 3u);
+    }
     const uint8_t *chrWindow(uint16_t address) const override { return chrData() + chrOffset((address >> 10) & 7u); }
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
     bool ppuWrite(uint16_t address, uint8_t value) override;

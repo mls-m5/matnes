@@ -30,6 +30,10 @@ public:
     virtual bool mappingFollowsWrites() const { return false; }
     // The 1 KiB CHR block that PPU reads of `address` ($0000-$1FFF) return.
     virtual const uint8_t *chrWindow(uint16_t) const { return nullptr; }
+    // The 8 KiB PRG-ROM block that CPU reads at `address` ($8000-$FFFF)
+    // return, when such reads are plain ROM; nullptr otherwise. Re-asked
+    // after every CPU write to the cartridge and every loadState.
+    virtual const uint8_t *prgWindow(uint16_t) const { return nullptr; }
     // Mappers that watch the PPU address bus (MMC3's A12 IRQ clock): the PPU
     // reports every address it drives, dot by dot, to ppuAddress().
     virtual bool watchesPpuAddress() const { return false; }
@@ -108,6 +112,7 @@ public:
     bool hasExpansionAudio() const { return _mapper->hasExpansionAudio(); }
     float expansionAudio() const { return _mapper->expansionAudio(); }
     const uint8_t *chrWindow(uint16_t address) const { return _mapper->chrWindow(address); }
+    const uint8_t *prgWindow(uint16_t address) const { return _mapper->prgWindow(address); }
     // Changes after every CPU write to the cartridge and every loadState.
     const uint32_t &mapGeneration() const { return _mapGeneration; }
     void clockCpu() { _mapper->clockCpu(); }

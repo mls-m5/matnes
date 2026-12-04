@@ -42,6 +42,9 @@ public:
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
     std::span<uint8_t> workRam() override { return _prgRam; }
     bool mappingFollowsWrites() const override { return true; }
+    const uint8_t *prgWindow(uint16_t address) const override {
+        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + ((address - 0x8000u) & 0x6000u) % _rom.progRomData.size();
+    }
     const uint8_t *chrWindow(uint16_t address) const override {
         const auto offset = static_cast<std::size_t>(address & 0x1c00u);
         if (_rom.charRomData.empty()) return _chrRam.data() + offset;

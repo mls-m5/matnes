@@ -36,6 +36,9 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
     std::span<uint8_t> workRam() override { return _prgRam; }
+    const uint8_t *prgWindow(uint16_t address) const override {
+        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + _prgOffset[(address >> 14) & 1u] + (address & 0x2000u);
+    }
     const uint8_t *chrWindow(uint16_t address) const override {
         return chrData() + _chrOffset[(address >> 12) & 1u] + (address & 0x0c00u);
     }

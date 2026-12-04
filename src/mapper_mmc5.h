@@ -57,7 +57,7 @@ private:
         bool ram = false;
         std::size_t offset = 0;
     };
-    Window prgWindow(uint16_t address) const;
+    Window prgSlot(uint16_t address) const;
     std::size_t chrOffset(uint16_t address) const;
     bool ramWritable() const { return _ramProtect[0] == 2 && _ramProtect[1] == 1; }
     bool renderingActive() const { return _inFrame && (_ppuMask & 0x18u) != 0; }
