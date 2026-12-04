@@ -33,7 +33,9 @@ std::array<ScreenFrames::Pixel, 64> generatePalette() {
             double signal = ((hue + phase) % 12u < 6u) ? high : low;
             if (hue >= 0x0e) signal = black;
             signal = (signal - black) / (white - black) / 12.0;
-            const double angle = std::numbers::pi * phase / 6.0;
+            // Colour burst reference: hue 8 sits at phase 0; 3.9 phases aligns
+            // the decoded hues with the reference colours (red $16, green $1A, blue $01).
+            const double angle = std::numbers::pi * (phase + 3.9) / 6.0;
             y += signal;
             i += signal * std::cos(angle);
             q += signal * std::sin(angle);

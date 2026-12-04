@@ -82,6 +82,23 @@ void loadTiles(Bench &b) {
 
 TEST_SUIT_BEGIN(PpuRender)
 
+TEST_CASE("Generated palette has the right hues for reference colours") {
+    const auto &rgb = nesRgbPalette();
+    const auto dominant = [&](uint8_t index) {
+        const auto &c = rgb[index];
+        return c[0] >= c[1] && c[0] >= c[2] ? 0 : (c[1] >= c[2] ? 1 : 2);
+    };
+    EXPECT_EQ(dominant(0x16), 0); // Red.
+    EXPECT_EQ(dominant(0x27), 0); // Orange.
+    EXPECT_EQ(dominant(0x1a), 1); // Green.
+    EXPECT_EQ(dominant(0x2a), 1);
+    EXPECT_EQ(dominant(0x01), 2); // Blue.
+    EXPECT_EQ(dominant(0x21), 2);
+    EXPECT_TRUE(rgb[0x0f] == (ScreenFrames::Pixel{0, 0, 0, 255}));
+    EXPECT_TRUE(rgb[0x30] == (ScreenFrames::Pixel{255, 255, 255, 255}));
+    EXPECT_TRUE(rgb[0x00][0] == rgb[0x00][1] && rgb[0x00][1] == rgb[0x00][2]); // Greys stay grey.
+}
+
 TEST_CASE("NTSC frames are 89342/89341 dots with rendering on and 89342 with it off") {
     Bench on(nrom());
     on.ppu.writeRegister(1, 0x08);
