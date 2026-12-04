@@ -283,7 +283,7 @@ event_status:
     JSR print_position
     JMP dbg_newline
 
-; "BOSS STUCK X=xxxx": Borren drilled itself into a wall.
+; "BOSS STUCK X=xxxx": The Drill drilled itself into a wall.
 event_boss_stuck:    LDA #SFX_RUMBLE
     JSR play_sfx
 
@@ -428,7 +428,7 @@ event_lives_text:
 shot_letters:
     .byte "-SC"
 actor_letters:
-    .byte "-KSFTRBELPM"
+    .byte "-CHFTRBELPM"
 event_x_text:
     .byte " X=", 0
 event_y_text:
@@ -441,7 +441,7 @@ event_cam_text:
 ; Recorded attract-demo input: (buttons, frames) pairs, 0 frames ends.
 demo_script:
     .byte 0, 19
-    .byte BTN_B, 2                ; Two sparks for the first Krypare.
+    .byte BTN_B, 2                ; Two sparks for the first Crawler.
     .byte 0, 13
     .byte BTN_B, 2
     .byte 0, 53
@@ -454,9 +454,9 @@ demo_script:
     .byte BTN_B, 20               ; Spark, then keep B held to charge.
     .byte BTN_RIGHT | BTN_B, 40
     .byte BTN_B, 20
-    .byte 0, 60                   ; Release: charged shot at the Studsare.
+    .byte 0, 60                   ; Release: charged shot at the Hopper.
     .byte BTN_RIGHT, 80
-    .byte BTN_RIGHT | BTN_A, 30   ; Up the 32-pixel step, into a Krypare.
+    .byte BTN_RIGHT | BTN_A, 30   ; Up the 32-pixel step, into a Crawler.
     .byte BTN_RIGHT, 95
     .byte BTN_B, 2
     .byte 0, 13

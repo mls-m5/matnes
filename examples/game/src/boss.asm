@@ -1,4 +1,4 @@
-; Rostbit: Borren, the boss of level 1. A drilling machine that charges from
+; Rostbit: The Drill, the boss of level 1. A drilling machine that charges from
 ; wall to wall in its room, drills itself stuck (rocks fall from the ceiling)
 ; and can only be damaged while it is stuck.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
