@@ -45,3 +45,31 @@ PEAK=...` (högsta punkten), `EDGE` (gick över en kant), `PIT` (föll ner) och
 `test/rostbit.cmake` (CTest `rostbit`) kör attract-demon i NTSC och PAL och
 jämför händelseraderna exakt, spelar med `--hold` och kontrollerar utvalda
 pixlar i titelbilden och spelbilden.
+
+## SPEL2 – påbörjat (överlämning)
+
+Klart: sprite-grafik i `art/make_art.py` (mönstertabell 1). Den används inte än
+av koden:
+
+| Tiles | Innehåll |
+|---|---|
+| `$12` / `$13` | gnista / laddat skott (8×8) |
+| `$18–$1F` | Krypare, två bildrutor (16×16, ordning TL TR BL BR) |
+| `$20–$27` | Studsare sittande / hoppande |
+| `$28–$2F` | Fladdrare, två vingbildrutor |
+| `$30–$33` | Tornet |
+| `$34` / `$35` / `$36` | fiendekula / bult / batteri |
+| `$37` / `$38` | kontrollpunktslampa (topp, stolpe) |
+| `$3B–$3E` | explosion 16×16 |
+| `$40–$42` | HUD-energi: 2, 1, 0 fyllda steg per sprite |
+| `$50–$59` | siffror 0–9 för HUD-poäng |
+
+Föreslagen fortsättning (agent4):
+- HUD som sprites: energi på 4 sprites (y≈8) och poäng på 6 siffersprites
+  (y≈18), aldrig fler än 8 per rad.
+- Objekttabeller i RAM $0500–$06FF: 3 skott, 6 fiender eller föremål och 4
+  fiendekulor.
+- Spawnlista från ett överlägg i `tools/make_level.py` (k/s/f/t/o/e/c), sorterad
+  på kolumn, med spawn-flaggor.
+- Debughändelser HIT/KILL/HURT/PICK/CHECKPOINT/DEATH för replay-test med
+  `.mnr` (`matnes-check frames --record/--play`).
