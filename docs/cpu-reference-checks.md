@@ -1,6 +1,6 @@
-# A5: oberoende CPU-referensgrind
+# A5: independent CPU reference gate
 
-## CLI och skydd mot falska PASS
+## CLI and protection against false PASS
 
 ```sh
 matnes-check trace --rom LOCAL/nestest.nes --reference LOCAL/nestest.log \
@@ -8,67 +8,67 @@ matnes-check trace --rom LOCAL/nestest.nes --reference LOCAL/nestest.log \
 matnes-check blargg --rom LOCAL/01-basics.nes --max-cycles 100000000
 ```
 
-Referensjämförelse kräver **explicit** `--test-mode nestest`; den kan inte
-kombineras med ett mindre `--instructions`-antal. Vanlig ROM-laddning använder
-fortfarande resetvektorn. Endast testläget sätter PC=`$C000` och initialiserar
-A/X/Y/P/SP och den absoluta CPU-cykeln från referensens första rad. Opkoden
-hämtas fortfarande från ROM via sidoeffektsfri peek och jämförs, aldrig från
-referensen för exekvering.
+Reference comparison requires an **explicit** `--test-mode nestest`; it cannot be
+combined with a smaller `--instructions` count. Normal ROM loading still uses
+the reset vector. Only the test mode sets PC=`$C000` and initialises
+A/X/Y/P/SP and the absolute CPU cycle from the reference's first line. The opcode is
+still fetched from ROM via a side-effect-free peek and compared, never taken from
+the reference for execution.
 
-Parsern läser standardloggens PC, första opkodbyte, A/X/Y/P/SP och decimal
-`CYC`. PPU- och disassemblykolumner ignoreras. Varje instruktionsgräns jämförs;
-första avvikande fältet, radnumret, förväntad/faktisk rad och senaste högst 16
-instruktioner rapporteras. För officiell grind jämförs även gränsraden före
-första inofficiella opkoden, men den opkoden körs inte. En referens som slutar
-innan denna gräns är **ofullständig**, inte PASS. Detta hindrar en avklippt
-logg eller ett litet instruktionsantal från att maskera resten av nestest.
+The parser reads the standard log's PC, first opcode byte, A/X/Y/P/SP and decimal
+`CYC`. PPU and disassembly columns are ignored. Every instruction boundary is compared;
+the first differing field, the line number, the expected/actual line and the last at most 16
+instructions are reported. For the official gate, the boundary line before the
+first unofficial opcode is also compared, but that opcode is not executed. A reference that ends
+before this boundary is **incomplete**, not PASS. This prevents a truncated
+log or a small instruction count from masking the rest of nestest.
 
-Alla lägen kräver `--max-cycles`. Budgeten räknas efter initial kallstart eller
-testinitialisering; varm reset räknas inom budgeten. TIMEOUT, parserfel,
-CPU-fel och referensavvikelse ger exitkod 1, aldrig PASS. Exitkod 0 betyder att
-den uttryckligt valda grinden passerade, inte att en hel NES är korrekt.
+All modes require `--max-cycles`. The budget is counted after the initial cold start or
+test initialisation; a warm reset counts within the budget. TIMEOUT, parser error,
+CPU error and reference mismatch give exit code 1, never PASS. Exit code 0 means that
+the explicitly selected gate passed, not that a whole NES is correct.
 
-## Blarggs protokoll och testkort
+## Blargg's protocol and test board
 
-Sedan B1 är `NromMachine` en källkompatibel alias för den gemensamma
-[`Machine`](machine-clock.md). Diagnostikkortet har mapper 0 och
-8 KiB PRG-RAM på `$6000..7FFF`. Varken batterilagring, en full PPU/APU eller
-andra mappertyper impliceras. PRG-RAM överlever varm reset.
+Since B1, `NromMachine` is a source-compatible alias for the shared
+[`Machine`](machine-clock.md). The diagnostics board has mapper 0 and
+8 KiB of PRG RAM at `$6000..7FFF`. Neither battery storage, a full PPU/APU nor
+other mapper types are implied. PRG RAM survives a warm reset.
 
-Runnern använder endast peek och kräver först signaturen **DE B0 61** vid
-`$6001..3`. Nollor från oansluten eller oinitierad buss är därför inte PASS.
-Med giltig signatur betyder `$6000`:
+The runner uses only peek and first requires the signature **DE B0 61** at
+`$6001..3`. Zeros from an unconnected or uninitialised bus are therefore not PASS.
+With a valid signature, `$6000` means:
 
-- `$80`: kör vidare.
-- `$81`: kör vidare i minst 178978 NTSC-CPU-cykler (minst 100 ms), begär sedan
-  riktig sjucykel-reset via CPU:n. Upprepa inte samma begäran medan `$81`
-  står kvar; en ny begäran kan komma efter annan status.
+- `$80`: keep running.
+- `$81`: keep running for at least 178978 NTSC CPU cycles (at least 100 ms), then request
+  a real seven-cycle reset via the CPU. Do not repeat the same request while `$81`
+  remains; a new request may come after a different status.
 - `$00`: PASS.
-- `$01..7F`: testfel; övriga statuskoder är också fel, inte PASS.
+- `$01..7F`: test failure; other status codes are also failures, not PASS.
 
-Diagnostext från `$6004` läses till nollterminator, högst 4096 byte, med tydlig
-trunkeringsmarkering vid gränsen. Vid fel/timeout följer även senaste
-instruktionerna. Resetfördröjningen följer maskinens region: 178978 cykler för NTSC och
-166261 för PAL (`--region pal`), alltså minst 100 ms. Protokollreferens: [instr_test-v5 readme](https://github.com/christopherpow/nes-test-roms/blob/95d8f621ae55cee0d09b91519a8989ae0e64753b/instr_test-v5/readme.txt).
+Diagnostic text from `$6004` is read up to the null terminator, at most 4096 bytes, with a clear
+truncation marker at the limit. On failure/timeout the most recent
+instructions follow as well. The reset delay follows the machine's region: 178978 cycles for NTSC and
+166261 for PAL (`--region pal`), i.e. at least 100 ms. Protocol reference: [instr_test-v5 readme](https://github.com/christopherpow/nes-test-roms/blob/95d8f621ae55cee0d09b91519a8989ae0e64753b/instr_test-v5/readme.txt).
 
-## Externa körningar, 2026-12-03
+## External runs, 2026-12-03
 
-Källor: `christopherpow/nes-test-roms`, commit
+Sources: `christopherpow/nes-test-roms`, commit
 `95d8f621ae55cee0d09b91519a8989ae0e64753b`.
-Alla ROM:ar, loggar, uppströmskällor och byggda testartefakter ligger lokalt
-under ignorerade `build/external/`, **inte i Git eller publik CI**.
-Inga kommersiella spel eller extern referensdata bäddas in i projektets tester.
+All ROMs, logs, upstream sources and built test artifacts are kept locally
+under the ignored `build/external/`, **not in Git or public CI**.
+No commercial games or external reference data are embedded in the project's tests.
 
-### Riktig nestest med separat referenslogg
+### Real nestest with a separate reference log
 
-`other/nestest.nes` jämförd mot `other/nestest.log`, inte mot egen assembler
-eller egen genererad logg. Resultat:
+`other/nestest.nes` compared against `other/nestest.log`, not against our own assembler
+or our own generated log. Result:
 
-- **5003 officiella instruktioner matchade och slutförda**.
-- Även rad 5004:s startstatus matchade vid PC=`$C6BD`, opkod `$04`.
-- Stopp före den inofficiella opkoden, absolut cykel **14579**, dvs **14572**
-  programcykler efter första radens cykel 7. Maxbudget 100000.
-- Ingen avvikelse eller CPU-specialfix behövdes.
+- **5003 official instructions matched and completed**.
+- Line 5004's start state also matched at PC=`$C6BD`, opcode `$04`.
+- Stop before the unofficial opcode, absolute cycle **14579**, i.e. **14572**
+  program cycles after the first line's cycle 7. Max budget 100000.
+- No mismatch or CPU special fix was needed.
 
 SHA-256:
 
@@ -77,41 +77,41 @@ nestest.nes f67d55fd6b3cf0bad1cc85f1df0d739c65b53e79cecb7fea8f77ec0eadab0004
 nestest.log 442c4dd5539c7e88b3fd73c7b732a7eadbd22b47c2cd9e58397ef147f64f6f8f
 ```
 
-### Blargg instr_test-v5, fristående officiella NROM-tester
+### Blargg instr_test-v5, standalone official NROM tests
 
-Samtliga **16** nedan byggdes från oförändrade uppströmskällor med
-`OFFICIAL_ONLY`, ett fristående ROM per källfil. Alla headers verifierades som
-**mapper 0**, och alla gav giltig signatur, status `$00` och text `Passed`.
-Ingen samlings-ROM med annan mapper användes.
+All **16** below were built from unchanged upstream sources with
+`OFFICIAL_ONLY`, one standalone ROM per source file. All headers were verified as
+**mapper 0**, and all gave a valid signature, status `$00` and the text `Passed`.
+No multi-test ROM with another mapper was used.
 
-ca65/ld65 från cc65-taggen **V2.19**, Git **5552824** (verktygen skriver själva
-`V2.18 - Git 5552824`). Byggt från katalogen `instr_test-v5/source`:
+ca65/ld65 from the cc65 tag **V2.19**, Git **5552824** (the tools themselves print
+`V2.18 - Git 5552824`). Built from the `instr_test-v5/source` directory:
 
 ```sh
 ca65 --feature force_range -I common -D OFFICIAL_ONLY -o test.o 02-implied.s
 ld65 -C nes.cfg test.o -o 02-implied.nes
 ```
 
-`force_range` behövs för äldre uppströmslitteraler som `.word -1` och `adc #-1`;
-det är assemblerns modulo-encoding, inte ändrade testförväntningar. Uppströms
-CHR-alignments ger varningar om 512-byte-alignment. Inga checksummor eller
-instruktionsassertioner ändrades. `OFFICIAL_ONLY` väljer bort deras uttryckliga
-inofficiella sektioner. Bygginstruktionen repeterades för samtliga 16 källfiler.
+`force_range` is needed for older upstream literals such as `.word -1` and `adc #-1`;
+it is the assembler's modulo encoding, not changed test expectations. The upstream
+CHR alignments give warnings about 512-byte alignment. No checksums or
+instruction assertions were changed. `OFFICIAL_ONLY` deselects their explicit
+unofficial sections. The build instruction was repeated for all 16 source files.
 
-Körda med GCC 12.2 Release, maxbudget **100000000 cykler per ROM** och dessutom
-60 s yttre processtimeout. Alla avslutade normalt före båda gränserna.
+Run with GCC 12.2 Release, a max budget of **100000000 cycles per ROM** and additionally
+a 60 s outer process timeout. All finished normally before both limits.
 
-| Test | OFFICIAL_ONLY programcykler | Med riktig PPU (C3) | Publicerad original-single, programcykler |
+| Test | OFFICIAL_ONLY program cycles | With real PPU (C3) | Published original single, program cycles |
 |---|---:|---:|---:|
 | 01-basics | 324275 | 507689 | 330200 |
-| 02-implied | 2086496 | 2291041 | ej körd |
-| 03-immediate | 1202607 | 1397618 | ej körd |
-| 04-zero_page | 2182822 | 2350603 | ej körd |
-| 05-zp_xy | 4297282 | 4494813 | ej körd |
-| 06-absolute | 2193872 | 2380385 | ej körd |
-| 07-abs_xy | 5740130 | 5894499 | ej körd |
-| 08-ind_x | 2127523 | 2291041 | ej körd |
-| 09-ind_y | 2124064 | 2291040 | ej körd |
+| 02-implied | 2086496 | 2291041 | not run |
+| 03-immediate | 1202607 | 1397618 | not run |
+| 04-zero_page | 2182822 | 2350603 | not run |
+| 05-zp_xy | 4297282 | 4494813 | not run |
+| 06-absolute | 2193872 | 2380385 | not run |
+| 07-abs_xy | 5740130 | 5894499 | not run |
+| 08-ind_x | 2127523 | 2291041 | not run |
+| 09-ind_y | 2124064 | 2291040 | not run |
 | 10-branches | 1026610 | 1218940 | 1033403 |
 | 11-stack | 4677515 | 4852177 | 4682775 |
 | 12-jmp_jsr | 316410 | 474419 | 322670 |
@@ -120,24 +120,24 @@ Körda med GCC 12.2 Release, maxbudget **100000000 cykler per ROM** och dessutom
 | 15-brk | 536423 | 742445 | 540320 |
 | 16-special | 151533 | 358782 | 157793 |
 
-Kolumnen *Med riktig PPU* gäller sedan C2/C3, när `matnes-check` och
-`Machine(rom)` använder `NesPpu` med vblank. Testskalet väntar på vblank efter
-reset, och den väntan tog ingen tid mot den tidigare räknardubbeln. Med C3:s
-vblank-undertryckning (en `$2002`-läsning precis före 241:1) väntar
-synkloopen ibland en bild till, som på hårdvara. Alla 16 passerar fortfarande;
-skillnaden mot kolumn 1 är 165–184 tusen cykler.
-nestest påverkas inte (5003 rader, 14572 cykler).
+The *With real PPU* column applies since C2/C3, when `matnes-check` and
+`Machine(rom)` use `NesPpu` with vblank. The test shell waits for vblank after
+reset, and that wait took no time against the earlier counter double. With C3's
+vblank suppression (a `$2002` read just before 241:1) the
+sync loop sometimes waits one more frame, as on hardware. All 16 still pass;
+the difference from column 1 is 165–184 thousand cycles.
+nestest is not affected (5003 lines, 14572 cycles).
 
-De åtta angivna publicerade original-single-ROM:arna kördes också separat och
-passerade. Originalen 02–09 blandar officiella och inofficiella instruktioner;
-OFFICIAL_ONLY-byggena ovan är acceptansen för deras officiella delar. Egna
-singles skriver inget filnamn i diagnostexten, vilket uppströms build-readme
-förklarar; de skriver fortfarande `Passed` och status 0. Ingen CPU-avvikelse
-eller blockerare återstår för **dessa** officiella körningar. Inofficiella
-deltester, `all_instrs` och samlings-ROM:en `official_only.nes` är inte passerade
-eller körda här.
+The eight listed published original single ROMs were also run separately and
+passed. The originals 02–09 mix official and unofficial instructions;
+the OFFICIAL_ONLY builds above are the acceptance for their official parts. Our own
+singles write no file name in the diagnostic text, which the upstream build readme
+explains; they still write `Passed` and status 0. No CPU mismatch
+or blocker remains for **these** official runs. Unofficial
+subtests, `all_instrs` and the multi-test ROM `official_only.nes` have not been passed
+or run here.
 
-SHA-256 för lokalt byggda OFFICIAL_ONLY-singlar, i tabellens ordning:
+SHA-256 for the locally built OFFICIAL_ONLY singles, in table order:
 
 ```text
 01-basics    fe4bc25b6f0073d62d736cf8136cb253e016a5dbda66bcc14e2debae5feccdc1
@@ -158,27 +158,27 @@ SHA-256 för lokalt byggda OFFICIAL_ONLY-singlar, i tabellens ordning:
 16-special   8426e06ad5f4d82a706fc654e77ab61ae265b35ab36c9843e632a63106306307
 ```
 
-## Regression utan extern data
+## Regression without external data
 
-`test/diagnostics_test.cpp` använder handskrivna bytes och separat handskriven
-referens, inte projektets assembler. Testerna täcker varje jämfört fält,
-explicit startläge och första register/cykel, trasig/ofullständig logg,
-officiell prefixgräns, timeout mitt i store, historikgräns, PRG-RAM:s ändpunkter,
-signatur/status, felkoder, CPU-fel, lång text, minst 100 ms resetfördröjning,
-verklig varm reset med bevarad RAM samt kvarstående `$81` utan resetstorm.
-Protokollets rena tillståndsregler testas med `constexpr/static_assert`.
-CLI-tester kräver rätt optionskombinationer och avvisar noll utan signatur.
+`test/diagnostics_test.cpp` uses hand-written bytes and a separate hand-written
+reference, not the project's assembler. The tests cover every compared field,
+explicit start state and first register/cycle, broken/incomplete log,
+official prefix boundary, timeout in the middle of a store, history limit, PRG RAM endpoints,
+signature/status, error codes, CPU errors, long text, at least 100 ms reset delay,
+real warm reset with preserved RAM and a lingering `$81` without a reset storm.
+The protocol's pure state rules are tested with `constexpr/static_assert`.
+CLI tests require the correct option combinations and reject zero without a signature.
 
-Native CTest: **11/11** i Debug, strikt GCC och strikt SDK-native-Clang.
-Flaggor: `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
-Inga varningar i ny/ändrad produktionskod; kända äldre tabell/testvarningar
-och testmakrots oanvända `this`-capture finns kvar. `clang-tidy` saknas.
+Native CTest: **11/11** in Debug, strict GCC and strict SDK-native Clang.
+Flags: `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
+No warnings in new/changed production code; known older table/test warnings
+and the test macro's unused `this` capture remain. `clang-tidy` is not available.
 
-Emscripten bygger hela webbfrontenden. De **10 C++-sviterna** körs gröna som
-WASM i Node; endast vårt egna bundlade RAM-exempel bäddas in. Utöka kommandot
-i [A3](cpu-semantics.md) med `test/cpu_bus_test.cpp`,
-`test/diagnostics_test.cpp` och `src/diagnostics.cpp`. Externa referens-ROM:ar
-är bara körda native här, inte publicerade eller bundlade i WASM.
+Emscripten builds the whole web frontend. The **10 C++ suites** run green as
+WASM in Node; only our own bundled RAM example is embedded. Extend the command
+in [A3](cpu-semantics.md) with `test/cpu_bus_test.cpp`,
+`test/diagnostics_test.cpp` and `src/diagnostics.cpp`. External reference ROMs
+have only been run natively here, not published or bundled in WASM.
 
-ASM-stegen eller B1 har inte påbörjats. Denna grind bevisar officiell CPU-funktion
-för de listade testen, inte PPU/APU, DMA eller spelacceptans.
+The ASM steps and B1 have not been started. This gate proves official CPU behaviour
+for the listed tests, not PPU/APU, DMA or game acceptance.

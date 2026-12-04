@@ -1,47 +1,47 @@
-# Inspelning och uppspelning av input (ST2)
+# Input recording and playback (ST2)
 
-En inspelning (`.mnr`) är en liten textfil som spelar upp samma knapptryck
-bild för bild, från kallstart eller från ett inbäddat savestate.
+A recording (`.mnr`) is a small text file that plays back the same button presses
+frame by frame, from cold start or from an embedded savestate.
 
 ```text
 MATNES-RECORDING 1
-rom-crc D30B494C        CRC32 över PRG följt av CHR (som kortprofilerna)
+rom-crc D30B494C        CRC32 over PRG followed by CHR (like the board profiles)
 region ntsc             ntsc | pal
-emulator 0.1.0.fc21cef  informativt: matnes-versionen som skrev filen
-start cold              cold | state <savestate i base64 på en rad>
-frames 300              antal bilder som inspelningen täcker
+emulator 0.1.0.fc21cef  informational: the matnes version that wrote the file
+start cold              cold | state <savestate in base64 on one line>
+frames 300              number of frames the recording covers
 # frame pad1 pad2
-9 08 00                 från bild 9 (0-baserad): handkontroll 1 = Start
+9 08 00                 from frame 9 (0-based): controller 1 = Start
 11 00 00
-19 80 00                höger
-59 81 00                höger + A
+19 80 00                right
+59 81 00                right + A
 ```
 
-En rad skrivs bara när en mask ändras; tomma rader och `#` ignoreras.
-Maskerna är hex med samma bitar som `button::*` (A=$01, B=$02, Select=$04,
-Start=$08, Upp=$10, Ner=$20, Vänster=$40, Höger=$80). Rad *F* gäller medan bild
-*F* emuleras, tills nästa rad.
+A line is written only when a mask changes; empty lines and `#` are ignored.
+The masks are hex with the same bits as `button::*` (A=$01, B=$02, Select=$04,
+Start=$08, Up=$10, Down=$20, Left=$40, Right=$80). Line *F* applies while frame
+*F* is emulated, until the next line.
 
 ```sh
-# Spela in med --hold (eller annan källa) och spela upp:
+# Record with --hold (or another source) and play back:
 matnes-check frames --rom R.nes --frames 300 --ppm a.ppm --hold 10-11:start --record s.mnr
-matnes-check frames --rom R.nes --ppm b.ppm --play s.mnr          # samma bild som a.ppm
-# Börja inspelningen vid bild 120 med inbäddat savestate:
-matnes-check frames --rom R.nes --frames 300 --ppm c.ppm --play s.mnr --record del.mnr --record-start 120
+matnes-check frames --rom R.nes --ppm b.ppm --play s.mnr          # same frame as a.ppm
+# Start the recording at frame 120 with an embedded savestate:
+matnes-check frames --rom R.nes --frames 300 --ppm c.ppm --play s.mnr --record part.mnr --record-start 120
 ```
 
-`--play` utan `--frames` kör inspelningens längd. Uppspelning kontrollerar
-ROM-CRC och region och laddar ett inbäddat savestate före första bilden. Fel
-ROM eller region ger ett tydligt fel. `--play` och `--hold` går inte att
-kombinera.
+`--play` without `--frames` runs the length of the recording. Playback checks
+ROM CRC and region and loads an embedded savestate before the first frame. A wrong
+ROM or region gives a clear error. `--play` and `--hold` cannot be
+combined.
 
 API (`src/recording.h`): `Recording`, `formatRecording`, `parseRecording`
-(fel anger radnummer), `InputRecorder`, `Recording::padsAt` och
-`prepareMachineForRecording`. Frontenderna använder samma kärna för inspelning
-i native och webben.
+(errors give the line number), `InputRecorder`, `Recording::padsAt` and
+`prepareMachineForRecording`. The frontends use the same core for recording
+in native and on the web.
 
-Tester: `test/recording_test.cpp` (format, ändringar, base64, inbäddat
-tillstånd, fel ROM eller region, felaktiga filer) och CTest `rostbit`.
-`rostbit` spelar in en session, spelar upp den med identiska händelser och
-identisk bild, och spelar sedan upp från ett inbäddat savestate till samma
-slutbild.
+Tests: `test/recording_test.cpp` (format, changes, base64, embedded
+state, wrong ROM or region, malformed files) and CTest `rostbit`.
+`rostbit` records a session, plays it back with identical events and
+an identical frame, and then plays back from an embedded savestate to the same
+final frame.

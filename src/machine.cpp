@@ -52,6 +52,8 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
     _ppu->attachCartridge(*_cartridge);
     _ppu->setTiming(_timing);
     _dmcRequestFlag = _apu->dmcDmaRequestFlag();
+    _nesPpu = dynamic_cast<NesPpu *>(_ppu.get());
+    _nesApu = dynamic_cast<Apu2A03 *>(_apu.get());
     _cpu.beginColdStart();
     // Reset goes through the very same scheduler as every subsequent cycle.
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();
@@ -126,7 +128,8 @@ void Machine::tickCpuCycle() {
     ++_clocks.cpuCycles;
     _cartridge->clockCpu();
     ++_clocks.mapperCycles;
-    _apu->clockCpu();
+    if (_nesApu) _nesApu->clockCpu();
+    else _apu->clockCpu();
     ++_clocks.apuCycles;
     if (!_dma.dmc && (_dmcRequestFlag == nullptr || *_dmcRequestFlag)) {
         if (const auto address = _apu->dmcDmaRequest()) {
@@ -139,7 +142,7 @@ void Machine::tickCpuCycle() {
     if (_cycleListener) _cycleListener->onCpuCycle();
     // NTSC: exactly 3 dots. PAL: 3 or 4 dots, 16 per 5 CPU cycles.
     const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
-    const unsigned levels = _ppu->clockDots(*_cartridge, dots);
+    const unsigned levels = _nesPpu ? _nesPpu->clockDots(*_cartridge, dots) : _ppu->clockDots(*_cartridge, dots);
     _clocks.ppuDots += dots;
     for (unsigned dot = 0; dot < dots; ++dot) {
         // Sample each dot, not just the final level: an asserted/deasserted
@@ -147,7 +150,7 @@ void Machine::tickCpuCycle() {
         _cpu.setNmiLine(((levels >> dot) & 1u) != 0);
     }
     // These levels are available to the following CPU tick's interrupt poll.
-    _cpu.setIrqLine(_cartridge->irqPending() || _apu->irqPending());
+    _cpu.setIrqLine(_cartridge->irqPending() || (_nesApu ? _nesApu->irqPending() : _apu->irqPending()));
 }
 
 void Machine::stallCpuCycles(uint64_t cycles) {
@@ -161,7 +164,7 @@ bool Machine::runUntilFrame(uint64_t maxCycles) {
     const uint64_t frame = _ppu->frameNumber();
     for (uint64_t cycle = 0; cycle < maxCycles; ++cycle) {
         tickCpuCycle();
-        if (_ppu->frameNumber() != frame) return true;
+        if ((_nesPpu ? _nesPpu->frameNumber() : _ppu->frameNumber()) != frame) return true;
     }
     return false;
 }

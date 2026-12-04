@@ -16,6 +16,9 @@ struct MachineClocks {
 
 // Called once per CPU cycle after the APU has been clocked (audio sampling).
 // Must not touch emulated state.
+class NesPpu;
+class Apu2A03;
+
 class ICycleListener {
 public:
     virtual ~ICycleListener() = default;
@@ -119,6 +122,10 @@ private:
     std::unique_ptr<Cartridge> _cartridge;
     std::unique_ptr<IPpu> _ppu;
     std::unique_ptr<IApu> _apu;
+    // The standard devices, when the machine has them: both classes are
+    // final, so per-cycle calls through these are direct (and inlinable).
+    NesPpu *_nesPpu = nullptr;
+    Apu2A03 *_nesApu = nullptr;
     std::unique_ptr<IControllerPorts> _controllers;
     OamDmaRequest _oamDma;
     Dma _dma;

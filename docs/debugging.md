@@ -1,55 +1,55 @@
-# Felsökning i terminalen (DBG1)
+# Debugging in the terminal (DBG1)
 
-## Debugporten `$401B`
+## The debug port `$401B`
 
-`matnes-check ... --debug-port` skriver varje CPU-skrivning till `$401B` som ett
-tecken på stderr; `$0A` avslutar raden. Adressen ligger i det oanvända
-testområdet `$4018..401F`, som riktig hårdvara ignorerar. Porten är en passiv
-bussobservatör: skrivningen tar samma cykel som annars och lämnar öppen buss
-som vilken oavkodad skrivning som helst. Utan flaggan syns ingenting.
-Flaggan fungerar med alla kommandon (`trace`, `blargg`, `frames`, `run`).
+`matnes-check ... --debug-port` writes every CPU write to `$401B` as a
+character on stderr; `$0A` ends the line. The address is in the unused
+test area `$4018..401F`, which real hardware ignores. The port is a passive
+bus observer: the write takes the same cycle as otherwise and leaves open bus
+like any undecoded write. Without the flag nothing is shown.
+The flag works with all commands (`trace`, `blargg`, `frames`, `run`).
 
-`examples/lib/debug.asm` (CC0) är ett `.include`-bart bibliotek:
+`examples/lib/debug.asm` (CC0) is an `.include`-able library:
 
 ```asm
     LDA #<message
     LDX #>message
-    JSR dbg_print      ; nollterminerad sträng, använder $FE/$FF, A och Y
+    JSR dbg_print      ; zero-terminated string, uses $FE/$FF, A and Y
     LDA $10
-    JSR dbg_hex        ; A som två hexsiffror
+    JSR dbg_hex        ; A as two hex digits
     JSR dbg_newline
 message: .byte "HEJ $", 0
 .include "../lib/debug.asm"
 ```
 
-## Symbolfil
+## Symbol file
 
-`matnes-asm IN.asm -o UT.nes --symbols UT.sym` skriver en rad `ADRESS NAMN` per
-etikett (lokala som `GLOBAL@LOKAL`) och därefter konstanter vars värde ryms i
-`$0000..FFFF`. Adressen är fyra hexsiffror.
+`matnes-asm IN.asm -o OUT.nes --symbols OUT.sym` writes one line `ADDRESS NAME` per
+label (local ones as `GLOBAL@LOCAL`) followed by constants whose value fits in
+`$0000..FFFF`. The address is four hex digits.
 
 ## `matnes-check run`
 
 ```sh
-matnes-check run --rom UT.nes --frames N [--symbols UT.sym] [--break PC|etikett]
-                 [--watch ADR[:r|w|rw]] [--dump-ram] [--dump-ppu] [--ppm BILD.ppm]
+matnes-check run --rom OUT.nes --frames N [--symbols OUT.sym] [--break PC|label]
+                 [--watch ADR[:r|w|rw]] [--dump-ram] [--dump-ppu] [--ppm IMAGE.ppm]
                  [--debug-port] [--board ...]
 ```
 
-Kör huvudlöst tills N bilder publicerats (samma cykelbudget som `frames`:
-två bildrutor per bild), en brytpunkt nås eller en bevakad adress används.
-Brytpunkten stoppar **före** instruktionen; bevakningen stoppar efter den cykel
-som läste/skrev och anger instruktionens opkodsadress. Utskriften visar orsak
-och cykel, CPU-register, de senaste 16 instruktionerna med etikettnamn,
-`--dump-ram` (`$0000..07FF`) och `--dump-ppu` (registerpeek, palett-RAM, OAM och
-CIRAM). `--ppm` sparar senaste bild som i `frames`. Avslutningskod 0 vid stopp,
-1 om budgeten tar slut.
+Runs headless until N frames have been published (same cycle budget as `frames`:
+two PPU frames per frame), a breakpoint is hit or a watched address is accessed.
+The breakpoint stops **before** the instruction; the watch stops after the cycle
+that read/wrote and reports the instruction's opcode address. The output shows the reason
+and cycle, CPU registers, the last 16 instructions with label names,
+`--dump-ram` (`$0000..07FF`) and `--dump-ppu` (register peek, palette RAM, OAM and
+CIRAM). `--ppm` saves the latest frame as in `frames`. Exit code 0 on stop,
+1 if the budget runs out.
 
 ```text
 STOP: watch write $0010 = $2A by PC $C016 (STORE) cycle=214
 CPU: PC:$C018 (IDLE) A:2A X:C0 Y:05 P:24 SP:FF
 ```
 
-Tester: `test/debug_tools_test.cpp` (portens text, att observationen inte
-ändrar tid/öppen buss, brytpunktens cykel mot oberoende stegning, bevakningens
-PC, symbolfilen) och `test/dbg_cli.cmake` (hela kedjan med `examples/tests/debug.asm`).
+Tests: `test/debug_tools_test.cpp` (the port's text, that observation does not
+change timing/open bus, the breakpoint's cycle against independent stepping, the watch's
+PC, the symbol file) and `test/dbg_cli.cmake` (the whole chain with `examples/tests/debug.asm`).
