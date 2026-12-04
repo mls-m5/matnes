@@ -2,8 +2,8 @@
 
 ## Ägande och ett exekveringsspår
 
-`Machine` i `src/machine.*` äger en `Cpu`, en `Cartridge`, ett `IPpuClock` och
-ett `IApuClock`. Kassetten i `src/cartridge.*` behåller **hela** `RomData`,
+`Machine` i `src/machine.*` äger en `Cpu`, en `Cartridge`, ett `IPpu` och
+ett `IApu` (före B2 hette de `IPpuClock`/`IApuClock`). Kassetten i `src/cartridge.*` behåller **hela** `RomData`,
 inklusive PRG, CHR och header, samt äger sin mapper. Mappern refererar kassettens
 oflyttbara ROM-buffertar i stället för att kopiera banker. Maskinen och
 kassetten är inte kopierbara/flyttbara; `unique_ptr` kan flytta deras ägande
@@ -45,8 +45,8 @@ Ett anrop till `tickCpuCycle()` gör, i denna ordning:
 1. En CPU-busscykel via det befintliga mikrosteget. Vid en scheduler-hold
    avancerar CPU:ns **förflutna** cykelräknare, men inte instruktion eller buss.
 2. En `Cartridge::clockCpu()` till den ägda mappern.
-3. En `IApuClock::clockCpu()`.
-4. Tre `IPpuClock::clockDot(cartridge)` – fast **NTSC 3:1** i B1.
+3. En `IApu::clockCpu()`.
+4. Tre `IPpu::clockDot(cartridge)` – fast **NTSC 3:1** i B1.
 5. PPU:s logiskt aktiva NMI-nivå skickas till CPU:n **efter varje dot**,
    inte bara efter den tredje. Därmed försvinner inte en kort aktiv/inaktiv
    puls inom samma CPU-cykel. Mapper- och APU-IRQ OR-kombineras som nivåer efter
@@ -111,9 +111,7 @@ kontraktet och ordningen, även när CPU hålls.
 
 Kvar i följande rutor:
 
-- **B2:** riktning/adressägare på CPU-bussen, PPU/APU/controller-register,
-  registeralias och verklig öppen buss. I dag äger Bus fortfarande intern RAM
-  och kassetten sina tidigare CPU-adresser; PPU/APU-räknarna får inga I/O-anrop.
+- ~~**B2**~~: klar, se [CPU-bussens adresskarta](cpu-bus-map.md).
 - **B3/B4:** riktiga mapper 69-banker och FME-7-IRQ, inte testdubbelns flagga.
 - **B6:** TimingProfile, PAL-masterdelare och fraktionell PPU-fas. Ingen
   PAL-emulering eller FPS-faktor införs genom denna fasta NTSC 3:1-loop.
@@ -162,10 +160,11 @@ em++ -std=c++20 -fexceptions -sENVIRONMENT=node -sEXIT_RUNTIME=1 \
   test/cpu_bus_test.cpp test/cpu_semantics_test.cpp test/opcode_test.cpp \
   test/instruction_test.cpp test/cpu_tick_test.cpp test/cpu_register_test.cpp \
   test/screen_frames_test.cpp test/trace_test.cpp test/nrom_test.cpp \
-  test/mls-unit-test/test_main.cpp src/machine.cpp src/cartridge.cpp \
+  test/cpu_io_map_test.cpp \
+  test/mls-unit-test/test_main.cpp src/cpu_io_map.cpp src/machine.cpp src/cartridge.cpp \
   src/assembler_rom.cpp src/assembler.cpp src/diagnostics.cpp src/cpu.cpp \
   src/loadnes.cpp src/screen_frames.cpp -o build/wasm/core-tests.cjs
 node build/wasm/core-tests.cjs
 ```
 
-B2 har inte påbörjats i denna leverans.
+B2 levererades separat; se [cpu-bus-map.md](cpu-bus-map.md).

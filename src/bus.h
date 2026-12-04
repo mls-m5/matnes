@@ -19,6 +19,11 @@ public:
 
     // Debugger read. Never fall back to read(), which may change hardware state.
     virtual std::optional<uint8_t> peek(uint16_t) const { return std::nullopt; }
+
+    // Variants for devices that drive only some data lines; the undriven ones
+    // keep the bus's last driven value (open bus). Default: drive all or none.
+    virtual std::optional<uint8_t> readWithOpenBus(uint16_t address, uint8_t) { return read(address); }
+    virtual std::optional<uint8_t> peekWithOpenBus(uint16_t address, uint8_t) const { return peek(address); }
 };
 
 // Optional instrumentation for physical CPU bus transactions. Debugger peek
@@ -51,6 +56,7 @@ public:
 
     constexpr void write(uint16_t address, uint8_t value) {
         if (_observer) _observer->onWrite(address, value);
+        _openBus = value;
         if (address < _ram.size() * 4) {
             // Ram is mirrored 4 times
             _ram.at(address % _ram.size()) = value;
@@ -64,18 +70,21 @@ public:
         }
     }
 
-    constexpr uint8_t read(uint16_t address) const {
-        uint8_t value = 0;
+    // A read that nothing answers returns the last driven value (open bus).
+    // Every completed read or write drives the bus.
+    constexpr uint8_t read(uint16_t address) {
+        uint8_t value = _openBus;
         if (address < _ram.size() * 4) {
             value = _ram.at(address % _ram.size());
         } else {
             for (size_t i = 0; i < _nConnections; ++i) {
-                if (auto data = _components[i]->read(address)) {
+                if (auto data = _components[i]->readWithOpenBus(address, _openBus)) {
                     value = *data;
                     break;
                 }
             }
         }
+        _openBus = value;
         if (_observer) _observer->onRead(address, value);
         return value;
     }
@@ -85,15 +94,18 @@ public:
             return _ram.at(address % _ram.size());
         }
         for (std::size_t i = 0; i < _nConnections; ++i) {
-            if (auto data = _components[i]->peek(address)) {
+            if (auto data = _components[i]->peekWithOpenBus(address, _openBus)) {
                 return data;
             }
         }
         return std::nullopt;
     }
 
+    constexpr uint8_t openBus() const { return _openBus; }
+
 private:
     IBusObserver *_observer = nullptr;
+    uint8_t _openBus = 0;
     std::array<uint8_t, 1024 * 2> _ram = {};
     std::array<IBusComponent *, 16> _components = {};
     size_t _nConnections = 0;

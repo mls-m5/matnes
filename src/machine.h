@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cpu.h"
+#include "cpu_io_map.h"
 #include "machine_devices.h"
 #include <memory>
 
@@ -17,8 +18,8 @@ struct MachineClocks {
 class Machine {
 public:
     explicit Machine(cartrige::RomData rom);
-    Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpuClock> ppu,
-            std::unique_ptr<IApuClock> apu);
+    Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
+            std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers = nullptr);
     Machine(const Machine &) = delete;
     Machine &operator=(const Machine &) = delete;
     Machine(Machine &&) = delete;
@@ -41,12 +42,23 @@ public:
     const cpu::Cpu &cpu() const { return _cpu; }
     const Cartridge &cartridge() const { return *_cartridge; }
     const MachineClocks &clocks() const { return _clocks; }
-    const IPpuClock &ppuClock() const { return *_ppu; }
-    const IApuClock &apuClock() const { return *_apu; }
+    const IPpu &ppuClock() const { return *_ppu; }
+    const IApu &apuClock() const { return *_apu; }
+    const IControllerPorts &controllers() const { return *_controllers; }
+    // Last page written to $4014. Only recorded: the copy and stall are C3.
+    std::optional<uint8_t> pendingOamDmaPage() const { return _oamDma.page; }
+    uint8_t openBus() const { return _cpu.openBus(); }
 private:
+    struct OamDmaRequest final : IOamDmaPort {
+        void requestOamDma(uint8_t value) override { page = value; }
+        std::optional<uint8_t> page;
+    };
     std::unique_ptr<Cartridge> _cartridge;
-    std::unique_ptr<IPpuClock> _ppu;
-    std::unique_ptr<IApuClock> _apu;
+    std::unique_ptr<IPpu> _ppu;
+    std::unique_ptr<IApu> _apu;
+    std::unique_ptr<IControllerPorts> _controllers;
+    OamDmaRequest _oamDma;
+    CpuIoMap _io;
     cpu::Cpu _cpu;
     MachineClocks _clocks;
     uint64_t _stallRemaining = 0;

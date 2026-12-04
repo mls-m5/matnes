@@ -65,10 +65,13 @@ std::array<uint8_t, 8> chrSlots(const IMapper &mapper) {
     return banks;
 }
 
-class ApuIrqDouble final : public IApuClock {
+class ApuIrqDouble final : public IApu {
 public:
     void clockCpu() override {}
     bool irqPending() const override { return irq; }
+    void writeRegister(uint16_t, uint8_t) override {}
+    uint8_t readStatus() override { return 0; }
+    uint8_t peekStatus() const override { return 0; }
     bool irq = false;
 };
 

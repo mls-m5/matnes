@@ -13,11 +13,11 @@ TEST_CASE("Bundled example boots from reset and stores $42 in RAM") {
 
     matnes::NromMachine machine(rom);
     EXPECT_EQ(machine.cpu().PC(), 0xc123);
-    EXPECT_EQ(static_cast<unsigned>(machine.cpu().ramBig(0x8123)), 0xa9u);
+    EXPECT_EQ(static_cast<unsigned>(machine.cpu().peek(0x8123).value()), 0xa9u);
     for (int i = 0; i < 5; ++i) {
         machine.tick();
     }
-    EXPECT_EQ(static_cast<unsigned>(machine.cpu().ramBig(0x10)), 0x42u);
+    EXPECT_EQ(static_cast<unsigned>(machine.cpu().peek(0x10).value()), 0x42u);
     EXPECT_EQ(machine.cpu().PC(), 0xc127);
 }
 
@@ -27,8 +27,8 @@ TEST_CASE("32 KiB ROM maps two distinct PRG banks") {
     rom.progRomData[0] = 0x01;
     rom.progRomData[0x4000] = 0x02;
     matnes::NromMachine machine(rom);
-    EXPECT_EQ(static_cast<unsigned>(machine.cpu().ramBig(0x8000)), 1u);
-    EXPECT_EQ(static_cast<unsigned>(machine.cpu().ramBig(0xc000)), 2u);
+    EXPECT_EQ(static_cast<unsigned>(machine.cpu().peek(0x8000).value()), 1u);
+    EXPECT_EQ(static_cast<unsigned>(machine.cpu().peek(0xc000).value()), 2u);
 }
 
 TEST_CASE("Reject truncated payload and unsupported mapper") {

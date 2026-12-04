@@ -2,40 +2,92 @@
 
 #include "cartridge.h"
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace matnes {
-// Clock/interrupt seams only. CPU register ownership and actual PPU/APU
-// hardware are later tasks; the legacy graphics/audio prototypes are not used.
-class IPpuClock {
+// Clock, interrupt and CPU register seams. Actual PPU/APU/controller hardware
+// are later tasks; the legacy graphics/audio prototypes are not used.
+class IPpu {
 public:
-    virtual ~IPpuClock() = default;
+    virtual ~IPpu() = default;
     virtual void clockDot(Cartridge &cartridge) = 0;
     virtual bool nmiAsserted() const = 0;
     virtual uint64_t frameNumber() const = 0;
+    // CPU $2000..3FFF, already reduced to register 0..7. A read returns the
+    // PPU's full data byte (the PPU drives all eight lines from its own latch).
+    virtual void writeRegister(uint8_t index, uint8_t value) = 0;
+    virtual uint8_t readRegister(uint8_t index) = 0;
+    // Debugger view of a register, without clearing flags or moving addresses.
+    virtual std::optional<uint8_t> peekRegister(uint8_t index) const = 0;
 };
-class IApuClock {
+class IApu {
 public:
-    virtual ~IApuClock() = default;
+    virtual ~IApu() = default;
     virtual void clockCpu() = 0;
     virtual bool irqPending() const = 0;
+    // CPU writes to $4000..4013, $4015 and $4017 (address unchanged).
+    virtual void writeRegister(uint16_t address, uint8_t value) = 0;
+    // $4015 read. Bit 5 is not driven by the APU; the bus supplies open bus.
+    virtual uint8_t readStatus() = 0;
+    virtual uint8_t peekStatus() const = 0;
+};
+// The two controller ports. Only D0..D4 are driven; D5..D7 stay open bus.
+class IControllerPorts {
+public:
+    virtual ~IControllerPorts() = default;
+    virtual void writeStrobe(uint8_t value) = 0; // CPU write to $4016.
+    virtual uint8_t read(unsigned port) = 0;     // port 0 = $4016, 1 = $4017.
+    virtual uint8_t peek(unsigned port) const = 0;
+};
+// Write to $4014. The real transfer and its CPU stall belong to C3.
+class IOamDmaPort {
+public:
+    virtual ~IOamDmaPort() = default;
+    virtual void requestOamDma(uint8_t page) = 0;
 };
 
-// Deliberate counting test doubles, NOT an emulated raster or audio generator.
-class PpuClockCounter final : public IPpuClock {
+struct PortWrite {
+    uint16_t address;
+    uint8_t value;
+    bool operator==(const PortWrite &) const = default;
+};
+
+// Deliberate counting/logging test doubles, NOT an emulated raster, audio
+// generator or joypad. They answer register reads with zero.
+class PpuClockCounter final : public IPpu {
 public:
     void clockDot(Cartridge &) override { ++_dots; }
     bool nmiAsserted() const override { return false; }
     uint64_t frameNumber() const override { return 0; }
+    void writeRegister(uint8_t index, uint8_t value) override { writes.push_back({index, value}); }
+    uint8_t readRegister(uint8_t index) override { reads.push_back(index); return 0; }
+    std::optional<uint8_t> peekRegister(uint8_t) const override { return 0; }
     uint64_t dots() const { return _dots; }
+    std::vector<PortWrite> writes; // address = register index 0..7.
+    std::vector<uint8_t> reads;
 private:
     uint64_t _dots = 0;
 };
-class ApuClockCounter final : public IApuClock {
+class ApuClockCounter final : public IApu {
 public:
     void clockCpu() override { ++_cycles; }
     bool irqPending() const override { return false; }
+    void writeRegister(uint16_t address, uint8_t value) override { writes.push_back({address, value}); }
+    uint8_t readStatus() override { ++statusReads; return 0; }
+    uint8_t peekStatus() const override { return 0; }
     uint64_t cycles() const { return _cycles; }
+    std::vector<PortWrite> writes;
+    uint64_t statusReads = 0;
 private:
     uint64_t _cycles = 0;
+};
+class ControllerPortsCounter final : public IControllerPorts {
+public:
+    void writeStrobe(uint8_t value) override { strobes.push_back(value); }
+    uint8_t read(unsigned port) override { reads.push_back(port); return 0; }
+    uint8_t peek(unsigned) const override { return 0; }
+    std::vector<uint8_t> strobes;
+    std::vector<unsigned> reads;
 };
 } // namespace matnes
