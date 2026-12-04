@@ -1,6 +1,7 @@
 # Runs the native SDL frontend headless (SDL offscreen driver) through its real
 # loop: A1 smoke and the TROM controller program, in 60 Hz and PAL mode.
 set(ENV{SDL_VIDEODRIVER} offscreen)
+set(ENV{SDL_AUDIODRIVER} dummy)
 execute_process(COMMAND "${MATNES}" "${SMOKE}" --exit-after 5
     RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
 if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=5 \\$0010=42")

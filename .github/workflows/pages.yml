@@ -100,6 +100,18 @@ jobs:
             wasm._matnes_lock(0x13, 0x40);
             assert.equal(wasm._matnes_step_pictures(2), 2);
             assert.equal(wasm._matnes_read_ram(0x13), 0x40);
+            // E4: PCM from emulated time once the page enables audio.
+            wasm._matnes_set_audio_rate(48000);
+            assert.equal(wasm._matnes_load_demo(0), 1);
+            assert.equal(wasm._matnes_step_pictures(10), 10); // Frontends drain every picture.
+            const available = wasm._matnes_audio_available();
+            assert(available > 7500 && available < 8100, 'samples ' + available); // ~799 per picture.
+            const scratch = wasm._malloc(available * 4);
+            assert.equal(wasm._matnes_read_audio(scratch, available), available);
+            wasm._free(scratch);
+            assert.equal(wasm._matnes_audio_available(), 0);
+            wasm._matnes_set_paused(1);
+            assert.equal(wasm._matnes_audio_available(), 0);
           }
 
           smokeTest().catch(error => {

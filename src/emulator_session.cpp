@@ -59,11 +59,13 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
                                              std::make_unique<Apu2A03>(region), nullptr, region);
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
         _ramSearch = {};
+        startAudio();
         _debugPort = DebugPort{};
         setDebugging(_debugging);
         _paused = false;
         return true;
     } catch (const std::exception &e) {
+        _audio.reset();
         _machine.reset();
         _error = e.what();
         return false;
@@ -71,6 +73,7 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
 }
 
 void EmulatorSession::unload() {
+    _audio.reset();
     _machine.reset();
     _pacer.reset();
     _error.clear();
@@ -92,8 +95,41 @@ bool EmulatorSession::stepPicture() {
     } catch (const std::exception &e) {
         _error = e.what();
     }
+    _audio.reset();
     _machine.reset(); // Never leave a loop running against a broken machine.
     return false;
+}
+
+void EmulatorSession::startAudio() {
+    _audio.reset();
+    if (_machine) _machine->setCycleListener(nullptr);
+    if (!_machine || _sampleRate == 0) return;
+    const auto *apu = dynamic_cast<const Apu2A03 *>(&_machine->apuClock());
+    if (!apu) return;
+    const TimingProfile &t = _machine->timing();
+    const double cpuHz = static_cast<double>(t.masterHzNumerator) /
+                         (static_cast<double>(t.masterHzDenominator) * t.cpuDivider);
+    _audio = std::make_unique<audio::PcmGenerator>(cpuHz, _sampleRate);
+    _audioTap.apu = apu;
+    _audioTap.pcm = _audio.get();
+    _machine->setCycleListener(&_audioTap);
+}
+
+void EmulatorSession::setAudioRate(unsigned sampleRate) {
+    _sampleRate = sampleRate;
+    startAudio();
+}
+
+std::size_t EmulatorSession::readAudio(std::span<float> out) {
+    if (!_audio) {
+        std::fill(out.begin(), out.end(), 0.0f);
+        return 0;
+    }
+    return _audio->ring().pop(out);
+}
+
+void EmulatorSession::setAudioBacklog(std::size_t queued, std::size_t target) {
+    if (_audio) _audio->setBacklog(queued, target);
 }
 
 void EmulatorSession::beforePicture() {
@@ -112,6 +148,7 @@ bool EmulatorSession::stepInstruction() {
     } catch (const std::exception &e) {
         _error = e.what();
     }
+    _audio.reset();
     _machine.reset();
     return false;
 }
@@ -135,6 +172,7 @@ int EmulatorSession::advance(double nowSeconds) {
 void EmulatorSession::setPaused(bool paused) {
     _paused = paused;
     releaseButtons();
+    if (_audio) _audio->reset(); // No stale sound after a pause.
     _pacer.reset(); // Resume starts fresh: no catch-up for the paused time.
 }
 

@@ -14,6 +14,14 @@ struct MachineClocks {
     uint64_t ppuDots = 0;
 };
 
+// Called once per CPU cycle after the APU has been clocked (audio sampling).
+// Must not touch emulated state.
+class ICycleListener {
+public:
+    virtual ~ICycleListener() = default;
+    virtual void onCpuCycle() = 0;
+};
+
 // One deterministic machine clock owner. Machine(rom) builds the real PPU and
 // APU; the injection constructor takes any devices, e.g. counting test doubles.
 class Machine {
@@ -40,6 +48,7 @@ public:
     // Rebase diagnostic CPU trace state only, never the device clock history.
     void initializeTestState(const cpu::Cpu::InstructionTrace &state) { _cpu.initializeTestState(state); }
     void observeBus(IBusObserver *observer) { _cpu.observeBus(observer); }
+    void setCycleListener(ICycleListener *listener) { _cycleListener = listener; }
     std::optional<uint8_t> peek(uint16_t address) const { return _cpu.peek(address); }
     // Debugger write to internal RAM ($0000..1FFF), outside emulated time.
     bool pokeRam(uint16_t address, uint8_t value) { return _cpu.pokeRam(address, value); }
@@ -99,5 +108,6 @@ private:
     const TimingProfile &_timing;
     uint32_t _ppuPhase = 0;
     uint64_t _stallRemaining = 0;
+    ICycleListener *_cycleListener = nullptr;
 };
 } // namespace matnes

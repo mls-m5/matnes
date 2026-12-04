@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_output.h"
 #include "debug_tools.h"
 #include "debug_view.h"
 #include "machine.h"
@@ -60,6 +61,16 @@ public:
     // Debugger single step: run CPU cycles until the next instruction boundary.
     bool stepInstruction();
 
+    // E4 audio: PCM at `sampleRate` from emulated time (0 disables). The
+    // frontend drains it after advance() and reports its device queue so the
+    // output rate follows the actual speed (+-0.5 %). Load, pause and unload
+    // empty the queue.
+    void setAudioRate(unsigned sampleRate);
+    std::size_t readAudio(std::span<float> out);      // Real samples copied.
+    std::size_t audioAvailable() const { return _audio ? _audio->ring().size() : 0; }
+    void setAudioBacklog(std::size_t queued, std::size_t target);
+    const audio::PcmGenerator *audio() const { return _audio.get(); }
+
     // DBG2: debugging adds a RAM snapshot per picture (for "changed since the
     // last picture"), the debug port ($401B) text and RAM search locks.
     // Views only read; none of this changes emulated timing.
@@ -100,6 +111,15 @@ private:
     debugview::RamSearch _ramSearch;
     DebugPort _debugPort;
     void beforePicture();
+    void startAudio();
+    struct AudioTap final : ICycleListener {
+        const Apu2A03 *apu = nullptr;
+        audio::PcmGenerator *pcm = nullptr;
+        void onCpuCycle() override { pcm->onCpuCycle(audio::mixApu(*apu)); }
+    };
+    unsigned _sampleRate = 0;
+    std::unique_ptr<audio::PcmGenerator> _audio;
+    AudioTap _audioTap;
     bool _paused = false;
     std::string _error;
     std::string _description;

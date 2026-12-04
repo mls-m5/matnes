@@ -30,7 +30,7 @@ namespace {
 class Sdl {
 public:
     Sdl() {
-        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) throw std::runtime_error(SDL_GetError());
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) throw std::runtime_error(SDL_GetError());
     }
     ~Sdl() { SDL_Quit(); }
 };
@@ -204,6 +204,75 @@ matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const st
     return image;
 }
 
+// E4: SDL audio in queue mode, fed from the main loop after each advance().
+// It only consumes PCM; emulation never waits for the audio device.
+class AudioOut {
+public:
+    static constexpr unsigned rate = 48000;
+    static constexpr std::size_t target = rate / 20; // ~50 ms queued.
+    AudioOut() {
+        SDL_AudioSpec want{};
+        want.freq = rate;
+        want.format = AUDIO_F32SYS;
+        want.channels = 1;
+        want.samples = 512;
+        _device = SDL_OpenAudioDevice(nullptr, 0, &want, &_have, 0);
+        if (_device == 0) {
+            std::fprintf(stderr, "matnes: no audio (%s)\n", SDL_GetError());
+            return;
+        }
+        SDL_PauseAudioDevice(_device, 0);
+    }
+    ~AudioOut() {
+        if (_device) SDL_CloseAudioDevice(_device);
+    }
+    bool open() const { return _device != 0; }
+    void feed(matnes::EmulatorSession &session) {
+        if (!_device) {
+            std::vector<float> discard(session.audioAvailable());
+            session.readAudio(discard);
+            return;
+        }
+        std::size_t queued = SDL_GetQueuedAudioSize(_device) / sizeof(float);
+        if (queued == 0 && _started) ++_starved;
+        if (queued < target / 4) {
+            // Start or recover with silence up to the target latency; the
+            // +-0.5 % speed follower then only has to hold the level.
+            const std::vector<float> silence(target - queued, 0.0f);
+            SDL_QueueAudio(_device, silence.data(), static_cast<Uint32>(silence.size() * sizeof(float)));
+            queued = target;
+        }
+        session.setAudioBacklog(queued + session.audioAvailable(), target);
+        _buffer.resize(session.audioAvailable());
+        if (_buffer.empty()) return;
+        session.readAudio(_buffer);
+        SDL_QueueAudio(_device, _buffer.data(), static_cast<Uint32>(_buffer.size() * sizeof(float)));
+        _started = true;
+    }
+    void clear() {
+        if (_device) SDL_ClearQueuedAudio(_device);
+        _started = false;
+    }
+    uint64_t starved() const { return _starved; }
+private:
+    SDL_AudioDeviceID _device = 0;
+    SDL_AudioSpec _have{};
+    std::vector<float> _buffer;
+    bool _started = false;
+    uint64_t _starved = 0;
+};
+
+void reportAudio(const matnes::EmulatorSession &session, const AudioOut &out) {
+    if (const auto *pcm = session.audio()) {
+        std::fprintf(stderr, "matnes: audio %u Hz device=%s produced=%llu peak=%.3f rate-adjust=%.4f overflows=%llu "
+                             "device-starved=%llu\n",
+                     pcm->sampleRate(), out.open() ? "open" : "none",
+                     static_cast<unsigned long long>(pcm->samplesProduced()), static_cast<double>(pcm->peak()),
+                     pcm->rateAdjust(), static_cast<unsigned long long>(pcm->ring().overflows()),
+                     static_cast<unsigned long long>(out.starved()));
+    }
+}
+
 double seconds() {
     return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency());
 }
@@ -241,6 +310,8 @@ int run(const Options &options) {
     matnes::ScreenRenderer renderer(shown);
     SDL_GameController *pad = nullptr;
     uint8_t keys = 0;
+    AudioOut audioOut;
+    session.setAudioRate(AudioOut::rate);
     std::unique_ptr<DebugWindow> debugWindow;
     if (options.debugSnapshot) session.setDebugging(true);
     std::string searchNote;
@@ -257,12 +328,13 @@ int run(const Options &options) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
-            case SDL_QUIT: return 0;
+            case SDL_QUIT: reportAudio(session, audioOut); return 0;
             case SDL_KEYDOWN:
                 if (event.key.keysym.sym == SDLK_ESCAPE) return 0;
                 if (event.key.repeat) break;
                 if (event.key.keysym.sym == SDLK_p || event.key.keysym.sym == SDLK_F2) {
                     session.setPaused(!session.paused());
+                    audioOut.clear();
                     debugDirty = true;
                 }
                 if (event.key.keysym.sym == SDLK_r) session.reset();
@@ -325,11 +397,13 @@ int run(const Options &options) {
             session.setButtons(0, static_cast<uint8_t>(keys | padButtons(pad)));
             session.advance(seconds()); // Emulate first, then present the newest whole picture.
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());
+            audioOut.feed(session);
             if (options.exitAfter != 0 && session.pictureNumber() >= options.exitAfter) {
                 const auto byte = [&](uint16_t address) { return session.machine()->peek(address).value_or(0); };
                 std::printf("pictures=%llu $0010=%02X %02X %02X %02X $6000=%02X\n",
                             static_cast<unsigned long long>(session.pictureNumber()), byte(0x10), byte(0x11),
                             byte(0x12), byte(0x13), byte(0x6000));
+                reportAudio(session, audioOut);
                 if (options.debugSnapshot) {
                     const auto image = composeDebug(session, "");
                     std::ofstream out(*options.debugSnapshot, std::ios::binary);

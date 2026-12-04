@@ -193,6 +193,19 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.descripti
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }
 
+// ---- E4 audio: the page starts WebAudio after a user gesture ----------------
+EMSCRIPTEN_KEEPALIVE void matnes_set_audio_rate(unsigned sampleRate) { session.setAudioRate(sampleRate); }
+EMSCRIPTEN_KEEPALIVE unsigned matnes_audio_available() { return static_cast<unsigned>(session.audioAvailable()); }
+// Copies up to `count` mono float samples to `out`; returns real samples.
+EMSCRIPTEN_KEEPALIVE unsigned matnes_read_audio(float *out, unsigned count) {
+    return static_cast<unsigned>(session.readAudio({out, count}));
+}
+EMSCRIPTEN_KEEPALIVE void matnes_set_audio_backlog(unsigned queued, unsigned target) {
+    session.setAudioBacklog(queued, target);
+}
+EMSCRIPTEN_KEEPALIVE double matnes_audio_peak() { return session.audio() ? session.audio()->peak() : 0.0; }
+EMSCRIPTEN_KEEPALIVE double matnes_audio_rate_adjust() { return session.audio() ? session.audio()->rateAdjust() : 1.0; }
+
 // ---- DBG2 side panel: read-only views, single steps and RAM search ----------
 
 EMSCRIPTEN_KEEPALIVE void matnes_set_debugging(int enabled) { session.setDebugging(enabled != 0); }

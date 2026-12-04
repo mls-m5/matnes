@@ -49,6 +49,55 @@ function describe() {
         (paused ? " (pausad)" : "");
 }
 
+// ---- E4 audio: WebAudio after the first user gesture ---------------------
+let audioContext = null;
+let audioNext = 0;          // Context time where the next block starts.
+let audioScratch = 0;       // WASM heap buffer for samples.
+let audioScratchSize = 0;
+const audioLatency = 0.05;  // Seconds kept queued.
+
+function startAudio() {
+    if (audioContext || !wasm) return;
+    try {
+        audioContext = new AudioContext({latencyHint: "interactive"});
+    } catch (error) {
+        return; // No audio: emulation runs silently.
+    }
+    wasm._matnes_set_audio_rate(Math.round(audioContext.sampleRate));
+}
+window.addEventListener("pointerdown", startAudio);
+window.addEventListener("keydown", startAudio);
+
+function pumpAudio() {
+    if (!audioContext || !running) return;
+    if (audioContext.state === "suspended") audioContext.resume();
+    const rate = audioContext.sampleRate;
+    const now = audioContext.currentTime;
+    if (audioNext < now + 0.005) audioNext = now + audioLatency; // Start or recover after a gap.
+    const queued = Math.round((audioNext - now) * rate);
+    wasm._matnes_set_audio_backlog(queued, Math.round(audioLatency * rate));
+    const count = wasm._matnes_audio_available();
+    if (count === 0) return;
+    if (count > audioScratchSize) {
+        if (audioScratch) wasm._free(audioScratch);
+        audioScratch = wasm._malloc(count * 4);
+        audioScratchSize = count;
+    }
+    wasm._matnes_read_audio(audioScratch, count);
+    const samples = new Float32Array(wasm.HEAPU8.buffer, audioScratch, count);
+    const buffer = audioContext.createBuffer(1, count, rate);
+    buffer.copyToChannel(samples, 0);
+    const source = audioContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audioContext.destination);
+    source.start(audioNext);
+    audioNext += count / rate;
+}
+
+function flushAudio() {
+    audioNext = 0; // Already scheduled blocks finish; nothing old is queued after this.
+}
+
 // ---- DBG2 side panel ---------------------------------------------------
 const debugPanel = byId("debug");
 const debugToggle = byId("debug-toggle");
@@ -88,6 +137,7 @@ function refreshDebug() {
 
 function setPaused(value) {
     paused = value;
+    flushAudio();
     wasm._matnes_set_paused(paused ? 1 : 0); // Also releases held buttons.
     held = 0;
     updateControls();
@@ -141,6 +191,7 @@ function frame(timestamp) {
     requestAnimationFrame(frame);
     if (!wasm) return;
     const result = wasm._matnes_frame(timestamp / 1000);
+    pumpAudio();
     // Views only read; refresh a few times per second, or at once after a step.
     if (!debugPanel.hidden && (debugDirty || (!paused && timestamp - lastDebug > 250))) {
         lastDebug = timestamp;
@@ -158,6 +209,7 @@ function frame(timestamp) {
 }
 
 function started(name) {
+    flushAudio();
     running = wasm._matnes_loaded() === 1;
     paused = false;
     setButtons(0);

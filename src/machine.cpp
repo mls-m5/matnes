@@ -99,6 +99,7 @@ void Machine::tickCpuCycle() {
     ++_clocks.mapperCycles;
     _apu->clockCpu();
     ++_clocks.apuCycles;
+    if (_cycleListener) _cycleListener->onCpuCycle();
     // NTSC: exactly 3 dots. PAL: 3 or 4 dots, 16 per 5 CPU cycles.
     const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
     for (unsigned dot = 0; dot < dots; ++dot) {
