@@ -6,31 +6,19 @@
 
 #include <memory>
 #include <sstream>
+#include <string>
+#include <utility>
 
 namespace {
 using namespace matnes;
 
 // Synthetic FME-7 board: every 8 KiB PRG bank is filled with its number; the
 // fixed bank runs a loop that starts an OAM DMA every ~1300 cycles.
+constexpr const char *oamLoop = "loop:\nDEX\nBNE loop\nLDA #$02\nSTA $4014\nJMP loop";
 struct Rig {
-    Rig() {
-        std::istringstream source(R"(
-.org $E000
-reset:
-    SEI
-    LDX #$FF
-    TXS
-loop:
-    DEX
-    BNE loop
-    LDA #$02
-    STA $4014
-    JMP loop
-nmi:
-    RTI
-.org $FFFA
-.word nmi, reset, nmi
-)");
+    explicit Rig(const char *loop = oamLoop) {
+        std::istringstream source(std::string(".org $E000\nreset:\nSEI\nLDX #$FF\nTXS\n") + loop +
+                                  "\nnmi:\nRTI\n.org $FFFA\n.word nmi, reset, nmi\n");
         const auto image = assembleProgram(source);
         cartrige::RomData rom;
         rom.header.flags6 = 0x50;
@@ -67,6 +55,30 @@ nmi:
     Apu2A03 *apu = nullptr;
     std::unique_ptr<Machine> machine;
 };
+// Counts reads of one address while the DMC DMA holds the CPU, for a program
+// that loops on reading it; returns {held cycles, reads during the hold}.
+std::pair<unsigned, unsigned> haltedReads(const char *loop, uint16_t watched, unsigned offset) {
+    struct Counter final : IBusObserver {
+        void onRead(uint16_t address, uint8_t) override { if (address == watched) ++reads; }
+        void onWrite(uint16_t, uint8_t) override {}
+        uint16_t watched = 0;
+        unsigned reads = 0;
+    };
+    Rig rig(loop);
+    rig.ticks(100 + offset);
+    rig.startSample(0x0f, 0x00, 0x00);
+    while (!rig.machine->dmcDmaActive()) rig.machine->tickCpuCycle();
+    Counter counter;
+    counter.watched = watched;
+    rig.machine->observeBus(&counter);
+    unsigned held = 0;
+    while (rig.machine->dmcDmaActive()) {
+        rig.machine->tickCpuCycle();
+        ++held;
+    }
+    rig.machine->observeBus(nullptr);
+    return {held, counter.reads};
+}
 } // namespace
 
 TEST_SUIT_BEGIN(DmcDma)
@@ -77,13 +89,19 @@ TEST_CASE("One-byte sample: one DMA of 3-4 held cycles, then status clears and I
     rig.startSample(0x8f, 0x00, 0x00); // IRQ on, rate 15; $C000, 1 byte.
     EXPECT_EQ(rig.apu->dmcBytesRemaining(), 1);
     EXPECT_EQ((rig.apu->peekStatus() & 0x10), 0x10);
-    rig.ticks(1); // The request is seen after this cycle's APU clock.
+    // The load fetch after an enable starts 2-3 cycles later (start delay).
+    unsigned delay = 0;
+    while (!rig.machine->dmcDmaActive() && delay < 10) {
+        rig.machine->tickCpuCycle();
+        ++delay;
+    }
+    EXPECT_TRUE(delay == 2 || delay == 3);
     unsigned held = 0;
     while (rig.machine->dmcDmaActive()) {
         rig.machine->tickCpuCycle();
         ++held;
     }
-    EXPECT_TRUE(held == 3 || held == 4); // The first ("load") fetch follows the CPU's $4015 write.
+    EXPECT_TRUE(held == 3 || held == 4);
     EXPECT_EQ(rig.machine->dmcDmaTransfers(), 1u);
     EXPECT_EQ(static_cast<unsigned>(rig.apu->dmcSampleBuffer().value()), 0x10u); // $C000: bank 0 at power-on.
     EXPECT_EQ(rig.apu->dmcBytesRemaining(), 0);
@@ -176,14 +194,39 @@ TEST_CASE("DMC during OAM DMA steals one get cycle and OAM realigns (+2 cycles)"
 TEST_CASE("A savestate taken mid DMC DMA replays identically") {
     Rig rig;
     rig.startSample(0x4f, 0x00, 0x02); // Looping 33-byte sample.
-    rig.ticks(1);
-    EXPECT_TRUE(rig.machine->dmcDmaActive());
+    while (!rig.machine->dmcDmaActive()) rig.machine->tickCpuCycle();
+    rig.ticks(1); // Inside the DMA: halted, dummy pending.
     const auto state = saveMachineState(*rig.machine);
     rig.ticks(30000);
     const auto expected = saveMachineState(*rig.machine);
     loadMachineState(*rig.machine, state);
     rig.ticks(30000);
     EXPECT_TRUE(saveMachineState(*rig.machine) == expected);
+}
+
+TEST_CASE("Halted CPU reads repeat during DMC DMA, except at $4016/$4017") {
+    // Regression for blargg dmc_dma_during_read4 (dma_2007_read, dma_4016_read):
+    // the DMA halts the CPU only on a read cycle, performs that read, and
+    // repeats it on every cycle it does not use the bus itself.
+    unsigned halted2007 = 0;
+    for (unsigned offset = 0; offset < 16; ++offset) {
+        const auto [held, reads] = haltedReads("loop: LDA $2007\nJMP loop", 0x2007, offset);
+        if (reads != 0) {
+            ++halted2007;
+            EXPECT_EQ(reads, held - 1); // Halt, dummy, alignment: all re-read $2007; the get reads $C000.
+        }
+    }
+    EXPECT_GT(halted2007, 0u);
+    unsigned halted4016 = 0;
+    for (unsigned offset = 0; offset < 16; ++offset) {
+        const auto [held, reads] = haltedReads("loop: LDA $4016\nJMP loop", 0x4016, offset);
+        (void)held;
+        if (reads != 0) {
+            ++halted4016;
+            EXPECT_EQ(reads, 1u); // Only the halt cycle reads the pad port.
+        }
+    }
+    EXPECT_GT(halted4016, 0u);
 }
 
 TEST_SUIT_END

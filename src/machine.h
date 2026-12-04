@@ -53,7 +53,7 @@ public:
     // Debugger write to internal RAM ($0000..1FFF), outside emulated time.
     bool pokeRam(uint16_t address, uint8_t value) { return _cpu.pokeRam(address, value); }
     std::optional<cpu::Cpu::InstructionTrace> instructionTrace() const {
-        if (_stallRemaining != 0 || _dma.phase != DmaPhase::Idle) return std::nullopt;
+        if (_stallRemaining != 0 || _dma.halted || ((_dma.sprite || _dma.dmc) && _dma.needHalt)) return std::nullopt;
         return _cpu.instructionTrace();
     }
     const cpu::Cpu &cpu() const { return _cpu; }
@@ -70,10 +70,10 @@ public:
     // Last page written to $4014 (stays after the transfer, for diagnostics).
     std::optional<uint8_t> pendingOamDmaPage() const { return _oamDma.page; }
     // True while OAM DMA holds the CPU (halt, alignment, 256 get/put pairs).
-    bool oamDmaActive() const { return _dma.phase != DmaPhase::Idle; }
-    uint64_t oamDmaTransfers() const { return _dma.transfers; }
-    bool dmcDmaActive() const { return _dmc.phase != DmcPhase::Idle; }
-    uint64_t dmcDmaTransfers() const { return _dmc.transfers; }
+    bool oamDmaActive() const { return _dma.sprite; }
+    uint64_t oamDmaTransfers() const { return _dma.oamTransfers; }
+    bool dmcDmaActive() const { return _dma.dmc; }
+    uint64_t dmcDmaTransfers() const { return _dma.dmcTransfers; }
     uint8_t openBus() const { return _cpu.openBus(); }
     // ST1: every component as a tagged section (CPU+RAM, machine clocks and
     // DMA, PPU, APU, mapper, controllers). Use saveMachineState/
@@ -94,31 +94,34 @@ private:
         std::optional<uint8_t> page;
         bool requested = false;
     };
-    enum class DmaPhase : uint8_t { Idle, Halt, Align, Get, Put };
-    struct OamDma {
-        DmaPhase phase = DmaPhase::Idle;
+    // OAM and DMC DMA after nesdev "DMA" (as in Mesen): a pending DMA halts
+    // the CPU only on a read cycle; that halt cycle performs the CPU's read.
+    // While halted, every cycle the DMA does not use the bus repeats the
+    // halted read (not for $4016/$4017). OAM: 256 get/put pairs, 513/514
+    // cycles. DMC: halt and dummy (OAM cycles count as them), then a get.
+    struct Dma {
+        bool halted = false;   // CPU held in the DMA loop.
+        bool needHalt = false;
+        bool needDummy = false;
+        bool sprite = false;   // OAM DMA pending or running.
+        bool dmc = false;      // DMC sample fetch pending or running.
+        bool skipDummyReads = false;
+        uint16_t haltAddress = 0;
+        uint16_t dmcAddress = 0;
         uint8_t page = 0;
-        uint16_t index = 0;
-        uint8_t latch = 0;
-        uint64_t transfers = 0;
+        uint16_t spriteCount = 0; // Get and put steps done, 0..512.
+        uint8_t spriteAddress = 0;
+        uint8_t value = 0;
+        uint64_t oamTransfers = 0;
+        uint64_t dmcTransfers = 0;
     };
-    void oamDmaCycle();
-    // E2 DMC sample DMA: halt, dummy, optional alignment, get (3-4 cycles);
-    // during OAM DMA it steals one get cycle and OAM realigns (+2 cycles).
-    enum class DmcPhase : uint8_t { Idle, Halt, Dummy, Align, Get };
-    struct DmcDma {
-        DmcPhase phase = DmcPhase::Idle;
-        uint16_t address = 0;
-        uint64_t transfers = 0;
-    };
-    bool dmcDmaCycle(bool getCycle, bool shared);
+    void dmaCycle(bool getCycle);
     std::unique_ptr<Cartridge> _cartridge;
     std::unique_ptr<IPpu> _ppu;
     std::unique_ptr<IApu> _apu;
     std::unique_ptr<IControllerPorts> _controllers;
     OamDmaRequest _oamDma;
-    OamDma _dma;
-    DmcDma _dmc;
+    Dma _dma;
     CpuIoMap _io;
     cpu::Cpu _cpu;
     MachineClocks _clocks;

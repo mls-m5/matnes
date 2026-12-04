@@ -118,6 +118,16 @@ public:
 
     [[nodiscard]] constexpr uint64_t cycles() const { return _cycles; }
 
+    // The bus access the next tick() would make, found by running a copy of
+    // this CPU against a probing bus: no side effects, nothing changes here.
+    // DMA uses it to halt only on read cycles and to repeat the halted read.
+    [[nodiscard]] std::optional<BusAccess> nextBusAccess() const {
+        Cpu probe = *this;
+        probe._bus.beginProbe();
+        probe.tick();
+        return probe._bus.probedAccess();
+    }
+
     // ST1 savestates: registers, the instruction micro-step, interrupt lines
     // and latches, cycle count, internal RAM and the open-bus latch.
     void saveState(StateWriter &out) const;
