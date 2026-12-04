@@ -145,7 +145,7 @@ void Apu2A03::Dmc::clockTimer() {
 }
 
 std::optional<uint16_t> Apu2A03::dmcDmaRequest() const {
-    if (_dmc.bufferFull || _dmc.bytesRemaining == 0) return std::nullopt;
+    if (_dmc.bufferFull || _dmc.bytesRemaining == 0 || _dmc.startDelay != 0) return std::nullopt;
     return _dmc.address;
 }
 
@@ -269,7 +269,13 @@ void Apu2A03::writeRegister(uint16_t address, uint8_t value) {
             }
         }
         if ((value & 0x10u) == 0) _dmc.bytesRemaining = 0;
-        else if (_dmc.bytesRemaining == 0) _dmc.restart();
+        else if (_dmc.bytesRemaining == 0) {
+            _dmc.restart();
+            // The first ("load") fetch after an enable waits 3 cycles after a
+            // write on an odd cycle and 2 after an even one (nesdev DMA, as
+            // Mesen's transfer start delay); blargg sprdma_and_dmc_dma.
+            if (!_dmc.bufferFull) _dmc.startDelay = static_cast<uint8_t>((_cycle & 1u) != 0 ? 3 : 2);
+        }
         _dmcIrq = false;
         break;
     }
@@ -358,6 +364,7 @@ void Apu2A03::clockFrameCounter() {
 }
 
 void Apu2A03::clockCpu() {
+    if (_dmc.startDelay != 0) --_dmc.startDelay;
     clockFrameCounter();
     _triangle.clockTimer();
     if ((_cycle & 1u) != 0) {
@@ -458,6 +465,7 @@ void Apu2A03::saveState(StateWriter &out) const {
     out.u16(_dmc.address);
     out.boolean(_dmc.bufferFull);
     out.u8(_dmc.buffer);
+    out.u8(_dmc.startDelay);
     out.boolean(_fiveStepMode);
     out.boolean(_irqInhibit);
     out.boolean(_frameIrq);
@@ -520,6 +528,7 @@ void Apu2A03::loadState(StateReader &in) {
     next._dmc.address = in.u16();
     next._dmc.bufferFull = in.boolean();
     next._dmc.buffer = in.u8();
+    next._dmc.startDelay = StateReader::bounded<uint8_t>(in.u8(), 3, "DMC start delay");
     next._fiveStepMode = in.boolean();
     next._irqInhibit = in.boolean();
     next._frameIrq = in.boolean();

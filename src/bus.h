@@ -39,6 +39,12 @@ public:
 //! A bus from the cpu to memory etc.
 //! The 2k register is built in to make the raw buss constexpr
 //! for testing
+// One CPU bus cycle as seen by a probe (see Bus::beginProbe).
+struct BusAccess {
+    uint16_t address = 0;
+    bool write = false;
+};
+
 class Bus {
 public:
     constexpr Bus() = default;
@@ -55,7 +61,19 @@ public:
         return true;
     }
 
+    // Probe mode, used on a throwaway copy of the CPU: accesses are recorded
+    // (the first one is kept), reads answer side-effect free, writes vanish.
+    constexpr void beginProbe() {
+        _probe = true;
+        _probed.reset();
+    }
+    constexpr std::optional<BusAccess> probedAccess() const { return _probed; }
+
     constexpr void write(uint16_t address, uint8_t value) {
+        if (_probe) {
+            if (!_probed) _probed = BusAccess{address, true};
+            return;
+        }
         if (_observer) _observer->onWrite(address, value);
         _openBus = value;
         if (address < _ram.size() * 4) {
@@ -74,6 +92,10 @@ public:
     // A read that nothing answers returns the last driven value (open bus).
     // Every completed read or write drives the bus.
     constexpr uint8_t read(uint16_t address) {
+        if (_probe) {
+            if (!_probed) _probed = BusAccess{address, false};
+            return peek(address).value_or(_openBus);
+        }
         uint8_t value = _openBus;
         if (address < _ram.size() * 4) {
             value = _ram.at(address % _ram.size());
@@ -131,6 +153,8 @@ private:
     std::array<uint8_t, 1024 * 2> _ram = {};
     std::array<IBusComponent *, 16> _components = {};
     size_t _nConnections = 0;
+    bool _probe = false;
+    std::optional<BusAccess> _probed;
 };
 
 } // namespace matnes

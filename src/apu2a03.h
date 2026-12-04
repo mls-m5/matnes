@@ -148,6 +148,7 @@ private:
         uint16_t address = 0;      // Next sample byte ($8000..FFFF).
         bool bufferFull = false;
         uint8_t buffer = 0;
+        uint8_t startDelay = 0;    // CPU cycles before a $4015 enable may fetch.
         void clockTimer();
         void restart() {
             address = static_cast<uint16_t>(0xc000u + sampleAddress * 64u);
