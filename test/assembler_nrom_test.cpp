@@ -113,4 +113,35 @@ TEST_CASE("CHR data can be included with .incbin inside the CHR segment") {
     EXPECT_EQ(static_cast<uint8_t>(rom.charRomData[0x102]), 3);
 }
 
+TEST_CASE("FME-7 layout: BANKn segments fill switchable banks, CODE the fixed last bank") {
+    const auto image = assemble(".segment \"BANK2\"\n.org $A000\ndata: .byte $22\n.org $BFFF\n.byte $2F\n"
+                                ".segment \"BANK0\"\n.org $8000\n.byte $00\n"
+                                ".segment \"CODE\"\n.org $E000\nreset: LDA data\n.org $FFFA\n.word reset, reset, reset\n",
+                                0xe000);
+    EXPECT_EQ(image.labels.at("DATA"), 0xa000);
+    const auto rom = buildFme7(image, Fme7Layout{64, std::string(2048, '\x11')});
+    EXPECT_EQ(rom.header.mapper(), 69u);
+    EXPECT_EQ(rom.progRomData.size(), 65536u);
+    EXPECT_EQ(static_cast<uint8_t>(rom.progRomData[2 * 8192]), 0x22);
+    EXPECT_EQ(static_cast<uint8_t>(rom.progRomData[2 * 8192 + 0x1fff]), 0x2f);
+    EXPECT_EQ(static_cast<uint8_t>(rom.progRomData[7 * 8192]), 0xad); // LDA abs in the fixed bank.
+    EXPECT_EQ(static_cast<uint8_t>(rom.progRomData[1 * 8192]), 0xff); // Unused bank padding.
+    EXPECT_EQ(rom.charRomData.size(), 8192u);
+    EXPECT_EQ(rom.header.chRomSize, 1);
+    const auto error = [](const std::string &text, unsigned kib, const std::string &chr) {
+        try { (void)buildFme7(assemble(text, 0xe000), Fme7Layout{kib, chr}); } catch (const std::invalid_argument &e) { return std::string(e.what()); }
+        return std::string("<none>");
+    };
+    const std::string tail = ".segment \"CODE\"\n.org $E000\nreset: NOP\n.org $FFFA\n.word reset, reset, reset\n";
+    EXPECT_TRUE(error(".segment \"BANK7\"\n.org $8000\n.byte 1\n" + tail, 64, std::string(1024, '\0')).find("does not exist") != std::string::npos);
+    EXPECT_TRUE(error(".segment \"BANK1\"\n.org $E000\n.byte 1\n" + tail, 64, std::string(1024, '\0')).find("switchable windows") != std::string::npos);
+    EXPECT_TRUE(error(".segment \"BANK1\"\n.org $8000\n.byte 1\n.org $A000\n.byte 2\n" + tail, 64, std::string(1024, '\0')).find("twice") != std::string::npos);
+    EXPECT_TRUE(error(".org $C000\n.byte 1\n" + tail, 64, std::string(1024, '\0')).find("fixed bank") != std::string::npos);
+    EXPECT_TRUE(error(tail, 48, std::string(1024, '\0')).find("power of two") != std::string::npos);
+    EXPECT_TRUE(error(tail, 64, std::string(1000, '\0')).find("whole KiB") != std::string::npos);
+    std::string message;
+    try { (void)assemble(".segment \"BANK64\"", 0); } catch (const std::invalid_argument &e) { message = e.what(); }
+    EXPECT_TRUE(message.find("BANK0..BANK63") != std::string::npos);
+}
+
 TEST_SUIT_END

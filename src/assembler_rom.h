@@ -23,6 +23,17 @@ struct NromLayout {
 constexpr uint16_t nromPrgStart(const NromLayout &layout) { return layout.prgKiB == 32 ? 0x8000 : 0xc000; }
 cartrige::RomData buildNrom(const AssemblyImage &image, const NromLayout &layout);
 
+// FME-7 (mapper 69) layout for test programs: PRG of `prgKiB` (16..512, a
+// power of two) in 8 KiB banks. `.segment "CODE"` must lie in $E000..FFFF and
+// becomes the fixed last bank; `.segment "BANKn"` (n < last) fills bank n at
+// whatever $8000..DFFF window its addresses use. CHR-ROM from `chrData`, a
+// whole number of 1 KiB banks up to 256 KiB, padded with zeros to 8 KiB units.
+struct Fme7Layout {
+    unsigned prgKiB = 128;
+    std::string chrData;
+};
+cartrige::RomData buildFme7(const AssemblyImage &image, const Fme7Layout &layout);
+
 // Fixed ASM3 profile: mapper 0, 16 KiB PRG at C000..FFFF, CHR-RAM (CHR-ROM
 // only if the program has a CHR segment). Same as buildNrom(image, {}).
 // All six vector bytes must be explicit, targeting emitted bytes before FFFA.

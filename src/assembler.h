@@ -29,6 +29,9 @@ struct AssemblyImage {
     // Bytes emitted after `.segment "CHR"`: a separate 8 KiB address space
     // $0000..1FFF for CHR-ROM (ASM5). Empty when the program has none.
     std::map<uint16_t, uint8_t> chr;
+    // `.segment "BANKn"`: switchable 8 KiB PRG banks for mapper layouts such
+    // as FME-7, keyed by bank number, each by CPU address ($8000..DFFF).
+    std::map<unsigned, std::map<uint16_t, uint8_t>> banks;
 };
 
 // Branch operands in the two-pass API are target addresses. Compute the

@@ -473,7 +473,7 @@ struct DataItem {
 };
 struct Row {
     enum class Kind { Instruction, Bytes, Words, Fill } kind = Kind::Instruction;
-    bool chr = false; // Emitted into the CHR segment.
+    int segment = -1; // CODE (-1), CHR (-2) or a PRG bank number.
     uint16_t address = 0;
     std::size_t length = 0;
     SourceLine where;
@@ -652,15 +652,27 @@ private:
             Parser parser(tokenize(end == std::string_view::npos ? std::string_view{} : text.substr(end)), _scope);
             if (directive == ".SEGMENT") {
                 const auto name = parser.string();
-                if (!name) throw std::invalid_argument(".segment expects \"CODE\" or \"CHR\"");
+                if (!name) throw std::invalid_argument(".segment expects \"CODE\", \"CHR\" or \"BANKn\"");
                 parser.finish();
                 const auto segment = normalize(*name);
-                if (segment != "CODE" && segment != "CHR") throw std::invalid_argument("unknown segment '" + *name + "'; use \"CODE\" or \"CHR\"");
-                const bool chr = segment == "CHR";
-                if (chr != _inChr) {
-                    std::swap(_address, _otherAddress);
-                    _inChr = chr;
-                    _capacity = chr ? 0x2000u : _codeCapacity;
+                int id = 0;
+                if (segment == "CODE") {
+                    id = codeSegment;
+                } else if (segment == "CHR") {
+                    id = chrSegment;
+                } else if (segment.rfind("BANK", 0) == 0 && segment.size() > 4 && segment.size() <= 6 &&
+                           segment.find_first_not_of("0123456789", 4) == std::string::npos) {
+                    id = std::stoi(segment.substr(4));
+                    if (id > 63) throw std::invalid_argument("bank segments are BANK0..BANK63");
+                } else {
+                    throw std::invalid_argument("unknown segment '" + *name + "'; use \"CODE\", \"CHR\" or \"BANKn\"");
+                }
+                if (id != _segment) {
+                    _segmentAddress[_segment] = _address;
+                    _segment = id;
+                    const auto found = _segmentAddress.find(id);
+                    _address = found != _segmentAddress.end() ? found->second : (id >= 0 ? 0x8000u : 0u);
+                    _capacity = id == chrSegment ? 0x2000u : (id == codeSegment ? _codeCapacity : 0x10000u);
                 }
                 return;
             }
@@ -668,7 +680,7 @@ private:
                 const auto value = requiredPassOne(parser.expression(), "origin");
                 parser.finish();
                 wordValue(value, "origin");
-                if (_inChr && value >= 0x2000) throw std::invalid_argument("CHR origin outside $0000..1FFF");
+                if (_segment == chrSegment && value >= 0x2000) throw std::invalid_argument("CHR origin outside $0000..1FFF");
                 if (output().contains(static_cast<uint16_t>(value))) {
                     throw std::invalid_argument("origin overlaps previously emitted address " + std::to_string(value));
                 }
@@ -749,7 +761,7 @@ private:
         }
         if (_address > _capacity || row.length > _capacity - _address) throw capacityError();
         row.address = static_cast<uint16_t>(_address);
-        row.chr = _inChr;
+        row.segment = _segment;
         for (std::size_t i = 0; i < row.length; ++i) {
             const auto target = static_cast<uint16_t>(_address + i);
             if (!output().emplace(target, 0).second) {
@@ -761,10 +773,15 @@ private:
     }
 
     std::invalid_argument capacityError() const {
-        if (_inChr) return std::invalid_argument("CHR segment exceeds 8 KiB ($0000..1FFF)");
+        if (_segment == chrSegment) return std::invalid_argument("CHR segment exceeds 8 KiB ($0000..1FFF)");
         return std::invalid_argument(_capacity == 2048 ? "program exceeds 2048-byte output" : "output exceeds 16-bit address space");
     }
-    std::map<uint16_t, uint8_t> &output() { return _inChr ? _image.chr : _image.bytes; }
+    std::map<uint16_t, uint8_t> &output() { return segmentBytes(_segment); }
+    std::map<uint16_t, uint8_t> &segmentBytes(int segment) {
+        if (segment == codeSegment) return _image.bytes;
+        if (segment == chrSegment) return _image.chr;
+        return _image.banks[static_cast<unsigned>(segment)];
+    }
 
     // Zero page only for operands whose value is known now without labels,
     // i.e. literals and constants defined earlier; a lone 3-4 digit hex
@@ -886,7 +903,7 @@ private:
         }
         }
         if (bytes.size() != row.length) throw std::logic_error("assembler pass length changed");
-        auto &target = row.chr ? _image.chr : _image.bytes;
+        auto &target = segmentBytes(row.segment);
         for (std::size_t i = 0; i < bytes.size(); ++i) {
             target.at(static_cast<uint16_t>(row.address + i)) = static_cast<uint8_t>(bytes[i]);
         }
@@ -895,8 +912,10 @@ private:
     unsigned _address;
     unsigned _capacity;
     unsigned _codeCapacity;
-    bool _inChr = false;
-    unsigned _otherAddress = 0; // Address counter of the inactive segment.
+    static constexpr int codeSegment = -1;
+    static constexpr int chrSegment = -2;
+    int _segment = codeSegment; // CODE, CHR or bank number.
+    std::map<int, unsigned> _segmentAddress; // Saved counters of inactive segments.
     std::string _scope;
     AssemblyImage _image;
     std::vector<Row> _rows;
