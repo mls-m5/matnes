@@ -269,8 +269,9 @@ event_game_over:
     JSR print_score
     JMP dbg_newline
 
-; Select: "STATUS E=ee L=ll BOLTS=bb SCORE=dddddd LAG=nn X=xxxx Y=yy", all
-; read from RAM, for replay tests.
+; Select: "STATUS E=ee L=ll BOLTS=bb SCORE=dddddd LAG=nn OVF=nn X=xxxx
+; Y=yy", all read from RAM, for replay tests (OVF: play frames with more than
+; 8 sprites on a line).
 event_status:
     LDA #<event_status_text
     LDX #>event_status_text
@@ -287,6 +288,11 @@ event_status:
     LDX #>event_lag_text
     JSR dbg_print
     LDA lag_frames
+    JSR dbg_hex
+    LDA #<event_ovf_text
+    LDX #>event_ovf_text
+    JSR dbg_print
+    LDA ovf_frames
     JSR dbg_hex
     JSR print_position
     JMP dbg_newline
@@ -470,6 +476,8 @@ event_status_text:
     .byte "STATUS", 0
 event_bolts_text:
     .byte " BOLTS=", 0
+event_ovf_text:
+    .byte " OVF=", 0
 event_lag_text:
     .byte " LAG=", 0
 event_hp_text:

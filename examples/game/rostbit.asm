@@ -119,6 +119,8 @@ draw_count = $9E
 end_score = $9F       ; End screen shows the score (1) or not (0).
 pw_letters = $A0      ; Password screen: four letters 0-25 ...
 pw_cursor = $A4       ; ... and the one being changed.
+ovf_frames = $A5      ; Play frames with more than 8 sprites on a line
+                      ; (PPU sprite overflow flag), for tests.
 
 cam_lo = $30
 cam_hi = $31
@@ -287,6 +289,14 @@ nmi:
     PHA
     TYA
     PHA
+    LDA state         ; Count play frames with a sprite overflow.
+    CMP #1
+    BNE @no_count
+    LDA PPUSTATUS     ; Bit 5: overflow in the frame just drawn.
+    AND #$20
+    BEQ @no_count
+    INC ovf_frames
+@no_count:
     LDA nmi_ready
     BNE @ready
     LDA state
