@@ -195,6 +195,8 @@ private:
     void catchUp();
     void stepDot();
     void renderVisibleSpan();
+    void renderLineTail();
+    void transferLineSprites();
     uint32_t _pendingDots = 0;
     uint8_t readVram(uint16_t address);
     void writeVram(uint16_t address, uint8_t value);
