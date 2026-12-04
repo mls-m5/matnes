@@ -26,6 +26,9 @@ struct AssemblyImage {
     std::map<std::string, uint16_t> labels;
     // `NAME = expression` constants after full resolution.
     std::map<std::string, int64_t> constants;
+    // Bytes emitted after `.segment "CHR"`: a separate 8 KiB address space
+    // $0000..1FFF for CHR-ROM (ASM5). Empty when the program has none.
+    std::map<uint16_t, uint8_t> chr;
 };
 
 // Branch operands in the two-pass API are target addresses. Compute the

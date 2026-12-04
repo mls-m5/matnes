@@ -473,6 +473,7 @@ struct DataItem {
 };
 struct Row {
     enum class Kind { Instruction, Bytes, Words, Fill } kind = Kind::Instruction;
+    bool chr = false; // Emitted into the CHR segment.
     uint16_t address = 0;
     std::size_t length = 0;
     SourceLine where;
@@ -490,7 +491,7 @@ struct Symbol {
 
 class ProgramAssembler {
 public:
-    ProgramAssembler(uint16_t origin, unsigned capacity) : _address(origin), _capacity(capacity) {}
+    ProgramAssembler(uint16_t origin, unsigned capacity) : _address(origin), _capacity(capacity), _codeCapacity(capacity) {}
 
     AssemblyImage run(std::istream &stream, std::optional<fs::path> sourcePath) {
         std::vector<SourceLine> lines;
@@ -649,11 +650,26 @@ private:
             const auto end = text.find_first_of(" \t\r\"");
             const auto directive = normalize(std::string(text.substr(0, end)));
             Parser parser(tokenize(end == std::string_view::npos ? std::string_view{} : text.substr(end)), _scope);
+            if (directive == ".SEGMENT") {
+                const auto name = parser.string();
+                if (!name) throw std::invalid_argument(".segment expects \"CODE\" or \"CHR\"");
+                parser.finish();
+                const auto segment = normalize(*name);
+                if (segment != "CODE" && segment != "CHR") throw std::invalid_argument("unknown segment '" + *name + "'; use \"CODE\" or \"CHR\"");
+                const bool chr = segment == "CHR";
+                if (chr != _inChr) {
+                    std::swap(_address, _otherAddress);
+                    _inChr = chr;
+                    _capacity = chr ? 0x2000u : _codeCapacity;
+                }
+                return;
+            }
             if (directive == ".ORG") {
                 const auto value = requiredPassOne(parser.expression(), "origin");
                 parser.finish();
                 wordValue(value, "origin");
-                if (_image.bytes.contains(static_cast<uint16_t>(value))) {
+                if (_inChr && value >= 0x2000) throw std::invalid_argument("CHR origin outside $0000..1FFF");
+                if (output().contains(static_cast<uint16_t>(value))) {
                     throw std::invalid_argument("origin overlaps previously emitted address " + std::to_string(value));
                 }
                 _address = static_cast<unsigned>(value);
@@ -733,9 +749,10 @@ private:
         }
         if (_address > _capacity || row.length > _capacity - _address) throw capacityError();
         row.address = static_cast<uint16_t>(_address);
+        row.chr = _inChr;
         for (std::size_t i = 0; i < row.length; ++i) {
             const auto target = static_cast<uint16_t>(_address + i);
-            if (!_image.bytes.emplace(target, 0).second) {
+            if (!output().emplace(target, 0).second) {
                 throw std::invalid_argument("output overlaps previously emitted address " + std::to_string(target));
             }
         }
@@ -744,8 +761,10 @@ private:
     }
 
     std::invalid_argument capacityError() const {
+        if (_inChr) return std::invalid_argument("CHR segment exceeds 8 KiB ($0000..1FFF)");
         return std::invalid_argument(_capacity == 2048 ? "program exceeds 2048-byte output" : "output exceeds 16-bit address space");
     }
+    std::map<uint16_t, uint8_t> &output() { return _inChr ? _image.chr : _image.bytes; }
 
     // Zero page only for operands whose value is known now without labels,
     // i.e. literals and constants defined earlier; a lone 3-4 digit hex
@@ -867,13 +886,17 @@ private:
         }
         }
         if (bytes.size() != row.length) throw std::logic_error("assembler pass length changed");
+        auto &target = row.chr ? _image.chr : _image.bytes;
         for (std::size_t i = 0; i < bytes.size(); ++i) {
-            _image.bytes.at(static_cast<uint16_t>(row.address + i)) = static_cast<uint8_t>(bytes[i]);
+            target.at(static_cast<uint16_t>(row.address + i)) = static_cast<uint8_t>(bytes[i]);
         }
     }
 
     unsigned _address;
     unsigned _capacity;
+    unsigned _codeCapacity;
+    bool _inChr = false;
+    unsigned _otherAddress = 0; // Address counter of the inactive segment.
     std::string _scope;
     AssemblyImage _image;
     std::vector<Row> _rows;
