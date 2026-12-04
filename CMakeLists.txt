@@ -41,6 +41,7 @@ add_library(matnes_core STATIC
     src/mapper_mmc1.cpp
     src/mapper_discrete.cpp
     src/mapper_mmc3.cpp
+    src/sunsoft5b.cpp
     src/apu2a03.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
@@ -204,6 +205,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper_mmc1
             mapper_discrete
             mapper_mmc3
+            sunsoft5b
             board_profile
             nes2_header
             apu2a03

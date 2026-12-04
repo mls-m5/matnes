@@ -17,7 +17,8 @@ constexpr std::array<std::array<uint8_t, 4>, 4> ciramPages = {{
 }};
 }
 
-Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _rom(rom) {
+Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize, bool sunsoft5b) : _rom(rom) {
+    if (sunsoft5b) _audio = std::make_unique<Sunsoft5bAudio>();
     if (prgRamSize % prgRamBankSize != 0 || prgRamSize > 64 * prgRamBankSize) {
         throw std::runtime_error("FME-7 work RAM must be whole 8 KiB banks, at most 512 KiB");
     }
@@ -54,8 +55,11 @@ bool Fme7Mapper::write(uint16_t address, uint8_t value) {
         _command = static_cast<uint8_t>(value & 0x0fu);
     } else if (address < 0xc000) {
         writeParameter(value);
+    } else if (_audio) {
+        if (address < 0xe000) _audio->writeSelect(value);
+        else _audio->writeData(value);
     }
-    return true; // $C000..FFFF (5B audio ports) are not decoded by FME-7.
+    return true; // On a plain FME-7 the 5B audio ports $C000..FFFF are not decoded.
 }
 
 void Fme7Mapper::writeParameter(uint8_t value) {
@@ -141,10 +145,12 @@ std::string Fme7Mapper::describeState() const {
     out << " CIRAM " << mirroring[_mirroring & 3u] << " IRQ $" << std::hex << std::uppercase << std::setw(4)
         << std::setfill('0') << _counter << std::dec << (_counterEnabled ? " count" : " stop")
         << (_irqEnabled ? " irq-on" : " irq-off") << (_irqPending ? " PENDING" : "");
+    if (_audio) out << ' ' << _audio->describe();
     return out.str();
 }
 
 void Fme7Mapper::clockCpu() {
+    if (_audio) _audio->clockCpu();
     if (!_counterEnabled) return;
     if (_counter == 0 && _irqEnabled) _irqPending = true;
     --_counter; // uint16_t wraps 0000 -> FFFF.
@@ -166,6 +172,7 @@ void Fme7Mapper::saveState(StateWriter &out) const {
     out.boolean(_counterEnabled);
     out.boolean(_irqEnabled);
     out.boolean(_irqPending);
+    if (_audio) _audio->saveState(out); // 5B boards only: FME-7 states keep their format.
 }
 
 void Fme7Mapper::loadState(StateReader &in) {
@@ -193,6 +200,11 @@ void Fme7Mapper::loadState(StateReader &in) {
     const bool counterEnabled = in.boolean();
     const bool irqEnabled = in.boolean();
     const bool irqPending = in.boolean();
+    std::unique_ptr<Sunsoft5bAudio> audio;
+    if (_audio) {
+        audio = std::make_unique<Sunsoft5bAudio>(*_audio);
+        audio->loadState(in);
+    }
     _prgRam = std::move(prgRam);
     _chrRam = std::move(chrRam);
     _command = command;
@@ -207,5 +219,6 @@ void Fme7Mapper::loadState(StateReader &in) {
     _counterEnabled = counterEnabled;
     _irqEnabled = irqEnabled;
     _irqPending = irqPending;
+    if (audio) _audio = std::move(audio);
 }
 } // namespace matnes

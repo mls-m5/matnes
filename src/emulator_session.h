@@ -241,8 +241,9 @@ private:
     struct AudioTap final : ICycleListener {
         const Apu2A03 *apu = nullptr;
         audio::PcmGenerator *pcm = nullptr;
+        const Cartridge *expansion = nullptr; // Set only for boards with expansion audio.
         audio::ApuMixer mixer;
-        void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu)); }
+        void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu) + (expansion ? expansion->expansionAudio() : 0.0f)); }
     };
     unsigned _sampleRate = 0;
     std::unique_ptr<audio::PcmGenerator> _audio;

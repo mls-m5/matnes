@@ -91,9 +91,7 @@ Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile>
     case BoardType::Cnrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Cnrom); break;
     case BoardType::Axrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Axrom); break;
     case BoardType::Mmc3: _mapper = std::make_unique<Mmc3Mapper>(_rom, _profile->prgRamSize); break;
-    case BoardType::Sunsoft5b:
-        throw std::runtime_error("Sunsoft 5B expansion audio is not implemented (roadmap E3); "
-                                 "refusing to run a 5B board with silently missing sound");
+    case BoardType::Sunsoft5b: _mapper = std::make_unique<Fme7Mapper>(_rom, _profile->prgRamSize, true); break;
     }
 }
 Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)

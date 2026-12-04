@@ -8,7 +8,7 @@
 | 3 | CNROM | `src/mapper_discrete.*` | 8 KiB CHR switch. |
 | 4 | MMC3 (TxROM) | `src/mapper_mmc3.*` | MMC3C IRQ (see below). Work RAM protect bits ignored (nesdev advice for mapper 4). No four-screen boards yet. |
 | 7 | AxROM | `src/mapper_discrete.*` | 32 KiB switch, one-screen CIRAM page from bit 4. |
-| 69 | Sunsoft FME-7 | `src/mapper69.*` | Needs a known dump or `--board fme7` (5B shares the number). |
+| 69 | Sunsoft FME-7 / 5B | `src/mapper69.*`, `src/sunsoft5b.*` | Needs a known dump or `--board fme7` / `--board 5b` (they share the number). The 5B adds the PSG at `$C000`/`$E000` (see [audio](audio.md#sunsoft-5b-e3)); Gimmick! (Japan) is a known 5B dump. |
 
 Mappers 0-7 load from the header alone: region from an NES 2.0 header or
 a known-dump CRC (Mega Man 2 Europe is PAL), otherwise NTSC. `--board`
