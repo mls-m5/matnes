@@ -41,6 +41,8 @@ add_library(matnes_core STATIC
     src/mapper_mmc1.cpp
     src/mapper_discrete.cpp
     src/mapper_mmc3.cpp
+    src/mapper_mmc2.cpp
+    src/mapper_vrc24.cpp
     src/sunsoft5b.cpp
     src/save_ram.cpp
     src/apu2a03.cpp
@@ -227,6 +229,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper_mmc1
             mapper_discrete
             mapper_mmc3
+            mapper_mmc2
+            mapper_vrc24
             sunsoft5b
             save_ram
             board_profile
