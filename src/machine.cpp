@@ -5,7 +5,7 @@
 #include <utility>
 
 namespace matnes {
-Machine::Machine(cartrige::RomData rom, Region region)
+Machine::Machine(cartrige::RomData rom, std::optional<Region> region)
     : Machine(std::make_unique<Cartridge>(std::move(rom)), std::make_unique<PpuClockCounter>(),
               std::make_unique<ApuClockCounter>(), nullptr, region) {}
 
@@ -14,17 +14,23 @@ template <typename T> T &required(const std::unique_ptr<T> &device) {
     if (!device) throw std::invalid_argument("Machine requires cartridge, PPU clock and APU clock");
     return *device;
 }
+Region machineRegion(const Cartridge &cartridge, std::optional<Region> explicitRegion) {
+    if (explicitRegion) return *explicitRegion;
+    if (cartridge.profile()) return cartridge.profile()->region;
+    return Region::Ntsc;
+}
 std::unique_ptr<IControllerPorts> orDefault(std::unique_ptr<IControllerPorts> controllers) {
     return controllers ? std::move(controllers) : std::make_unique<ControllerPortsCounter>();
 }
 }
 
 Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
-                 std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers, Region region)
+                 std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers,
+                 std::optional<Region> region)
     : _cartridge(std::move(cartridge)), _ppu(std::move(ppu)), _apu(std::move(apu)),
       _controllers(orDefault(std::move(controllers))),
       _io(required(_cartridge), required(_ppu), required(_apu), *_controllers, _oamDma),
-      _timing(timingFor(region)) {
+      _timing(timingFor(machineRegion(*_cartridge, region))) {
     // RAM stays inside Bus; every other CPU address is decoded by _io.
     if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
     _cpu.beginColdStart();

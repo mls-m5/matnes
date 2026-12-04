@@ -41,7 +41,6 @@ static_assert(palTiming.scanlines == 312 && !palTiming.oddFrameSkip);
 static_assert(ntscTiming.apuTables.noisePeriods[15] == 4068 && palTiming.apuTables.noisePeriods[15] == 3778);
 static_assert(ntscTiming.apuTables.dmcRates[0] == 428 && palTiming.apuTables.dmcRates[0] == 398);
 static_assert(&timingFor(Region::Pal) == &palTiming && &timingFor(Region::Ntsc) == &ntscTiming);
-static_assert(parseRegion("pal") == Region::Pal && parseRegion("ntsc") == Region::Ntsc && !parseRegion("PAL"));
 static_assert(cpuCyclesForMilliseconds(ntscTiming, 1000) == 1'789'773);
 static_assert(cpuCyclesForMilliseconds(palTiming, 1000) == 1'662'608);
 
@@ -93,7 +92,10 @@ private:
 uint64_t irqDelay(Region region) {
     const Machine *pointer = nullptr;
     EnableWrite observer(pointer);
-    Machine machine(fme7CounterProgram(), region);
+    // Synthetic mapper 69 dumps are unknown boards: give an explicit FME-7 profile.
+    Machine machine(std::make_unique<Cartridge>(fme7CounterProgram(), ExplicitProfile{BoardType::Fme7, region}),
+                    std::make_unique<PpuClockCounter>(), std::make_unique<ApuClockCounter>());
+    if (machine.timing().region != region) return 0;
     pointer = &machine;
     machine.observeBus(&observer);
     for (unsigned i = 0; i < 200; ++i) {
@@ -150,6 +152,19 @@ TEST_CASE("Mapper IRQ after N CPU cycles stays N in both regions") {
     const uint64_t pal = irqDelay(Region::Pal);
     EXPECT_EQ(ntsc, 0x11u); // Counter $0010: 16 decrements, then the 0000 -> FFFF wrap.
     EXPECT_EQ(pal, ntsc);
+}
+
+TEST_CASE("Machine takes the board profile's region unless given one explicitly") {
+    auto pal = std::make_unique<Cartridge>(nromLoop(), ExplicitProfile{BoardType::Nrom, Region::Pal});
+    Machine fromProfile(std::move(pal), std::make_unique<PpuClockCounter>(), std::make_unique<ApuClockCounter>());
+    EXPECT_TRUE(fromProfile.timing().region == Region::Pal);
+    EXPECT_EQ(fromProfile.clocks().ppuDots, 22u);
+    auto alsoPal = std::make_unique<Cartridge>(nromLoop(), ExplicitProfile{BoardType::Nrom, Region::Pal});
+    Machine overridden(std::move(alsoPal), std::make_unique<PpuClockCounter>(), std::make_unique<ApuClockCounter>(),
+                       nullptr, Region::Ntsc);
+    EXPECT_TRUE(overridden.timing().region == Region::Ntsc);
+    Machine header(nromLoop()); // Header-only NROM profile: NTSC.
+    EXPECT_TRUE(header.timing().region == Region::Ntsc);
 }
 
 TEST_CASE("Blargg reset delay follows the machine's CPU clock") {

@@ -6,6 +6,7 @@
 #include <emscripten/html5_webgl.h>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -80,7 +81,7 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_draw_screen(int width, int height) {
     }
 }
 
-// region: 0 = NTSC, 1 = PAL. The page passes the user's explicit choice.
+// region: 0 = from the board profile, 1 = NTSC, 2 = PAL (explicit override).
 EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned region) {
     machine.reset();
     error.clear();
@@ -88,14 +89,16 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned r
         error = "Invalid ROM file size";
         return 0;
     }
-    if (region > 1) {
+    if (region > 2) {
         error = "Invalid region";
         return 0;
     }
     try {
         std::istringstream input(std::string(data, size), std::ios::binary);
-        machine = std::make_unique<matnes::Machine>(matnes::cartrige::loadRom(input),
-                                                    region == 1 ? matnes::Region::Pal : matnes::Region::Ntsc);
+        std::optional<matnes::Region> chosen;
+        if (region == 1) chosen = matnes::Region::Ntsc;
+        if (region == 2) chosen = matnes::Region::Pal;
+        machine = std::make_unique<matnes::Machine>(matnes::cartrige::loadRom(input), chosen);
         return 1;
     }
     catch (const std::exception &e) {
@@ -132,6 +135,7 @@ EMSCRIPTEN_KEEPALIVE unsigned matnes_read_ram(unsigned address) {
     return machine && address < 0x800 ? machine->peek(address).value_or(0) : 0;
 }
 
+// Region the loaded machine runs: 0 = NTSC, 1 = PAL, -1 = nothing loaded.
 EMSCRIPTEN_KEEPALIVE int matnes_region() {
     if (!machine) return -1;
     return machine->timing().region == matnes::Region::Pal ? 1 : 0;

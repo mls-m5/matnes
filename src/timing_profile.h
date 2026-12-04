@@ -1,14 +1,13 @@
 #pragma once
 
+#include "board_profile.h"
+
 #include <array>
 #include <cstdint>
-#include <optional>
-#include <string_view>
 
 namespace matnes {
-// Region is a property of the machine (the console), not of the mapper.
-// Board/ROM detection lives in the board profile (B5); Machine takes the result.
-enum class Region : uint8_t { Ntsc, Pal };
+// Region (board_profile.h) is a property of the machine clock, not of the
+// mapper. Detection lives in the board profile (B5); Machine takes the result.
 
 // Per-region APU constants in CPU cycles, from nesdev "APU Noise", "APU DMC"
 // and "APU Frame Counter". Not consumed yet: the APU is E1/E2.
@@ -50,13 +49,6 @@ inline constexpr TimingProfile palTiming{
 
 constexpr const TimingProfile &timingFor(Region region) {
     return region == Region::Pal ? palTiming : ntscTiming;
-}
-
-constexpr std::string_view regionName(Region region) { return region == Region::Pal ? "pal" : "ntsc"; }
-constexpr std::optional<Region> parseRegion(std::string_view name) {
-    if (name == "ntsc") return Region::Ntsc;
-    if (name == "pal") return Region::Pal;
-    return std::nullopt;
 }
 
 // Smallest whole number of CPU cycles lasting at least `milliseconds`.

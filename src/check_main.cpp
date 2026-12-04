@@ -1,10 +1,10 @@
 #include "diagnostics.h"
+#include "board_profile.h"
 
 #include <charconv>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -52,7 +52,8 @@ int main(int argc, char **argv) {
     try {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
-                                        "[--region ntsc|pal] [--instructions N | --reference PATH --test-mode nestest]");
+                                        "[--instructions N | --reference PATH --test-mode nestest] "
+                                        "[--board nrom|fme7|5b --region ntsc|pal [--prg-ram-kib N]]");
         }
         const std::string_view command(argv[1]);
         std::string_view romPath;
@@ -61,7 +62,9 @@ int main(int argc, char **argv) {
         uint64_t maxCycles = 0;
         uint64_t instructions = 3;
         bool haveInstructions = false;
+        std::optional<matnes::BoardType> board;
         std::optional<matnes::Region> region;
+        std::optional<uint64_t> prgRamKiB;
         for (int i = 2; i < argc; i += 2) {
             if (i + 1 == argc) {
                 throw std::invalid_argument("missing option value");
@@ -76,12 +79,22 @@ int main(int argc, char **argv) {
                 referencePath = value;
             } else if (option == "--test-mode" && testMode.empty()) {
                 testMode = value;
-            } else if (option == "--region" && !region) {
-                region = matnes::parseRegion(value);
-                if (!region) throw std::invalid_argument("--region must be ntsc or pal");
             } else if (option == "--instructions" && !haveInstructions) {
                 instructions = positiveNumber(value);
                 haveInstructions = true;
+            } else if (option == "--board" && !board) {
+                board = matnes::parseBoardType(value);
+                if (!board) throw std::invalid_argument("--board must be nrom, fme7 or 5b");
+            } else if (option == "--region" && !region) {
+                region = matnes::parseRegion(value);
+                if (!region) throw std::invalid_argument("--region must be ntsc or pal");
+            } else if (option == "--prg-ram-kib" && !prgRamKiB) {
+                uint64_t kib = 0;
+                const auto result = std::from_chars(value.data(), value.data() + value.size(), kib);
+                if (result.ec != std::errc{} || result.ptr != value.data() + value.size() || kib > 512) {
+                    throw std::invalid_argument("--prg-ram-kib must be a decimal KiB count up to 512");
+                }
+                prgRamKiB = kib;
             } else {
                 throw std::invalid_argument("unknown or repeated option: " + std::string(option));
             }
@@ -96,14 +109,24 @@ int main(int argc, char **argv) {
             (referencePath.empty() && !testMode.empty())) {
             throw std::invalid_argument("reference comparison requires --test-mode nestest and no --instructions");
         }
+        if (board.has_value() != region.has_value() || (prgRamKiB && !board)) {
+            throw std::invalid_argument("an explicit board profile needs both --board and --region");
+        }
         if (testMode == "nestest" && region && *region != matnes::Region::Ntsc) {
             throw std::invalid_argument("the nestest reference log is NTSC");
         }
-        // Without --region this diagnostic tool runs NTSC; board-profile
-        // detection of known dumps (B5) is not applied here.
-        const auto chosen = region.value_or(matnes::Region::Ntsc);
-        matnes::Machine machine(matnes::cartrige::loadRom(std::string(romPath)), chosen);
-        std::cerr << "region=" << matnes::regionName(chosen) << (region ? " (explicit)" : " (default)") << '\n';
+        auto rom = matnes::cartrige::loadRom(std::string(romPath));
+        std::unique_ptr<matnes::Cartridge> cartridge;
+        if (board) {
+            matnes::ExplicitProfile chosen{*board, *region};
+            if (prgRamKiB) chosen.prgRamSize = static_cast<std::size_t>(*prgRamKiB) * 1024;
+            cartridge = std::make_unique<matnes::Cartridge>(std::move(rom), chosen);
+        } else {
+            cartridge = std::make_unique<matnes::Cartridge>(std::move(rom));
+        }
+        std::cerr << "Loaded " << matnes::describeBoard(*cartridge->profile(), cartridge->rom()) << '\n';
+        matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::PpuClockCounter>(),
+                                std::make_unique<matnes::ApuClockCounter>());
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};

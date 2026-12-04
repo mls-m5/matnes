@@ -18,12 +18,13 @@ struct MachineClocks {
 // counting doubles until real PPU/APU implementations replace those interfaces.
 class Machine {
 public:
-    // Region comes from the caller (board profile or an explicit user choice);
-    // Machine never guesses it from the ROM.
-    explicit Machine(cartrige::RomData rom, Region region = Region::Ntsc);
+    // Region: an explicit argument wins; otherwise the cartridge's board
+    // profile (B5: known dump or explicit profile); without a profile, NTSC.
+    // Machine never derives the region from the ROM by itself.
+    explicit Machine(cartrige::RomData rom, std::optional<Region> region = std::nullopt);
     Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu,
             std::unique_ptr<IApu> apu, std::unique_ptr<IControllerPorts> controllers = nullptr,
-            Region region = Region::Ntsc);
+            std::optional<Region> region = std::nullopt);
     Machine(const Machine &) = delete;
     Machine &operator=(const Machine &) = delete;
     Machine(Machine &&) = delete;

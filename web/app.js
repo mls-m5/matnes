@@ -63,7 +63,7 @@ async function loadRom(name, readBytes, isExample = false) {
         if (!address) throw new Error("Inte tillräckligt med minne.");
         try {
             wasm.HEAPU8.set(bytes, address);
-            const region = regionSelect.value === "pal" ? 1 : 0;
+            const region = {auto: 0, ntsc: 1, pal: 2}[regionSelect.value] ?? 0;
             loaded = wasm._matnes_load(address, bytes.length, region) === 1;
         } finally {
             wasm._free(address);

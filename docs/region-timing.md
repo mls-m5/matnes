@@ -17,11 +17,18 @@ Källa: nesdev [Cycle reference chart](https://www.nesdev.org/wiki/Cycle_referen
 APU-tabellerna kommer från nesdev:s APU Noise, APU DMC och APU Frame Counter.
 De används inte förrän i E1/E2 och verifieras med APU-testerna där.
 
-Regionen är en egenskap hos **maskinen**, inte hos mappern. `Machine` tar den
-som argument: `Machine(rom, Region::Pal)` respektive den fulla konstruktorn med
-`region` sist. Utan argument blir det NTSC. Maskinen gissar aldrig regionen
-från ROM:en. Hashvalet för kända dumpningar (`A713DD30` → PAL, `03EC46AF` →
-NTSC) hör till B5:s kortprofil, som anger regionen till maskinen.
+Regionen är en egenskap hos **maskinen**, inte hos mappern. Typen `Region`
+definieras i B5:s `board_profile.h`. `Machine` väljer klocka i den här ordningen:
+
+1. Ett explicit argument: `Machine(rom, Region::Pal)` eller den fulla
+   konstruktorns sista parameter.
+2. Annars kassettens kortprofil (B5). Den kan komma från en känd PRG+CHR-hash
+   (`A713DD30` → PAL, `03EC46AF` → NTSC), från en explicit profil eller från
+   headern.
+3. Utan profil (injicerad testmapper): NTSC.
+
+Maskinen härleder aldrig själv regionen ur ROM-data. Hashtabellen finns bara
+i kortprofilen.
 
 ## Heltalsklockning
 
@@ -38,13 +45,16 @@ efter fler dots.
 
 ## Val av region
 
-- `matnes-check trace|blargg ... --region ntsc|pal`. Standard är NTSC, och vald
-  region skrivs ut som `region=pal (explicit)` eller `region=ntsc (default)`.
-  Okänt värde eller upprepad flagga ger exitkod 1. nestest-referensen är NTSC
-  och vägrar `--region pal`.
-- Webben har en regionväljare som gäller nästa ROM som öppnas.
-  `matnes_load(data, size, region)` tar 0 = NTSC och 1 = PAL. Andra värden ger
-  ett fel. `matnes_region()` rapporterar maskinens region.
+- `matnes-check`: B5:s `--board nrom|fme7|5b --region ntsc|pal` ger en
+  explicit profil, och maskinen klockas efter profilens region. Laddningsraden
+  (`Loaded board=... region=pal ...`) visar vad som valdes. nestest-referensen
+  är NTSC och vägrar `--region pal`.
+- Webben har en regionväljare som gäller nästa ROM som öppnas. Förvalet är
+  *Automatisk (kortprofil)*; NTSC och PAL skriver över profilens region.
+  `matnes_load(data, size, choice)` tar 0 = auto, 1 = NTSC och 2 = PAL; andra
+  värden ger fel. `matnes_region()` returnerar 0 för NTSC, 1 för PAL och −1 om
+  inget är laddat. En okänd mapper 69-dump ger B5:s fel; kortval på webben är
+  inte en del av B6.
 - Blarggs fördröjda reset använder maskinens CPU-klocka: minst 100 ms blir
   178978 NTSC-cykler och 166261 PAL-cykler.
 
@@ -62,22 +72,23 @@ efter fler dots.
     APU-klockor.
   - Fasen bevaras genom en stall.
   - NTSC förblir exakt 3:1, även genom en stall.
-- Riktig FME-7 (`Fme7Mapper`) med räknare `$0010`: IRQ-linjen går hög 17
+- Regionen hämtas ur en explicit PAL-profil. Ett explicit maskinargument
+  vinner över profilen, och en NROM med bara header blir NTSC.
+- Riktig FME-7 (`Fme7Mapper`, explicit FME-7-profil) med räknare `$0010`: IRQ-linjen går hög 17
   CPU-cykler efter den aktiverande `D`-skrivningen, både i NTSC och PAL.
 - Blarggs resetfördröjning för båda regionerna.
 
-`test/check_cli.cmake` kör CLI:t:
-- Röktestet med `--region pal` ger samma CPU-resultat (`$0010=$42` efter 5 cykler).
-- Standardregionen rapporteras.
-- Felaktiga regionflaggor avvisas.
+`test/check_cli.cmake`:
+- `--board nrom --region pal` ger samma CPU-resultat (`$0010=$42` efter 5 cykler).
+- nestest med PAL avvisas.
 
-Pages-arbetsflödets Node-test laddar exempel-ROM:en i båda regionerna och
-avvisar region 2.
+Pages-arbetsflödets Node-test laddar exempel-ROM:en med auto, NTSC och PAL
+och avvisar val 3.
 
 Verifierat 2026-12-04:
-- CTest 20/20 i huvudlös Debug och i strikt bygge, utan nya varningar i
+- CTest 21/21 i huvudlös Debug och i strikt bygge, utan nya varningar i
   ändrade filer.
 - A5 oförändrad: nestest 5003 rader och 14572 cykler, och alla 16
-  Blargg-deltester med samma cykeltal. Alla 16 passerar även med `--region pal`.
+  Blargg-deltester med samma cykeltal. Alla 16 passerar även med `--board nrom --region pal`.
 - WASM-webbygget, Pages-rökskriptet lokalt och den samlade WASM-testsviten
   (18 sviter) passerar.
