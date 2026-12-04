@@ -66,6 +66,42 @@ headless with `SDL_VIDEODRIVER=offscreen`:
 
 ## Web
 
+**Page layout (owner feedback, 2026-12-04).** The page is kept simple: the NES
+screen in the middle with four buttons under it (Pause, Reset, Fullscreen,
+Menu), a one-line status, a large drop zone ("Drop a .nes file here or click
+to choose") and the list "Your ROMs". Everything else is in the **menu
+drawer** (Menu button or `Esc`) in collapsible sections: Programs, States and
+recordings, Picture and sprites (picture rate, scaling, run-ahead, sprite
+limit), Buttons, Help, and Info and debugger (performance line, ROM
+description, debug panel switch). Choosing a program closes the drawer. A
+`.nes` file can be dropped anywhere on the page. On phone widths (< 600 px)
+the buttons form a 2×2 grid, the drawer covers the screen, and scaling
+defaults to "fill" (integer steps would leave a small picture).
+
+**Your ROMs.** Every opened file that parses as iNES is kept in the browser's
+**IndexedDB** (database `matnes`, store `roms`, keyed by the PRG+CHR CRC, so a
+file is kept once) and listed on the next visit, newest first, with a Remove
+button each. IndexedDB instead of localStorage because ROMs are 40 KiB–1 MiB
+of binary data, and localStorage only holds a few MiB of strings (base64 would
+fit only a handful). Files whose mapper is not implemented yet are kept too,
+so they work once the mapper exists. Nothing is ever uploaded. If IndexedDB is
+unavailable (some private modes) the list is simply hidden.
+
+**Load errors.** A ROM that does not start shows a box over the screen with
+the reason, for example "Could not start Mega Man 2.nes: Unsupported mapper 1
+(MMC1); ...", and the machine stays stopped instead of falling back to the
+demo. The page adds common mapper names (MMC1, UxROM, CNROM, MMC3, AxROM, ...)
+to the core's message. `OK` or `Esc` closes the box.
+
+**Browser check.** `tools/web-browser-check.cjs SITE OUT SMOKE.nes` drives a
+real headless Chromium (Playwright; `MATNES_PLAYWRIGHT`/`MATNES_CHROMIUM`
+choose the module and binary). It covers the menu, the mapper-1 message (a
+generated empty header), a dropped ROM, "Your ROMs" over a reload and Remove,
+no sideways scrolling at 390 px, and no page errors. It writes screenshots
+(desktop, menu, error, ROM list, phone, phone menu) to OUT. It is not in CI,
+since CI has no browser runtime set up. Run here 2026-12-04 with the shared
+`/pis/tools/browser` Chromium (SwiftShader WebGL2): passed.
+
 - WEBBDEMO program menu: the page loads WASM and starts **Rostbit** at once.
   A row of buttons (`#program-list`) chooses between Rostbit and the TROM
   programs (controller, palette, background, scroll, sprites, sprite0, apu,
@@ -106,8 +142,7 @@ The Pages smoke script (Node, without WebGL):
 - The demo in 60 Hz and PAL: a non-empty picture after 20 pictures. When B is held for 30
   pictures the sprite moves from 120 to 148–151 (C4 through the web API).
 
-Not verified in a real browser here: the local Playwright Chromium
-lacks system libraries (`libnspr4` etc.). The WebGL part is the same as before D1.
+In a real browser: see the browser check under "Web" above.
 
 ## Tests
 
@@ -295,8 +330,8 @@ Integer scaling with black borders is the default, and "fill" is an option (save
 **Web theme:** dark page, retro-style panels and buttons, and the font
 `web/matnes-pixel.ttf`. The font is the project's own (CC0) and is built by
 `tools/make_pixel_font.py` from the same 5×7 glyphs as native, plus ÅÄÖ and
-others. No external CDNs are used. The settings panel has fullscreen, scaling,
-sprite limit and the button table.
+others. No external CDNs are used. The menu drawer has scaling, the
+sprite limit and the button table; Fullscreen is always visible.
 
 **Sprite limit:** off by default in the frontends, so all sprites are drawn without
 flicker. Sprite evaluation, the overflow flag with the diagonal bug,
@@ -311,10 +346,9 @@ the limit off while `$2002` overflow and sprite-0 hit are unchanged.
 **Build type and speed warning:** without a build type the build is Release. `--version`
 and the menu show the build type. If the speed is below 0.98 for at least 2 s,
 "Emulation cannot keep up (Debug build?) X ms per picture" is shown at the top of
-the game picture, in the title, in the pause menu and on stderr. On the web it is shown in
-the status bar.
+the game picture, in the title, in the pause menu and on stderr. On the web it is shown under
+the screen.
 
 **Not tried:** the native window and the web page with a real display, keyboard
-and controller, since the environment lacks a display and a browser. The web font
-has been checked structurally (checksums, cmap, glyphs) but not rendered in
-a browser.
+and controller. The web page, its font and the WebGL2 picture have been rendered in
+headless Chromium (see the browser check above), but not on real hardware.
