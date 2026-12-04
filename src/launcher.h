@@ -13,8 +13,10 @@
 // feeds MenuInput from its controllers and acts on the returned command.
 namespace matnes::launcher {
 
-// *.nes files (any case) directly in each directory and one level below
-// (USB sticks mounted as /media/USER/STICK/...), sorted by name, no duplicates.
+// *.nes and *.zip files (any case) directly in each directory and one level
+// below (USB sticks mounted as /media/USER/STICK/...), sorted by name, no
+// duplicates. A zip with several .nes files gives one ARCHIVE.zip/ENTRY.nes
+// path per entry (rom_file.h reads those).
 std::vector<std::filesystem::path> findRoms(const std::vector<std::filesystem::path> &directories);
 
 // Default places: ~/roms, ~/ROMs, /media/<user>/* and /mnt/* (USB sticks).

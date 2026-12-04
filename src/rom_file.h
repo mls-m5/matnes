@@ -1,0 +1,53 @@
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// ROM files as people store them: a plain .nes file or a .zip with the .nes
+// inside. Shared by matnes, matnes-check and the web page, so per-game choices,
+// savestates and recordings all see the unpacked .nes bytes (same PRG+CHR CRC
+// whether the game came zipped or not).
+namespace matnes::romfile {
+
+inline constexpr std::size_t maxRomSize = 8u << 20;      // Unpacked .nes.
+inline constexpr std::size_t maxArchiveSize = 64u << 20; // Zip file read into memory.
+
+// A zip holds several .nes files and none was named: the caller lets the
+// player choose (web: a small chooser) or reports the list.
+class ChoiceNeeded : public std::runtime_error {
+public:
+    ChoiceNeeded(const std::string &archive, std::vector<std::string> entries);
+    const std::vector<std::string> &entries() const { return _entries; }
+private:
+    std::vector<std::string> _entries;
+};
+
+struct Unpacked {
+    std::string bytes; // The .nes file.
+    std::string entry; // Name inside the zip, empty for a plain file.
+};
+
+// .nes entries of a zip in archive order (no folders, no __MACOSX/._ files).
+std::vector<std::string> nesEntries(std::string_view zipBytes);
+
+// Plain bytes are returned as they are. A zip gives its only .nes entry, or
+// `entry` when named; several without a name throw ChoiceNeeded, none or a
+// damaged/unsupported archive throw std::invalid_argument naming `fileName`.
+Unpacked unpack(std::string bytes, std::string_view fileName, std::string_view entry = {});
+
+// Reads a ROM reference from disk: FILE.nes, FILE.zip, or ARCHIVE.zip/ENTRY.nes
+// to name one entry of a zip with several. Throws std::runtime_error.
+std::string read(const std::filesystem::path &reference);
+
+// Where files that belong to a ROM go (".slot1.mnss", ".1.mnr"): the reference
+// itself, or for ARCHIVE.zip/ENTRY.nes the path ARCHIVE.zip.ENTRY.nes.
+std::string sideFileBase(const std::filesystem::path &reference);
+
+// True for names ending in .nes or .zip (any case): what the launcher lists.
+bool isRomName(std::string_view name);
+
+} // namespace matnes::romfile
