@@ -163,3 +163,55 @@ inspelning och uppspelning i WASM.
 
 Återstår i ST3, utanför frontenderna: `matnes-check state save|load|info|diff`
 och dumpar per minnesområde.
+
+## F: jämn bildrytm, mätning och val per spel
+
+**Planerare:** `FramePacer` i `EmulatorSession` är den gemensamma C++-planeraren
+för native och webb. Den ändrar bara förhållandet mellan emulerad och verklig
+tid, aldrig antal CPU-/PPU-cykler eller mapper-IRQ per bild. Ljudet följer
+den faktiska farten via E4:s hastighetsföljare (±0,5 %).
+
+**Lägen:**
+- *60 Hz* (standard): NTSC-maskin, en ny bild per uppdatering på en 60 Hz-skärm.
+- *PAL 50 Hz*: original-PAL. Jämnt på 50/100 Hz; på 60 Hz upprepas var femte
+  presentation.
+- *Kortprofilens region*.
+
+Läget byts med `M` i native och med väljaren på webben. Bytet startar om
+spelet, eftersom regionen ingår i varje tillstånd, och valet **sparas per spel**
+(PRG+CHR-CRC):
+- native: `region-choices.txt` i `$MATNES_CONFIG_DIR`,
+  `$XDG_CONFIG_HOME/matnes` eller `~/.config/matnes`. `--region` sparar och en
+  senare start utan flagga använder valet.
+- webb: `localStorage`.
+
+**Visning:**
+- native: fönstertiteln visar maskinens region och läge, uppmätt skärmfrekvens
+  (glidande medel av swap-intervallen) och fartfaktor (nya bilder per sekund ÷
+  maskinens bildfrekvens).
+- webb: statusraden visar samma uppgifter plus emuleringstid.
+
+**Mätning (native):** separata `StageTiming` för emulering (`advance`), ritning
+med eventuell texturuppladdning, och swap. Medel, p95 och max skrivs ut vid
+avslut, liksom presentationsloggen (presentationer, nya bilder, upprepningar
+och överhoppade bilder). Med blockerande vsync går presentation och väntan
+inte att skilja åt i swap-tiden. En browser-callback är inte bevis på fysisk
+scanout. `ScreenFrames` har kvar två buffertar och renderaren en textur, som
+bara laddas upp för en ny bild.
+
+**Tester** (`test/presentation_test.cpp`, injicerade tidsstämplar genom den
+riktiga sessionen och maskinen):
+
+| Läge | Skärm | Resultat på 10 s |
+|---|---|---|
+| 60 Hz | 60 Hz | 600 presentationer = 600 nya bilder, 0 upprepade, 0 överhoppade |
+| 60 Hz | 120 / 144 Hz | 600–602 nya, presentationer ≈ 2× / 2,4×, 0 överhoppade, högst 1 bild per uppdatering |
+| PAL | 50 Hz | 500 nya, 0 upprepade |
+| PAL | 60 / 100 Hz | 499–501 nya, 0 överhoppade |
+| 60 Hz | en callback 100 ms sen | högst 2 bilder i den uppdateringen, högst 1 överhoppad |
+| 60 Hz | 30 s dold flik | ingen ikappkörning (högst 2 bilder, ≤ 241 nya totalt) |
+
+`native_cli` kontrollerar att valet minns och att rapporten finns.
+Återstår (G): kontrollera på en riktig skärm att europeiska spel i 60 Hz-läge
+inte får felplacerade FME-7-delningar eller VRAM-skrivningar som spiller ut
+i bild.
