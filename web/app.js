@@ -196,7 +196,8 @@ let slowSeconds = 0;
 const regionChoice = () => ({auto: 0, "60hz": 1, "pal-locked": 2, pal: 3, profile: 4}[regionSelect.value] ?? 0);
 const modeLabels = {1: "60 Hz NTSC", 2: "PAL locked", 3: "exact PAL", 4: "profile"};
 
-const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
+const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording",
+                       "export-sav", "import-sav"];
 
 function updateControls() {
     fileInput.disabled = regionSelect.disabled = dropZone.disabled = !wasm || busy;
@@ -370,6 +371,43 @@ byId("record").addEventListener("click", () => {
     }
     updateControls();
 });
+// Battery save files (.sav) to move a game's save in or out of the browser.
+byId("export-sav").addEventListener("click", () => {
+    if (!running || !wasm._matnes_has_battery()) {
+        status.textContent = "This game has no battery save.";
+        return;
+    }
+    flushBattery();
+    const bytes = saveCache.get(currentRom.crc);
+    if (!bytes) {
+        status.textContent = "The game has not saved anything yet.";
+        return;
+    }
+    download(currentRom.name.replace(/\.(nes|zip)$/i, "").replace(/: /g, " - ") + ".sav", bytes, "application/octet-stream");
+    status.textContent = "The battery save was downloaded.";
+});
+byId("import-sav").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || !running) return;
+    if (!wasm._matnes_has_battery()) {
+        status.textContent = "This game has no battery save.";
+        return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!withHeapBytes(bytes, (address, length) => wasm._matnes_load_battery(address, length))) {
+        status.textContent = `${file.name} has ${bytes.length} bytes; this game's battery RAM has ${wasm._matnes_battery_size()}.`;
+        return;
+    }
+    // Keep it, then restart the game so it reads the save like at power-on.
+    const crc = currentRom.crc;
+    saveCache.set(crc, bytes);
+    await romStore("readwrite", (store) => store.put({crc, bytes, saved: Date.now()}), "saves").catch(() => {});
+    wasm._matnes_reset();
+    flushAudio();
+    status.textContent = `Imported ${file.name}; the game was reset to read it.`;
+});
+
 byId("play-recording").addEventListener("change", async (event) => {
     const file = event.target.files[0];
     event.target.value = "";
@@ -498,6 +536,10 @@ function frame(timestamp) {
         }
     }
     pumpAudio();
+    if (timestamp - lastBatteryFlush > 10000) { // Battery saves about every 10 s (only when changed).
+        lastBatteryFlush = timestamp;
+        flushBattery();
+    }
     // Views only read; refresh a few times per second, or at once after a step.
     if (!debugPanel.hidden && (debugDirty || (!paused && timestamp - lastDebug > 250))) {
         lastDebug = timestamp;
@@ -586,6 +628,7 @@ function startProgram(index) {
         return;
     }
     const bytes = wasm.HEAPU8.slice(address, address + wasm._matnes_program_size());
+    flushBattery();
     wasm._matnes_unload();
     markProgram(index);
     startRomBytes(name, bytes, true);
@@ -686,6 +729,8 @@ async function loadRom(name, readBytes) {
                 return; // The running game goes on.
             }
         }
+        await storedSave(withHeapBytes(bytes, (address, length) => wasm._matnes_rom_crc(address, length)));
+        flushBattery();
         running = false;
         wasm._matnes_unload(); // Old machine, pictures and input go away.
         markProgram(-1);
@@ -694,6 +739,7 @@ async function loadRom(name, readBytes) {
         // Every valid iNES file is kept, also one whose mapper is not done yet.
         if (currentRom && currentRom.crc >= 0) rememberRom(currentRom);
     } catch (error) {
+        flushBattery();
         running = false;
         wasm._matnes_unload(); // Never leave the old game looking as if the new one ran.
         showLoadError(name, error.message);
@@ -717,6 +763,7 @@ function startRomBytes(name, bytes, preferSaved, profile = null) {
         applySpriteLimit(crc);
         if (profile) wasm._matnes_load_explicit(address, bytes.length, profile.board, profile.region);
         else wasm._matnes_load(address, bytes.length, regionChoice());
+        if (crc >= 0) restoreBattery(crc);
         byId("board-again").hidden = !profile;
     } finally {
         wasm._free(address);
@@ -729,6 +776,7 @@ function startRomBytes(name, bytes, preferSaved, profile = null) {
 // region is part of every savestate) and remembers it for that game.
 regionSelect.addEventListener("change", () => {
     if (!currentRom || busy) return;
+    flushBattery();
     wasm._matnes_unload();
     startRomBytes(currentRom.name, currentRom.bytes, false, currentRom.profile);
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
@@ -746,6 +794,40 @@ function withHeapBytes(bytes, use) {
         wasm._free(address);
     }
 }
+// ---- Battery saves: IndexedDB "saves" keyed by the PRG+CHR CRC --------------
+const saveCache = new Map(); // crc -> Uint8Array, read before a game starts.
+let lastBatteryFlush = 0;
+async function storedSave(crc) {
+    if (saveCache.has(crc)) return saveCache.get(crc);
+    try {
+        const record = await romStore("readonly", (store) => store.get(crc), "saves");
+        if (record && record.bytes) saveCache.set(crc, record.bytes);
+        return record ? record.bytes : null;
+    } catch (error) {
+        return null;
+    }
+}
+// Copies the RAM out now (before any unload) and stores it in the background.
+function flushBattery() {
+    if (!wasm || !currentRom || currentRom.crc < 0 || !wasm._matnes_has_battery() || !wasm._matnes_battery_dirty()) return;
+    const pointer = wasm._matnes_battery_ram();
+    const bytes = wasm.HEAPU8.slice(pointer, pointer + wasm._matnes_battery_size());
+    wasm._matnes_battery_saved();
+    const crc = currentRom.crc;
+    saveCache.set(crc, bytes);
+    romStore("readwrite", (store) => store.put({crc, bytes, saved: Date.now()}), "saves").catch((error) => {
+        status.textContent = "Could not keep the battery save: " + (error && error.message);
+    });
+}
+// Right after a load: the stored save, if the board has a battery.
+function restoreBattery(crc) {
+    if (!wasm._matnes_has_battery()) return;
+    const bytes = saveCache.get(crc);
+    if (bytes && !withHeapBytes(bytes, (address, length) => wasm._matnes_load_battery(address, length))) {
+        status.textContent = "The stored battery save does not fit this board; not loaded.";
+    }
+}
+
 async function storedProfile(crc) {
     try {
         const record = await romStore("readonly", (store) => store.get(crc));
@@ -780,6 +862,7 @@ byId("board-again").addEventListener("click", async () => {
     setMenu(false);
     const profile = await chooseBoard(currentRom.name);
     if (!profile) return;
+    flushBattery();
     wasm._matnes_unload();
     startRomBytes(currentRom.name, currentRom.bytes, false, profile);
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
@@ -834,18 +917,23 @@ window.addEventListener("drop", (event) => {
 function romDatabase() {
     return new Promise((resolve, reject) => {
         if (!window.indexedDB) return reject(new Error("IndexedDB is not available"));
-        const request = indexedDB.open("matnes", 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("roms", {keyPath: "crc"});
+        const request = indexedDB.open("matnes", 2);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains("roms")) db.createObjectStore("roms", {keyPath: "crc"});
+            // Battery saves, keyed by the PRG+CHR CRC like the ROMs; kept when a ROM is removed.
+            if (!db.objectStoreNames.contains("saves")) db.createObjectStore("saves", {keyPath: "crc"});
+        };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
 }
-async function romStore(mode, use) {
+async function romStore(mode, use, storeName = "roms") {
     const db = await romDatabase();
     try {
         return await new Promise((resolve, reject) => {
-            const transaction = db.transaction("roms", mode);
-            const request = use(transaction.objectStore("roms"));
+            const transaction = db.transaction(storeName, mode);
+            const request = use(transaction.objectStore(storeName));
             transaction.oncomplete = () => resolve(request ? request.result : undefined);
             transaction.onerror = () => reject(transaction.error);
             transaction.onabort = () => reject(transaction.error);
@@ -955,8 +1043,11 @@ window.addEventListener("keyup", (event) => pressed.delete(event.code));
 // No stuck buttons when the page loses focus or is hidden.
 window.addEventListener("blur", () => setButtons(0));
 document.addEventListener("visibilitychange", () => {
-    if (document.hidden) setButtons(0);
+    if (!document.hidden) return;
+    setButtons(0);
+    flushBattery(); // A hidden tab may be closed without another chance.
 });
+window.addEventListener("pagehide", flushBattery);
 
 // ---- Fullscreen, scaling and the sprite limit -----------------------------
 function toggleFullscreen() {

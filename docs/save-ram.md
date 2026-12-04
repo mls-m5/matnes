@@ -34,6 +34,34 @@ reference dumps (Batman, Mr. Gimmick, Mega Man 2) has one.
 - `matnes-check frames ... --sav FILE.sav` loads the file before running
   (if it exists) and writes it afterwards when the RAM changed.
 
+## In the frontends (implemented 2026-12-04)
+
+- **Native window and console launcher** (`src/battery_saver.*`, used by
+  `desktop_main.cpp`): `attach()` after every load reads the `.sav` next to
+  the ROM (`Game.sav`, `Game.zip.sav`, `Pack.zip.Entry.sav` for one game of a
+  zip with several). `flush()` writes it when the RAM changed: before another
+  game loads, on returning to the ROM list, before an M (mode) restart, about
+  every 10 s of play (after a presented picture), and on every way out of the
+  program (a guard object, so quit, window close and `--exit-after` all
+  write). A `.sav` of the wrong size is neither loaded nor overwritten; write
+  errors are printed and the game goes on. stderr says `battery save ... new /
+  loaded / written`.
+- **Web:** IndexedDB store `saves` (database version 2) keyed by the PRG+CHR
+  CRC. The page reads the save before starting a game and loads it right
+  after `matnes_load*`; it writes it about every 10 s when the RAM changed,
+  before any other load or restart, and when the tab is hidden or closed.
+  Saves stay when a ROM is removed from "Your ROMs". *Export .sav* and
+  *Import .sav* under States move it as a file (an import resets the game so
+  it reads the save like at power-on; a wrong size is refused). Exports:
+  `matnes_has_battery`, `matnes_battery_dirty`, `matnes_battery_ram`,
+  `matnes_battery_size`, `matnes_battery_saved`, `matnes_load_battery`.
+- Tests: `battery_saver_test` (written only when changed, the 10 s tick, read
+  back and counting on across two sessions, a wrong-size file kept intact, no
+  file for boards without a battery) and the browser check (export after the
+  first start, restored after a page reload, import, wrong size refused). The
+  native window was checked by hand with the same generated MMC1 counter ROM:
+  1, then 2 after a restart, and `Counter.zip.sav` for the zipped copy.
+
 ## Tests
 
 `test/save_ram_test.cpp`: file names, the atomic round trip, the battery
