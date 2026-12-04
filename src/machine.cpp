@@ -200,7 +200,7 @@ void Machine::saveState(StateWriter &out) const {
     out.u8(_dma.value);
     out.u64(_dma.oamTransfers);
     out.u64(_dma.dmcTransfers);
-    out.boolean(_apuIrqSeen); // Appended; older version-5 states lack it.
+    out.boolean(_apuIrqSeen); // Format 7.
     out.endSection();
     out.beginSection("PPU ");
     _ppu->saveState(out);
@@ -243,7 +243,7 @@ void Machine::loadState(StateReader &in) {
     dma.value = machine.u8();
     dma.oamTransfers = machine.u64();
     dma.dmcTransfers = machine.u64();
-    const std::optional<bool> apuIrqSeen = machine.remaining() > 0 ? std::optional<bool>(machine.boolean()) : std::nullopt;
+    const std::optional<bool> apuIrqSeen = machine.atLeast(7) ? std::optional<bool>(machine.boolean()) : std::nullopt;
     machine.finish();
     _clocks = clocks;
     _ppuPhase = phase;
@@ -257,8 +257,8 @@ void Machine::loadState(StateReader &in) {
     auto apu = in.section("APU ");
     _apu->loadState(apu);
     apu.finish();
-    // States written before the field existed: the APU's level now is the
-    // level one cycle ago unless it changed in the very last cycle.
+    // Before format 7: the APU's level now is the level one cycle ago unless
+    // it changed in the very last cycle.
     _apuIrqSeen = apuIrqSeen.value_or(_apu->irqPending());
     auto mapper = in.section("MAPR");
     _cartridge->loadState(mapper);
