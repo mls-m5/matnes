@@ -54,6 +54,8 @@ public:
     // $4015 read. Bit 5 is not driven by the APU; the bus supplies open bus.
     virtual uint8_t readStatus() = 0;
     virtual uint8_t peekStatus() const = 0;
+    // The console's reset button (not power-on): see Apu2A03::reset().
+    virtual void reset() {}
     // ST1 savestates; test doubles keep the refusing default.
     virtual void saveState(StateWriter &) const { throw StateError("this APU does not support savestates"); }
     virtual void loadState(StateReader &) { throw StateError("this APU does not support savestates"); }

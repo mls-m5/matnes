@@ -26,6 +26,10 @@ public:
     void clockCpu() override;
     bool irqPending() const override { return _frameIrq || _dmcIrq; }
     void writeRegister(uint16_t address, uint8_t value) override;
+    // Reset button (blargg apu_reset): $4015 is cleared (lengths, DMC, DMC
+    // IRQ), the frame IRQ flag is cleared and the last value written to
+    // $4017 is written again; the triangle's linear counter is unaffected.
+    void reset() override;
     uint8_t readStatus() override;
     uint8_t peekStatus() const override;
     void saveState(StateWriter &out) const override;
