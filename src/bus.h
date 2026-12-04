@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include "state_io.h"
 
 namespace matnes {
@@ -119,6 +120,10 @@ public:
         _ram.at(address % _ram.size()) = value;
         return true;
     }
+
+    // Frontend memory access (libretro cheats/achievements): the 2 KiB of
+    // internal RAM itself. Writes are not bus cycles, as with pokeRam.
+    std::span<uint8_t> ramBytes() { return _ram; }
 
     constexpr std::optional<uint8_t> peek(uint16_t address) const {
         if (address < _ram.size() * 4) {

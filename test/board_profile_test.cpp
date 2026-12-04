@@ -152,18 +152,16 @@ TEST_CASE("Unknown mapper 69 dump requires an explicit profile, never a silent g
     EXPECT_TRUE(contains(describeBoard(*cartridge.profile(), cartridge.rom()), "explicit"));
 }
 
-TEST_CASE("Explicit 5B is a representable profile but refused until expansion audio exists") {
+TEST_CASE("Explicit 5B builds an FME-7 with expansion audio; Gimmick! (Japan) is a known 5B dump") {
     auto rom = syntheticDump(128, 128, 0x12345678u);
     const ExplicitProfile manual{BoardType::Sunsoft5b, Region::Ntsc, 8192, false};
     EXPECT_TRUE(selectBoardProfile(rom, manual).type == BoardType::Sunsoft5b);
-    bool caught = false;
-    try {
-        Cartridge cartridge(rom, manual);
-    } catch (const std::runtime_error &error) {
-        caught = true;
-        EXPECT_TRUE(contains(error.what(), "5B"));
-    }
-    EXPECT_TRUE(caught);
+    const Cartridge cartridge(rom, manual);
+    EXPECT_TRUE(cartridge.hasExpansionAudio());
+    const Cartridge plain(syntheticDump(128, 128, 0x12345678u), ExplicitProfile{BoardType::Fme7, Region::Ntsc});
+    EXPECT_TRUE(!plain.hasExpansionAudio());
+    const auto japan = knownBoardProfile(0x0d65e7c7u);
+    EXPECT_TRUE(japan && japan->type == BoardType::Sunsoft5b && japan->region == Region::Ntsc);
 }
 
 TEST_CASE("Known hash with a mismatched header split is an error, not a profile") {

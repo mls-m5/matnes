@@ -128,6 +128,10 @@ public:
     // output rate follows the actual speed (+-0.5 %). Load, pause and unload
     // empty the queue.
     void setAudioRate(unsigned sampleRate);
+    // Expansion audio gain (0..audio::maxExpansionLevel, clamped); a
+    // presentation setting, not emulated state.
+    void setExpansionLevel(float level);
+    float expansionLevel() const { return _audioTap.expansionLevel; }
     std::size_t readAudio(std::span<float> out);      // Real samples copied.
     std::size_t audioAvailable() const { return _audio ? _audio->ring().size() : 0; }
     void setAudioBacklog(std::size_t queued, std::size_t target);
@@ -241,8 +245,12 @@ private:
     struct AudioTap final : ICycleListener {
         const Apu2A03 *apu = nullptr;
         audio::PcmGenerator *pcm = nullptr;
+        const Cartridge *expansion = nullptr; // Set only for boards with expansion audio.
+        float expansionLevel = audio::defaultExpansionLevel;
         audio::ApuMixer mixer;
-        void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu)); }
+        void onCpuCycle() override {
+            pcm->onCpuCycle(mixer(*apu) + (expansion ? expansionLevel * expansion->expansionAudio() : 0.0f));
+        }
     };
     unsigned _sampleRate = 0;
     std::unique_ptr<audio::PcmGenerator> _audio;

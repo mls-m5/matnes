@@ -218,8 +218,13 @@ void EmulatorSession::startAudio() {
     _audio = std::make_unique<audio::PcmGenerator>(cpuHz, _sampleRate);
     _audioTap.apu = apu;
     _audioTap.mixer = {};
+    _audioTap.expansion = _machine->cartridge().hasExpansionAudio() ? &_machine->cartridge() : nullptr;
     _audioTap.pcm = _audio.get();
     _machine->setCycleListener(&_audioTap);
+}
+
+void EmulatorSession::setExpansionLevel(float level) {
+    _audioTap.expansionLevel = std::clamp(level, 0.0f, audio::maxExpansionLevel);
 }
 
 void EmulatorSession::setAudioRate(unsigned sampleRate) {
