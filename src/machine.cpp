@@ -33,6 +33,7 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
       _timing(timingFor(machineRegion(*_cartridge, region))) {
     // RAM stays inside Bus; every other CPU address is decoded by _io.
     if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
+    _ppu->attachCartridge(*_cartridge);
     _cpu.beginColdStart();
     // Reset goes through the very same scheduler as every subsequent cycle.
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();
