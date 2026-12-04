@@ -8,9 +8,10 @@ namespace matnes::menu {
 namespace {
 // Main page rows.
 enum MainRow : std::size_t {
-    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Sprites, RunAhead, AudioLatency, Reset,
-    Quit, MainCount
+    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Display, Blend, Sprites, RunAhead,
+    AudioLatency, Reset, Quit, MainCount
 };
+constexpr std::size_t visibleRows = 14; // Longer pages scroll with the cursor.
 // Buttons page rows: device, 8 NES buttons, restore defaults, back.
 constexpr std::size_t deviceRow = 0, firstButtonRow = 1, defaultsRow = 9, backRow = 10, buttonsCount = 11;
 
@@ -65,6 +66,8 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
             return {};
         }
         if (_page == Page::Main && _cursor == Mode) return {CommandKind::CycleMode};
+        if (_page == Page::Main && _cursor == Display) return {CommandKind::CycleDisplayMode, 0, true, 0, step};
+        if (_page == Page::Main && _cursor == Blend) return {CommandKind::CycleBlend, 0, true, 0, step};
         if (_page == Page::Buttons && _cursor == deviceRow) _keyboard = !_keyboard;
         return {};
     }
@@ -85,6 +88,8 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
             return {};
         case Fullscreen: return {CommandKind::ToggleFullscreen};
         case Scale: return {CommandKind::ToggleScale};
+        case Display: return {CommandKind::CycleDisplayMode, 0, true, 0, 1};
+        case Blend: return {CommandKind::CycleBlend, 0, true, 0, 1};
         case Sprites: return {CommandKind::ToggleSpriteLimit};
         case RunAhead: return {CommandKind::CycleRunAhead};
         case AudioLatency: return {CommandKind::ToggleAudioLatency};
@@ -146,6 +151,8 @@ std::vector<std::string> PauseMenu::lines(const Status &status, const input::Bin
                "BUTTONS PLAYER 2",
                std::string("FULLSCREEN: ") + (status.fullscreen ? "ON" : "OFF"),
                std::string("SCALING: ") + (status.integerScale ? "INTEGER" : "FILL"),
+               "DISPLAY: " + upper(status.displayMode),
+               "BLEND: " + upper(status.blend),
                std::string("SPRITES: ") + (status.spriteLimit ? "8 PER LINE (HARDWARE)" : "ALL (NO FLICKER)"),
                "RUN-AHEAD: " + (status.runAhead == 0 ? std::string("OFF") : std::to_string(status.runAhead) + " PICTURE" +
                                                                                   (status.runAhead > 1 ? "S" : "")),
@@ -190,7 +197,8 @@ void PauseMenu::draw(debugview::Image &picture, const Status &status, const inpu
     debugview::drawText(picture, 18, 16, title, frame);
     const auto rows = lines(status, bindings, keyName);
     int y = 28;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
+    const std::size_t first = _cursor >= visibleRows ? _cursor - visibleRows + 1 : 0;
+    for (std::size_t i = first; i < rows.size() && i < first + visibleRows; ++i) {
         if (i == _cursor) picture.fill(14, y - 2, 228, 10, bar);
         debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + rows[i], i == _cursor ? frame : text);
         y += 10;
@@ -199,6 +207,8 @@ void PauseMenu::draw(debugview::Image &picture, const Status &status, const inpu
         // Notes for the highlighted line; otherwise the measured latency.
         std::string note;
         if (_cursor == Sprites) note = "GAMES HIDING SPRITES NEED IT ON";
+        else if (_cursor == Display) note = "FULLSCREEN MODE; AUTO PREFERS 60 HZ";
+        else if (_cursor == Blend) note = "MIXES 2 PICTURES ON 30 HZ DISPLAYS";
         else if (_cursor == RunAhead) note = "SHOWS PRESSES EARLIER, COSTS CPU";
         else if (status.latencyMs > 0) {
             char line[40];

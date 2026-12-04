@@ -23,20 +23,37 @@ namespace matnes {
 // rounded amount (0..maxPerCallback); the remainder is clamped to +-0.45, so a
 // 60.10 Hz machine on a 60.00 Hz display runs exactly one picture per refresh
 // (0.17 % slower) instead of doubling a picture every few seconds.
+//
+// Slow displays (below ~45 Hz: a 4K TV at 30 Hz, a 25 Hz mode, or a slow
+// swap) get several pictures per refresh so the game keeps full speed: up to
+// maxPerCallback in the normal modes, and in locked mode `multiple()` = 2 (3
+// below 22 Hz) per refresh. Frontends may blend the last two pictures then
+// (EmulatorSession::blendPictures), so 30 Hz flicker shows as transparency.
 class FramePacer {
 public:
-    static constexpr int maxPerCallback = 2;
+    static constexpr int maxPerCallback = 4;     // Absolute cap per refresh.
+    static constexpr int maxPerNormalRefresh = 2; // Cap while the display runs at 45 Hz or more.
+    static constexpr double slowDisplayHz = 45.0;
     explicit FramePacer(double picturesPerSecond = 60.0) : _rate(picturesPerSecond) {}
     void setRate(double picturesPerSecond) { _rate = picturesPerSecond; }
-    // Nominal rate, or in locked mode the measured display rate / divider.
-    double rate() const { return _locked ? displayHz() / divider() : _rate; }
+    // Nominal rate, or in locked mode the measured display rate * pictures per refresh.
+    double rate() const { return _locked ? displayHz() * lockedPicturesPerRefresh(displayHz()) : _rate; }
     // Locked: exactly one picture every `divider()` refreshes (1 up to ~75 Hz,
-    // 2 above), whatever the machine's own rate; emulated speed follows the
-    // display. Used for the PAL machine locked to the display.
+    // 2 above; `multiple()` per refresh below 45 Hz), whatever the machine's
+    // own rate; emulated speed follows the display. Used for the PAL machine
+    // locked to the display.
     void setLocked(bool locked) { _locked = locked; }
     bool locked() const { return _locked; }
     double displayHz() const { return 1.0 / _interval; }
     unsigned divider() const { return displayHz() > 75.0 ? 2u : 1u; }
+    unsigned multiple() const { return lockedMultiple(displayHz()); }
+    static unsigned lockedMultiple(double hz) { return hz < 22.0 ? 3u : hz < slowDisplayHz ? 2u : 1u; }
+    // Locked pictures per refresh at a display rate: 1/2 above 75 Hz, 1, 2 or 3.
+    static double lockedPicturesPerRefresh(double hz) {
+        return hz > 75.0 ? 0.5 : static_cast<double>(lockedMultiple(hz));
+    }
+    // About how many new pictures each refresh carries (blending, diagnosis).
+    double picturesPerRefresh() const { return _locked ? lockedPicturesPerRefresh(displayHz()) : _rate * _interval; }
     // Timestamps in seconds; the first call after reset() runs one picture.
     int picturesFor(double now);
     void reset() { _last.reset(); _debt = 0; }
@@ -49,6 +66,11 @@ private:
     uint64_t _callbacks = 0;
     uint64_t _measured = 0;
 };
+
+// Showing the last two emulated pictures mixed 50/50: Auto blends only when
+// the display gets two or more new pictures per refresh (slow displays), so
+// flicker and transparency tricks stay visible; never at 1 per refresh.
+enum class BlendMode : uint8_t { Auto, Off, On };
 
 // Roadmap F: what the display actually showed. present() is called once per
 // display refresh with the picture number on screen; a new number is one
@@ -181,6 +203,16 @@ public:
     void setSpriteLimit(bool hardware);
     bool spriteLimit() const { return _spriteLimit; }
 
+    // Slow displays: mix the last two pictures (see BlendMode). The frontend
+    // asks after advance() and draws ScreenFrames::previous() with completed().
+    void setBlend(BlendMode mode) { _blend = mode; }
+    BlendMode blend() const { return _blend; }
+    bool blendPictures() const {
+        return _blend == BlendMode::On || (_blend == BlendMode::Auto && _pacer.picturesPerRefresh() >= 1.5);
+    }
+    // Measured display rate and pictures per refresh (diagnosis, titles).
+    const FramePacer &pacer() const { return _pacer; }
+
     // Battery saves (the frontend owns the files, see save_ram.h): after
     // load(), loadBatteryRam() with the .sav bytes; write batteryRam() when
     // batteryRamDirty() (on unload, quit and periodically), then
@@ -226,6 +258,7 @@ public:
 private:
     std::unique_ptr<Machine> _machine;
     FramePacer _pacer;
+    BlendMode _blend = BlendMode::Auto;
     // Locked mode: display rate used for the audio speed. Smoothed far more
     // than the pacer's estimate and snapped to standard refresh rates, so
     // frame-time jitter never reaches the pitch (see lockedAudioSpeed()).

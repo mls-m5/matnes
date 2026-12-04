@@ -21,6 +21,10 @@ public:
     void publish();
 
     const Pixels &completed() const { return _buffers[1 - _working]; }
+    // The picture before completed(): still intact in the working buffer
+    // between pictures (a frontend reads it right after advance(), for
+    // blending on slow displays), overwritten once the next picture renders.
+    const Pixels &previous() const { return _buffers[_working]; }
     std::uint64_t number() const { return _number; } // 0 before first publish
 
     // Savestate restore: rewrite both buffers through `pixel(completed, index)`

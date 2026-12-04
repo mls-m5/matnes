@@ -116,6 +116,15 @@ never ask.
   FME-7 TROM) and the browser check (chooser, then remembered after a
   reload).
 
+**Hidden page.** When the page is hidden (another tab, a minimised window, a
+phone switching apps: `visibilitychange`, `pagehide`, `freeze`) the game
+pauses, the AudioContext is suspended and the battery save is written. On
+return it resumes without catching up (the session restarts its pacer). If the
+browser keeps the sound suspended until a gesture, a "Paused – tap to
+continue" overlay asks for one. A game the player paused stays paused. The
+browser check emulates hiding and showing and checks the picture number, the
+AudioContext state and the overlay.
+
 **Load errors.** A ROM that does not start shows a box over the screen with
 the reason, for example "Could not start Mega Man 2.nes: Unsupported mapper 1
 (MMC1); ...", and the machine stays stopped instead of falling back to the
@@ -372,11 +381,23 @@ The core, the tests, TROM, checkpoints and G replays run with the limit on
 (hardware mode). `ppu_sprites_test` shows that all 12 sprites on a line are visible with
 the limit off while `$2002` overflow and sprite-0 hit are unchanged.
 
-**Build type and speed warning:** without a build type the build is Release. `--version`
-and the menu show the build type. If the speed is below 0.98 for at least 2 s,
-"Emulation cannot keep up (Debug build?) X ms per picture" is shown at the top of
-the game picture, in the title, in the pause menu and on stderr. On the web it is shown under
-the screen.
+**Build type and speed warning:** without a build type the build is Release.
+`--version` and the menu show the build type. If the game runs below 0.98 of
+full speed for at least 2 s, the window (top of the picture, title, pause
+menu, stderr) and the web page say which problem it is: "Emulation too slow:
+X ms per picture, budget Y ms" (plus "(Debug build)" in a Debug build), or
+"Display gives N Hz; set it to 60 Hz" / "Presenting takes X ms per refresh"
+when the pictures do not reach the display. Displays below 45 Hz (a 4K TV at
+30 Hz) get two pictures per refresh (three below 22 Hz), so the game keeps
+full speed, with the last two pictures blended (*Blend*: auto, on, off). See
+the Raspberry Pi guide for display modes (`--display-mode`, the DISPLAY menu
+row) and the glFinish switch. Tests: `presentation_test` (30, 29.97 and 25 Hz
+in 60 Hz, PAL-locked and PAL modes: full-speed picture counts, at most 2-3
+per refresh, blending only then), `display_modes_test` (what auto picks),
+`frontend_menu_test` (the DISPLAY and BLEND rows, scrolling) and
+`native_cli`, which runs the window with `MATNES_SIMULATE_HZ=30` (a test aid
+that paces the loop like a 30 Hz display) and requires about 30 presentations
+for 60 pictures.
 
 **Not tried:** the native window and the web page with a real display, keyboard
 and controller. The web page, its font and the WebGL2 picture have been rendered in

@@ -20,9 +20,11 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_EQ(rows[1], "MODE: 60 HZ NTSC");
     EXPECT_EQ(rows[2], "SLOT: 1 (EMPTY)");
     EXPECT_EQ(rows[8], "SCALING: INTEGER");
-    EXPECT_EQ(rows[9], "SPRITES: ALL (NO FLICKER)");
-    EXPECT_EQ(rows[10], "RUN-AHEAD: OFF");
-    EXPECT_EQ(rows[11], "AUDIO DELAY: 50 MS");
+    EXPECT_EQ(rows[9], "DISPLAY: AUTO");
+    EXPECT_EQ(rows[10], "BLEND: AUTO");
+    EXPECT_EQ(rows[11], "SPRITES: ALL (NO FLICKER)");
+    EXPECT_EQ(rows[12], "RUN-AHEAD: OFF");
+    EXPECT_EQ(rows[13], "AUDIO DELAY: 50 MS");
     menu.handle(MenuInput::Down, slot);
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleMode);
     menu.handle(MenuInput::Down, slot);
@@ -33,6 +35,17 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_EQ(slot, 0);
     for (int i = 0; i < 5; ++i) menu.handle(MenuInput::Down, slot); // Fullscreen.
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::ToggleFullscreen);
+    menu.handle(MenuInput::Down, slot);
+    menu.handle(MenuInput::Down, slot); // DISPLAY: Left/Right step through the modes.
+    const Command back = menu.handle(MenuInput::Left, slot);
+    EXPECT_TRUE(back.kind == CommandKind::CycleDisplayMode && back.step == -1);
+    menu.handle(MenuInput::Down, slot); // BLEND
+    EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleBlend);
+    // The 16 rows scroll: the last one (QUIT) is drawn when selected.
+    for (int i = 0; i < 5; ++i) menu.handle(MenuInput::Down, slot);
+    debugview::Image picture(256, 240);
+    menu.draw(picture, status, input::defaults(), name);
+    EXPECT_EQ(menu.cursor(), 15u);
     EXPECT_TRUE(menu.handle(MenuInput::Back, slot).kind == CommandKind::Resume);
     EXPECT_TRUE(!menu.open());
 }

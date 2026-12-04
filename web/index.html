@@ -75,6 +75,9 @@
     #load-error h2 { color: var(--red); margin: 0; }
     #load-error p { margin: 0; max-width: 34rem; overflow-wrap: anywhere; }
     #load-error[hidden], #zip-choice[hidden], #board-choice[hidden] { display: none; }
+    #resume-overlay { position: absolute; inset: 4px; width: calc(100% - 8px); font-size: 24px; color: var(--accent);
+      background: rgba(12, 12, 24, 0.85); box-shadow: none; border: 0; }
+    #resume-overlay[hidden] { display: none; }
     #board-choice { overflow-y: auto; justify-content: safe center; gap: 0.35rem; }
     #board-choice p { margin: 0; }
     #board-choice h2 { color: var(--accent); margin: 0; }
@@ -126,6 +129,7 @@
         <p class="note">Choose another file, or a program in the menu.</p>
         <button id="load-error-close" type="button">OK</button>
       </div>
+      <button id="resume-overlay" type="button" hidden>Paused &ndash; tap to continue</button>
       <div id="board-choice" role="dialog" aria-labelledby="board-choice-title" hidden>
         <h2 id="board-choice-title">Choose the board</h2>
         <p id="board-choice-name"></p>
@@ -258,6 +262,10 @@
         <span class="note">A change restarts the game in the new mode and is saved for that game.</span></p>
       <p><label for="scale">Scaling:</label>
         <select id="scale"><option value="integer" selected>Integer with black borders</option><option value="fill">Fill</option></select></p>
+      <p><label for="blend">Blend on slow displays:</label>
+        <select id="blend"><option value="0" selected>Auto</option><option value="2">On</option><option value="1">Off</option></select><br>
+        <span class="note">On a 30 Hz display two pictures are emulated per refresh; Auto mixes them so flicker and
+        transparency effects stay visible. Never used at 60 Hz.</span></p>
       <p><label for="run-ahead">Run-ahead:</label>
         <select id="run-ahead"><option value="0" selected>Off</option><option value="1">1 picture</option><option value="2">2 pictures</option></select><br>
         <span class="note">Shows presses 1–2 pictures earlier without changing the game; costs CPU time.</span></p>

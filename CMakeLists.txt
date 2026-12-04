@@ -69,6 +69,7 @@ add_library(matnes_core STATIC
     src/zip_reader.cpp
     src/rom_file.cpp
     src/battery_saver.cpp
+    src/display_modes.cpp
     src/chr_tiles.cpp
     src/savestate.cpp
     src/recording.cpp
@@ -309,6 +310,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             launcher
             zip
             battery_saver
+            display_modes
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

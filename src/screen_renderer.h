@@ -20,6 +20,9 @@ public:
     void draw(int drawableWidth, int drawableHeight);
     // Integer scaling with black borders (default) or the largest 16:15 fit.
     void setIntegerScale(bool integer) { _integerScale = integer; }
+    // Mix the newest picture 50/50 with the one before (slow displays, see
+    // EmulatorSession::blendPictures); off by default.
+    void setBlend(bool blend) { _blend = blend; }
     // LAT: wait until the GPU has finished, so the driver never queues more
     // than the one picture being shown (no triple buffering behind our back).
     static void finish();
@@ -36,6 +39,10 @@ private:
     unsigned _program = 0;
     unsigned _vertices = 0;
     unsigned _texture = 0;
+    unsigned _previousTexture = 0;
+    int _blendLocation = -1;
+    std::uint64_t _previousFor = 0;
+    bool _blend = false;
     bool _integerScale = true;
 };
 
