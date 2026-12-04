@@ -34,6 +34,36 @@ int FramePacer::picturesFor(double now) {
     return pictures;
 }
 
+void PresentationLog::present(uint64_t pictureNumber) {
+    ++_stats.presentations;
+    if (_last && *_last == pictureNumber) {
+        ++_stats.repeats;
+    } else {
+        ++_stats.newPictures;
+        if (_last && pictureNumber > *_last + 1) _stats.skipped += pictureNumber - *_last - 1;
+    }
+    _last = pictureNumber;
+}
+
+void StageTiming::add(double milliseconds) {
+    ++_count;
+    _sum += milliseconds;
+    _max = std::max(_max, milliseconds);
+    const auto bucket = static_cast<std::size_t>(std::clamp(milliseconds * 10.0, 0.0, 1000.0));
+    ++_buckets[bucket];
+}
+
+double StageTiming::percentile(double fraction) const {
+    if (_count == 0) return 0.0;
+    const auto wanted = static_cast<uint64_t>(std::ceil(fraction * static_cast<double>(_count)));
+    uint64_t seen = 0;
+    for (std::size_t i = 0; i < _buckets.size(); ++i) {
+        seen += _buckets[i];
+        if (seen >= wanted) return static_cast<double>(i + 1) / 10.0;
+    }
+    return 100.0;
+}
+
 bool EmulatorSession::load(std::span<const uint8_t> nesFile, RegionMode mode) {
     unload();
     try {

@@ -157,6 +157,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             debug_view
             audio_output
             session_state
+            presentation
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -226,6 +227,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         set_tests_properties(native_cli PROPERTIES TIMEOUT 60)
     endif()
     target_compile_definitions(session_state_test PRIVATE
+        MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
+    target_compile_definitions(presentation_test PRIVATE
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     target_compile_definitions(audio_output_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")

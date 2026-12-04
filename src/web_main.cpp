@@ -147,6 +147,16 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
     return 1;
 }
 
+// PRG+CHR CRC32 of a .nes file (per-game settings), or -1 if it does not parse.
+EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
+    try {
+        std::istringstream input(std::string(data, size), std::ios::binary);
+        return static_cast<double>(matnes::prgChrCrc32(matnes::cartrige::loadRom(input)));
+    } catch (const std::exception &) {
+        return -1;
+    }
+}
+
 // WEBBDEMO: the embedded own program (CC0), assembled here at start.
 EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     ++generation;

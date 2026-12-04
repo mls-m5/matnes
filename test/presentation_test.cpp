@@ -1,0 +1,100 @@
+#include "assembler_rom.h"
+#include "emulator_session.h"
+#include "mls-unit-test/unittest.h"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+
+// Roadmap F: injected display timestamps through the real session and
+// machine; present() stands for one display refresh showing the newest picture.
+namespace {
+using namespace matnes;
+
+cartrige::RomData controllerRom() {
+    std::ifstream source(MATNES_TROM_CONTROLLER);
+    return assembleNrom(source);
+}
+
+struct Run {
+    PresentationStats stats;
+    int maxPerRefresh = 0;
+};
+Run simulate(RegionMode mode, double displayHz, double seconds, double lateAt = -1, double lateBy = 0) {
+    EmulatorSession session;
+    if (!session.load(controllerRom(), mode)) throw std::runtime_error(session.error());
+    PresentationLog log;
+    Run run;
+    const int refreshes = static_cast<int>(seconds * displayHz + 0.5);
+    double shift = 0;
+    for (int i = 0; i < refreshes; ++i) {
+        const double now = i / displayHz;
+        if (lateAt >= 0 && shift == 0 && now >= lateAt) shift = lateBy; // One late callback / hidden tab.
+        run.maxPerRefresh = std::max(run.maxPerRefresh, session.advance(now + shift));
+        log.present(session.pictureNumber());
+    }
+    run.stats = log.stats();
+    return run;
+}
+}
+
+TEST_SUIT_BEGIN(Presentation)
+
+TEST_CASE("60 Hz mode on a steady 60 Hz display: 600 new pictures in 600 presentations, no gaps or repeats") {
+    const Run r = simulate(RegionMode::Hz60, 60.0, 10.0);
+    EXPECT_EQ(r.stats.presentations, 600u);
+    EXPECT_EQ(r.stats.newPictures, 600u);
+    EXPECT_EQ(r.stats.repeats, 0u);
+    EXPECT_EQ(r.stats.skipped, 0u);
+}
+
+TEST_CASE("60 Hz mode at 120 and 144 Hz: every picture shown, presentations about 2x and 2.4x") {
+    const Run r120 = simulate(RegionMode::Hz60, 120.0, 10.0);
+    EXPECT_EQ(r120.stats.skipped, 0u);
+    EXPECT_TRUE(r120.stats.newPictures >= 600 && r120.stats.newPictures <= 602);
+    EXPECT_TRUE(r120.stats.presentations >= 2 * r120.stats.newPictures - 2 &&
+                r120.stats.presentations <= 2 * r120.stats.newPictures + 1);
+    const Run r144 = simulate(RegionMode::Hz60, 144.0, 10.0);
+    EXPECT_EQ(r144.stats.skipped, 0u);
+    EXPECT_TRUE(r144.stats.newPictures >= 600 && r144.stats.newPictures <= 602);
+    EXPECT_EQ(r144.maxPerRefresh, 1);
+}
+
+TEST_CASE("PAL mode at 50, 60 and 100 Hz: 500 pictures in ten seconds, none skipped") {
+    const Run r50 = simulate(RegionMode::Pal50, 50.0, 10.0);
+    EXPECT_EQ(r50.stats.newPictures, 500u);
+    EXPECT_EQ(r50.stats.repeats, 0u);
+    const Run r60 = simulate(RegionMode::Pal50, 60.0, 10.0);
+    EXPECT_EQ(r60.stats.presentations, 600u);
+    EXPECT_TRUE(r60.stats.newPictures >= 499 && r60.stats.newPictures <= 501);
+    EXPECT_EQ(r60.stats.skipped, 0u);
+    const Run r100 = simulate(RegionMode::Pal50, 100.0, 10.0);
+    EXPECT_TRUE(r100.stats.newPictures >= 499 && r100.stats.newPictures <= 501);
+    EXPECT_EQ(r100.stats.skipped, 0u);
+}
+
+TEST_CASE("A late callback or a hidden tab never causes a catch-up storm") {
+    const Run late = simulate(RegionMode::Hz60, 60.0, 4.0, 2.0, 0.1); // One 100 ms late refresh.
+    EXPECT_TRUE(late.maxPerRefresh <= FramePacer::maxPerCallback);
+    EXPECT_TRUE(late.stats.skipped <= 1u);
+    const Run hidden = simulate(RegionMode::Hz60, 60.0, 4.0, 2.0, 30.0); // 30 s without callbacks.
+    EXPECT_TRUE(hidden.maxPerRefresh <= FramePacer::maxPerCallback);
+    EXPECT_TRUE(hidden.stats.newPictures <= 241u); // No 30 s worth of pictures.
+}
+
+TEST_CASE("Presentation log and stage timing arithmetic") {
+    PresentationLog log;
+    for (uint64_t n : {1ull, 1ull, 2ull, 4ull, 4ull, 5ull}) log.present(n);
+    EXPECT_EQ(log.stats().presentations, 6u);
+    EXPECT_EQ(log.stats().newPictures, 4u);
+    EXPECT_EQ(log.stats().repeats, 2u);
+    EXPECT_EQ(log.stats().skipped, 1u);
+    StageTiming timing;
+    for (int i = 1; i <= 100; ++i) timing.add(i * 0.1); // 0.1 .. 10.0 ms.
+    EXPECT_TRUE(std::abs(timing.mean() - 5.05) < 1e-9);
+    EXPECT_TRUE(std::abs(timing.percentile(0.95) - 9.6) < 0.11);
+    EXPECT_TRUE(std::abs(timing.max() - 10.0) < 1e-9);
+}
+
+TEST_SUIT_END

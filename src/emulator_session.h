@@ -38,6 +38,42 @@ private:
     double _debt = 0;
 };
 
+// Roadmap F: what the display actually showed. present() is called once per
+// display refresh with the picture number on screen; a new number is one
+// texture upload, the same number again a repeated presentation, and a jump
+// of more than one a skipped picture (never shown).
+struct PresentationStats {
+    uint64_t presentations = 0;
+    uint64_t newPictures = 0; // = texture uploads.
+    uint64_t repeats = 0;
+    uint64_t skipped = 0;
+};
+class PresentationLog {
+public:
+    void present(uint64_t pictureNumber);
+    const PresentationStats &stats() const { return _stats; }
+    void reset() { *this = {}; }
+private:
+    PresentationStats _stats;
+    std::optional<uint64_t> _last;
+};
+
+// Wall-clock cost of one stage per display refresh, in milliseconds, with a
+// 0.1 ms histogram (up to 100 ms) for percentiles. Measured by the frontend.
+class StageTiming {
+public:
+    void add(double milliseconds);
+    uint64_t count() const { return _count; }
+    double mean() const { return _count ? _sum / static_cast<double>(_count) : 0.0; }
+    double max() const { return _max; }
+    double percentile(double fraction) const;
+private:
+    std::array<uint32_t, 1001> _buckets{};
+    uint64_t _count = 0;
+    double _sum = 0;
+    double _max = 0;
+};
+
 // How the machine clock is chosen when a ROM is loaded.
 enum class RegionMode : uint8_t {
     Hz60,    // Default: NTSC machine for every ROM, European ones included.

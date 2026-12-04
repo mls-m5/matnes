@@ -27,6 +27,14 @@ let running = false;
 let paused = false;
 let held = 0;
 let lastStatus = 0;
+// Roadmap F: measured display rate, speed factor and emulation cost.
+let displayInterval = 1 / 60;
+let lastFrameTime = 0;
+let emulateMs = 0;
+let lastPicture = 0;
+let lastPictureTime = 0;
+let speedFactor = 1;
+let currentRom = null; // {name, bytes, crc}; stays in the page.
 
 const regionChoice = () => ({"60hz": 0, pal: 1, profile: 2}[regionSelect.value] ?? 0);
 
@@ -49,8 +57,25 @@ function describe() {
     if (!running) return;
     const region = wasm._matnes_region() === 1 ? "PAL" : "NTSC";
     const rate = wasm._matnes_pictures_per_second().toFixed(2);
-    screenStatus.textContent = `${region}-maskin, ${rate} bilder/s, bild ${wasm._matnes_picture_number()}` +
+    screenStatus.textContent = `${region}-maskin ${rate} bilder/s · skärm ${(1 / displayInterval).toFixed(1)} Hz · ` +
+        `fart ${speedFactor.toFixed(3)} · emulering ${emulateMs.toFixed(2)} ms · bild ${wasm._matnes_picture_number()}` +
         (paused ? " (pausad)" : "");
+}
+
+// Region choice per game (PRG+CHR CRC) in localStorage; falls back to the select.
+function savedChoice(crc) {
+    try {
+        return localStorage.getItem("matnes-region-" + crc);
+    } catch (error) {
+        return null;
+    }
+}
+function saveChoice(crc, value) {
+    try {
+        localStorage.setItem("matnes-region-" + crc, value);
+    } catch (error) {
+        // Private mode: the choice just is not remembered.
+    }
 }
 
 // ---- E4 audio: WebAudio after the first user gesture ---------------------
@@ -282,7 +307,23 @@ byId("unlock").addEventListener("click", () => {
 function frame(timestamp) {
     requestAnimationFrame(frame);
     if (!wasm) return;
+    const before = performance.now();
     const result = wasm._matnes_frame(timestamp / 1000);
+    emulateMs += 0.05 * (performance.now() - before - emulateMs);
+    if (lastFrameTime) {
+        const interval = (timestamp - lastFrameTime) / 1000;
+        if (interval > 0.002 && interval < 0.1) displayInterval += 0.05 * (interval - displayInterval);
+    }
+    lastFrameTime = timestamp;
+    if (running && timestamp - lastPictureTime >= 1000) {
+        const picture = wasm._matnes_picture_number();
+        if (lastPictureTime && picture >= lastPicture) {
+            speedFactor = (picture - lastPicture) / ((timestamp - lastPictureTime) / 1000) /
+                wasm._matnes_pictures_per_second();
+        }
+        lastPicture = picture;
+        lastPictureTime = timestamp;
+    }
     pumpAudio();
     // Views only read; refresh a few times per second, or at once after a step.
     if (!debugPanel.hidden && (debugDirty || (!paused && timestamp - lastDebug > 250))) {
@@ -313,6 +354,8 @@ function started(name) {
 }
 
 function startDemo() {
+    currentRom = null;
+    lastPictureTime = 0;
     wasm._matnes_load_demo(0);
     started("demon (egen CC0-ROM)");
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
@@ -328,15 +371,7 @@ async function loadRom(name, readBytes) {
     try {
         const bytes = new Uint8Array(await readBytes());
         if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Ogiltig ROM-storlek (max 8 MiB).");
-        const address = wasm._malloc(bytes.length);
-        if (!address) throw new Error("Inte tillräckligt med minne.");
-        try {
-            wasm.HEAPU8.set(bytes, address);
-            wasm._matnes_load(address, bytes.length, regionChoice());
-        } finally {
-            wasm._free(address);
-        }
-        started(name);
+        startRomBytes(name, bytes, true);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
     } catch (error) {
         status.textContent = "Kunde inte öppna " + name + ": " + error.message;
@@ -345,6 +380,34 @@ async function loadRom(name, readBytes) {
         updateControls();
     }
 }
+
+// Loads ROM bytes with the per-game choice (or the select for a new game).
+function startRomBytes(name, bytes, preferSaved) {
+    const address = wasm._malloc(bytes.length);
+    if (!address) throw new Error("Inte tillräckligt med minne.");
+    try {
+        wasm.HEAPU8.set(bytes, address);
+        const crc = wasm._matnes_rom_crc(address, bytes.length);
+        const saved = crc >= 0 && preferSaved ? savedChoice(crc) : null;
+        if (saved) regionSelect.value = saved;
+        if (crc >= 0) saveChoice(crc, regionSelect.value);
+        currentRom = {name, bytes, crc};
+        wasm._matnes_load(address, bytes.length, regionChoice());
+    } finally {
+        wasm._free(address);
+    }
+    lastPictureTime = 0;
+    started(name);
+}
+
+// Changing the picture rate restarts the running game in the new mode (the
+// region is part of every savestate) and remembers it for that game.
+regionSelect.addEventListener("change", () => {
+    if (!currentRom || busy) return;
+    wasm._matnes_unload();
+    startRomBytes(currentRom.name, currentRom.bytes, false);
+    wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
+});
 
 example.addEventListener("click", () => startDemo());
 

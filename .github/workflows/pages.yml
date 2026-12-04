@@ -59,6 +59,8 @@ jobs:
             try {
               wasm.HEAPU8.set(rom, ptr);
               assert.equal(wasm._matnes_load(ptr, rom.length, 3), 0); // Unknown choice.
+              assert.equal(wasm._matnes_rom_crc(ptr, rom.length), 0x7E0421CB); // Per-game settings key.
+              assert.equal(wasm._matnes_rom_crc(ptr, 8), -1);
               for (const [choice, region] of [[0, 0], [1, 1], [2, 0]]) {
                 assert.equal(wasm._matnes_load(ptr, rom.length, choice), 1);
                 assert.equal(wasm._matnes_region(), region);
