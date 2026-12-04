@@ -239,6 +239,11 @@ set_scroll_ctrl:
 ; Follow the player (player x - 112, clamped to the level) and queue at most
 ; one new column per frame for the NMI.
 update_camera:
+    JSR camera_follow
+    JMP stream_columns
+
+; cam = player x - 112, clamped to the level.
+camera_follow:
     SEC
     LDA px_lo
     SBC #112
@@ -269,7 +274,9 @@ update_camera:
     STA cam_lo
     LDA tmp1
     STA cam_hi
-    JSR set_scroll_ctrl
+    JMP set_scroll_ctrl
+
+stream_columns:
     LDA cam_lo        ; Column entering on the right: (cam + 256) >> 4.
     LSR A
     LSR A

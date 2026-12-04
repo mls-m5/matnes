@@ -23,26 +23,49 @@ function(run_frames name frames out_events)
     set(${out_events} "${stderr}" PARENT_SCOPE)
 endfunction()
 
-# Attract demo: ground, coyote and buffered jumps, full versus short jump
-# height, scrolling right and back. Physics is per frame, so PAL matches NTSC.
+# Attract demo: two sparks per Krypare, bolts, a charged shot through the
+# Studsare, damage on the step, coyote and buffered jumps, the checkpoint, and
+# full versus short jump height. Physics is per frame, so PAL matches NTSC.
 set(expected_demo "DEMO
 LAND X=0020 Y=A8 PEAK=A8
+FIRE S X=0024 Y=B2
+FIRE S X=0024 Y=B2
+HIT K HP=01
+KILL K X=00D9 SCORE=000100
+PICK B BOLTS=01 SCORE=000150
+PICK B BOLTS=02 SCORE=000200
+PICK B BOLTS=03 SCORE=000250
 JUMP G X=0122 Y=A8
 LAND X=015E Y=A8 PEAK=78
-JUMP G X=021A Y=A8
-LAND X=0248 Y=88 PEAK=78
+FIRE S X=016B Y=B2
+FIRE S X=016B Y=B2
+HIT K HP=01
+KILL K X=01CC SCORE=000350
+FIRE C X=01A4 Y=B2
+KILL S X=0220 SCORE=000550
+JUMP G X=020C Y=A8
+LAND X=023B Y=88 PEAK=78
+HURT E=07 X=029F Y=88
+LAND X=0292 Y=88 PEAK=81
+FIRE S X=0297 Y=92
+HIT K HP=01
+FIRE S X=0298 Y=92
+KILL K X=0295 SCORE=000650
+PICK B BOLTS=04 SCORE=000700
 EDGE X=037D Y=88
-JUMP C X=0380 Y=88
-LAND X=03C8 Y=A8 PEAK=59
-JUMP B X=03C8 Y=A8
-LAND X=0404 Y=A8 PEAK=78
-JUMP G X=040D Y=A8
-LAND X=0434 Y=A8 PEAK=8F
-END X=042B Y=A8 CAM=03BB
+JUMP C X=037E Y=88
+LAND X=03C6 Y=A8 PEAK=58
+JUMP B X=03C6 Y=A8
+PICK B BOLTS=05 SCORE=000750
+LAND X=0402 Y=A8 PEAK=78
+JUMP G X=040B Y=A8
+CHECKPOINT X=0410 Y=A8
+LAND X=0432 Y=A8 PEAK=8F
+END X=0429 Y=A8 CAM=03B9
 TITLE
 ")
 foreach(region IN ITEMS ntsc pal)
-    run_frames(demo-${region} 1100 events --region ${region})
+    run_frames(demo-${region} 1350 events --region ${region})
     string(FIND "${events}" "${expected_demo}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "Attract demo (${region}) differs. Expected:\n${expected_demo}\nGot:\n${events}")
@@ -57,9 +80,11 @@ if(NOT events MATCHES "TITLE\n" OR lit STREQUAL "000000" OR lit STREQUAL dark)
     message(FATAL_ERROR "Title screen wrong: lit=${lit} dark=${dark} events=${events}")
 endif()
 
-# Controller: Start, run right, jump. Bitt's lamp and the ceiling are drawn.
+# Controller: Start, run right, jump (a bolt in the air), two more bolts, then
+# the first Krypare hurts and knocks Bitt back. Bitt's lamp and the ceiling are
+# drawn.
 run_frames(play 200 events --hold 10-11:start --hold 20-140:right --hold 60-90:a)
-if(NOT events MATCHES "PLAY\nLAND X=0020 Y=A8 PEAK=A8\nJUMP G X=0050 Y=A8\nLAND X=008C Y=A8 PEAK=78\n")
+if(NOT events MATCHES "PLAY\nLAND X=0020 Y=A8 PEAK=A8\nJUMP G X=0050 Y=A8\nPICK B BOLTS=01 SCORE=000050\nLAND X=008C Y=A8 PEAK=78\nPICK B BOLTS=02 SCORE=000100\nPICK B BOLTS=03 SCORE=000150\nHURT E=07 X=00BB Y=A8\nLAND X=00AE Y=A8 PEAK=A1\n")
     message(FATAL_ERROR "Controller play differs: ${events}")
 endif()
 run_frames(start 30 events --hold 10-11:start)
@@ -102,4 +127,90 @@ run_frames(from_state 0 ignored --play "${WORK}/partial.mnr")
 file(SHA256 "${WORK}/from_state.ppm" state_picture)
 if(NOT state_picture STREQUAL recorded_picture)
     message(FATAL_ERROR "Playback from an embedded savestate ends on a different picture")
+endif()
+
+# SPEL2: a recorded session (rostbit-spel2.mnr) with sparks, a charged shot,
+# bolts, a battery, damage, a checkpoint, a death and the restart, in NTSC and
+# PAL. Krypare die from 2 sparks, Studsare from 3 sparks or 1 charged shot.
+# STATUS lines (Select) print energy, lives, bolts, score and lag frames
+# straight from RAM; LAG=04 per redraw means no slow frames during play.
+execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 1 --ppm "${WORK}/crc.ppm"
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 60)
+if(NOT "${stdout}${stderr}" MATCHES "crc32=([0-9A-F]+)")
+    message(FATAL_ERROR "No ROM CRC: ${stdout}${stderr}")
+endif()
+set(rom_crc "${CMAKE_MATCH_1}")
+file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-spel2.mnr" spel2)
+string(REPLACE "rom-crc 00000000" "rom-crc ${rom_crc}" spel2 "${spel2}")
+set(expected_spel2 "PLAY
+LAND X=0020 Y=A8 PEAK=A8
+FIRE S X=0024 Y=B2
+FIRE S X=0024 Y=B2
+HIT K HP=01
+KILL K X=00DB SCORE=000100
+STATUS E=08 L=03 BOLTS=00 SCORE=000100 LAG=04 X=0020 Y=A8
+PICK B BOLTS=01 SCORE=000150
+PICK B BOLTS=02 SCORE=000200
+PICK B BOLTS=03 SCORE=000250
+JUMP G X=0122 Y=A8
+LAND X=015E Y=A8 PEAK=78
+FIRE S X=016B Y=B2
+FIRE S X=016B Y=B2
+HIT K HP=01
+KILL K X=01CC SCORE=000350
+FIRE C X=01A4 Y=B2
+KILL S X=0220 SCORE=000550
+STATUS E=08 L=03 BOLTS=03 SCORE=000550 LAG=04 X=01A0 Y=A8
+JUMP G X=020C Y=A8
+LAND X=023B Y=88 PEAK=78
+HURT E=07 X=029F Y=88
+LAND X=0292 Y=88 PEAK=81
+FIRE S X=0297 Y=92
+HIT K HP=01
+FIRE S X=0298 Y=92
+KILL K X=0295 SCORE=000650
+PICK B BOLTS=04 SCORE=000700
+EDGE X=037D Y=88
+LAND X=0395 Y=A8 PEAK=88
+PICK E E=08
+JUMP G X=03C3 Y=A8
+STATUS E=08 L=03 BOLTS=04 SCORE=000700 LAG=04 X=03D2 Y=83
+PICK B BOLTS=05 SCORE=000750
+LAND X=03FF Y=A8 PEAK=78
+CHECKPOINT X=0410 Y=A8
+JUMP G X=043B Y=A8
+LAND X=0469 Y=88 PEAK=78
+EDGE X=046E Y=88
+FIRE S X=047F Y=9D
+LAND X=047F Y=A8 PEAK=88
+HIT S HP=02
+FIRE S X=0483 Y=B2
+HIT S HP=01
+FIRE S X=0483 Y=B2
+KILL S X=0493 SCORE=000950
+FIRE S X=0483 Y=B2
+STATUS E=08 L=03 BOLTS=05 SCORE=000950 LAG=04 X=0484 Y=A8
+HURT E=07 X=054F Y=A8
+LAND X=0541 Y=A8 PEAK=A1
+EDGE X=05AD Y=A8
+PIT X=05BA Y=EA
+DEATH L=02 X=05BA Y=EA
+RESPAWN X=0410 Y=A8 E=08
+LAND X=0410 Y=A8 PEAK=A8
+STATUS E=08 L=02 BOLTS=05 SCORE=000950 LAG=08 X=0410 Y=A8
+")
+foreach(region IN ITEMS ntsc pal)
+    string(REPLACE "region ntsc" "region ${region}" session "${spel2}")
+    file(WRITE "${WORK}/spel2-${region}.mnr" "${session}")
+    run_frames(spel2-${region} 0 events --play "${WORK}/spel2-${region}.mnr" --region ${region})
+    string(FIND "${events}" "${expected_spel2}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "SPEL2 replay (${region}) differs. Expected:\n${expected_spel2}\nGot:\n${events}")
+    endif()
+endforeach()
+# The restart picture: HUD (energy pips, lives, score) and the lit lamp.
+pixel("${WORK}/spel2-ntsc.ppm" 17 21 pip)     # First energy pip.
+pixel("${WORK}/spel2-ntsc.ppm" 16 21 air)     # Beside it: dark mine air.
+if(pip STREQUAL "000000" OR NOT air STREQUAL "000000")
+    message(FATAL_ERROR "SPEL2 HUD pixels wrong: pip=${pip} air=${air}")
 endif()
