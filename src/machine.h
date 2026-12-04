@@ -73,6 +73,11 @@ public:
     bool oamDmaActive() const { return _dma.phase != DmaPhase::Idle; }
     uint64_t oamDmaTransfers() const { return _dma.transfers; }
     uint8_t openBus() const { return _cpu.openBus(); }
+    // ST1: every component as a tagged section (CPU+RAM, machine clocks and
+    // DMA, PPU, APU, mapper, controllers). Use saveMachineState/
+    // loadMachineState (savestate.h) for the versioned, checked file format.
+    void saveState(StateWriter &out) const;
+    void loadState(StateReader &in);
 private:
     struct DefaultParts {
         std::unique_ptr<Cartridge> cartridge;

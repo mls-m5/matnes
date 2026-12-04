@@ -149,4 +149,63 @@ void Fme7Mapper::clockCpu() {
     if (_counter == 0 && _irqEnabled) _irqPending = true;
     --_counter; // uint16_t wraps 0000 -> FFFF.
 }
+void Fme7Mapper::saveState(StateWriter &out) const {
+    out.u32(static_cast<uint32_t>(_prgRam.size()));
+    out.bytes(_prgRam.data(), _prgRam.size());
+    out.u32(static_cast<uint32_t>(_chrRam.size()));
+    out.bytes(_chrRam.data(), _chrRam.size());
+    out.u8(_command);
+    for (const auto offset : _prgOffset) out.u32(static_cast<uint32_t>(offset));
+    for (const auto offset : _chrOffset) out.u32(static_cast<uint32_t>(offset));
+    out.u32(static_cast<uint32_t>(_lowPrgOffset));
+    out.u32(static_cast<uint32_t>(_lowRamOffset));
+    out.boolean(_lowIsRam);
+    out.boolean(_ramEnabled);
+    out.u8(_mirroring);
+    out.u16(_counter);
+    out.boolean(_counterEnabled);
+    out.boolean(_irqEnabled);
+    out.boolean(_irqPending);
+}
+
+void Fme7Mapper::loadState(StateReader &in) {
+    // Read into locals and validate every offset before touching the mapper.
+    if (in.u32() != _prgRam.size()) throw StateError("savestate PRG-RAM size differs from this board");
+    std::vector<uint8_t> prgRam(_prgRam.size());
+    in.bytes(prgRam.data(), prgRam.size());
+    if (in.u32() != _chrRam.size()) throw StateError("savestate CHR-RAM size differs from this board");
+    std::vector<uint8_t> chrRam(_chrRam.size());
+    in.bytes(chrRam.data(), chrRam.size());
+    const uint8_t command = StateReader::bounded<uint8_t>(in.u8(), 15, "FME-7 command");
+    const std::size_t prgSize = _rom.progRomData.size();
+    const std::size_t chrSize = _chrIsRam ? _chrRam.size() : _rom.charRomData.size();
+    std::array<std::size_t, 4> prgOffset{};
+    for (auto &offset : prgOffset) offset = StateReader::bounded<std::size_t>(in.u32(), prgSize - prgBankSize, "FME-7 PRG bank");
+    std::array<std::size_t, 8> chrOffset{};
+    for (auto &offset : chrOffset) offset = StateReader::bounded<std::size_t>(in.u32(), chrSize - chrBankSize, "FME-7 CHR bank");
+    const std::size_t lowPrg = StateReader::bounded<std::size_t>(in.u32(), prgSize - prgBankSize, "FME-7 $6000 bank");
+    const std::size_t lowRam = in.u32();
+    if (!_prgRam.empty() ? lowRam > _prgRam.size() - prgRamBankSize : lowRam != 0) throw StateError("savestate value out of range: FME-7 RAM bank");
+    const bool lowIsRam = in.boolean();
+    const bool ramEnabled = in.boolean();
+    const uint8_t mirroring = StateReader::bounded<uint8_t>(in.u8(), 3, "FME-7 mirroring");
+    const uint16_t counter = in.u16();
+    const bool counterEnabled = in.boolean();
+    const bool irqEnabled = in.boolean();
+    const bool irqPending = in.boolean();
+    _prgRam = std::move(prgRam);
+    _chrRam = std::move(chrRam);
+    _command = command;
+    _prgOffset = prgOffset;
+    _chrOffset = chrOffset;
+    _lowPrgOffset = lowPrg;
+    _lowRamOffset = lowRam;
+    _lowIsRam = lowIsRam;
+    _ramEnabled = ramEnabled;
+    _mirroring = mirroring;
+    _counter = counter;
+    _counterEnabled = counterEnabled;
+    _irqEnabled = irqEnabled;
+    _irqPending = irqPending;
+}
 } // namespace matnes

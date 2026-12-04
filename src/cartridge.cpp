@@ -48,6 +48,14 @@ public:
     }
     void clockCpu() override {} // NROM has no clocked mapper registers.
     bool irqPending() const override { return false; }
+    void saveState(StateWriter &out) const override {
+        out.bytes(_prgRam);
+        out.bytes(_chrRam);
+    }
+    void loadState(StateReader &in) override {
+        in.bytes(_prgRam);
+        in.bytes(_chrRam);
+    }
     std::string describeState() const override {
         return std::string("NROM-") + (_rom.progRomData.size() > cartrige::romUnits ? "256" : "128") +
                (_rom.charRomData.empty() ? " CHR-RAM" : " CHR-ROM") +

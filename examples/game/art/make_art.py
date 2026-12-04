@@ -85,11 +85,12 @@ GLYPHS = {
     'X': ['c...c', 'c...c', '.c.c.', '..c..', '.c.c.', 'c...c', 'c...c'],
     'Y': ['c...c', 'c...c', '.c.c.', '..c..', '..c..', '..c..', '..c..'],
     'Z': ['ccccc', '....c', '...c.', '..c..', '.c...', 'c....', 'ccccc'],
-    '[': ['.c.c.', '.....', '.ccc.', 'c...c', 'c...c', 'c...c', '.ccc.'],  # Swedish O with dots.
 }
 for ch, rows in GLYPHS.items():
     cell = ['.' + r + '..' for r in rows] + ['........']
     put_tile(0, ord(ch) - 0x20, cell)
+# Capital O with dots (Ö), drawn for '[': dots beside a slightly lower O.
+put_tile(0, ord('[') - 0x20, ['.c...c..', '..ccc...', '.c...c..', '.c...c..', '.c...c..', '.c...c..', '..ccc...', '........'])
 
 
 # --- Mine metatiles: 16x16, stored as tiles TL, TR, BL, BR ----------------

@@ -3,6 +3,8 @@
 #include "apu2a03.h"
 #include "board_profile.h"
 #include "debug_tools.h"
+#include "savestate.h"
+#include "recording.h"
 
 #include <array>
 #include <charconv>
@@ -161,17 +163,74 @@ Hold parseHold(std::string_view text, unsigned port) {
     return hold;
 }
 
+// ST1 check: run N pictures, save, run M -> hash; load, run M again -> same
+// hash and identical machine state. Prints the state size and both hashes.
+int verifyState(matnes::Machine &machine, uint64_t frames, uint64_t more) {
+    constexpr uint64_t budgetPerFrame = 2 * 33248;
+    const auto run = [&](uint64_t count) {
+        for (uint64_t i = 0; i < count; ++i) {
+            if (!machine.runUntilFrame(budgetPerFrame)) throw std::runtime_error("no picture published");
+        }
+    };
+    run(frames);
+    const auto state = matnes::saveMachineState(machine);
+    run(more);
+    const auto expected = matnes::machineHash(machine);
+    const auto expectedState = matnes::saveMachineState(machine);
+    matnes::loadMachineState(machine, state);
+    run(more);
+    const auto replay = matnes::machineHash(machine);
+    const bool same = replay == expected && matnes::saveMachineState(machine) == expectedState;
+    std::cout << "state-verify frames=" << frames << " more=" << more << " bytes=" << state.size() << std::hex
+              << std::uppercase << " hash=" << expected << " replay=" << replay << std::dec
+              << (same ? " OK" : " MISMATCH") << '\n';
+    return same ? 0 : 1;
+}
+
 // Run N published pictures and save the last one as binary PPM (P6, 256x240).
 // Budget: two NTSC/PAL frames of CPU cycles per requested picture.
-int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path, const std::vector<Hold> &holds) {
+struct RecordingOptions {
+    std::string_view recordPath;
+    std::string_view playPath;
+    uint64_t recordStart = 0;
+    std::optional<matnes::Recording> play;
+};
+
+void writeRecording(const matnes::Recording &recording, const std::string &path) {
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::trunc);
+        out << matnes::formatRecording(recording);
+        if (!out.flush()) throw std::runtime_error("cannot write " + temporary);
+    }
+    std::filesystem::rename(temporary, path);
+}
+
+int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path, const std::vector<Hold> &holds,
+              const RecordingOptions &recording) {
     const auto *ppu = dynamic_cast<const matnes::NesPpu *>(&machine.ppuClock());
     if (!ppu) throw std::logic_error("frames requires the NES PPU");
     constexpr uint64_t budgetPerFrame = 2 * 33248;
     const uint64_t start = machine.clocks().cpuCycles;
+    matnes::Recording out;
+    matnes::InputRecorder recorder;
+    const bool recordInput = !recording.recordPath.empty();
+    if (recordInput) {
+        out.romCrc = matnes::prgChrCrc32(machine.cartridge().rom());
+        out.region = machine.timing().region;
+    }
     for (uint64_t frame = 0; frame < frames; ++frame) {
         std::array<uint8_t, 2> held{};
-        for (const Hold &hold : holds) {
-            if (frame + 1 >= hold.first && frame + 1 <= hold.last) held[hold.port] |= hold.mask;
+        if (recording.play) {
+            held = recording.play->padsAt(frame);
+        } else {
+            for (const Hold &hold : holds) {
+                if (frame + 1 >= hold.first && frame + 1 <= hold.last) held[hold.port] |= hold.mask;
+            }
+        }
+        if (recordInput && frame >= recording.recordStart) {
+            if (frame == recording.recordStart && frame != 0) out.startState = matnes::saveMachineState(machine);
+            recorder.frame(frame - recording.recordStart, held);
         }
         machine.setButtons(0, held[0]);
         machine.setButtons(1, held[1]);
@@ -181,8 +240,15 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         }
     }
     writePpm(*ppu, path);
+    if (recordInput) {
+        out.frames = frames - recording.recordStart;
+        out.changes = recorder.changes();
+        writeRecording(out, std::string(recording.recordPath));
+    }
     std::cerr << "frames=" << ppu->frameNumber() << " cycles=" << (machine.clocks().cpuCycles - start)
-              << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path << '\n';
+              << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path;
+    if (recordInput) std::cerr << " recorded=" << recording.recordPath << " changes=" << out.changes.size();
+    std::cerr << '\n';
     return 0;
 }
 } // namespace
@@ -190,7 +256,8 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
 int main(int argc, char **argv) {
     try {
         if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg" &&
-                         std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run")) {
+                         std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run" &&
+                         std::string_view(argv[1]) != "state-verify")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
                                         "[--region ntsc|pal] [--board nrom|fme7|5b [--prg-ram-kib N]]\n"
@@ -199,6 +266,8 @@ int main(int argc, char **argv) {
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
+                                        "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]]\n"
+                                        "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
         const std::string_view command(argv[1]);
@@ -215,6 +284,9 @@ int main(int argc, char **argv) {
         std::string_view ppmPath;
         std::vector<Hold> holds;
         RunRequest run;
+        RecordingOptions recording;
+        bool haveRecordStart = false;
+        uint64_t more = 0;
         bool debugPort = false;
         for (int i = 2; i < argc; i += 2) {
             const std::string_view option(argv[i]);
@@ -245,8 +317,20 @@ int main(int argc, char **argv) {
             } else if (option == "--instructions" && !haveInstructions) {
                 instructions = positiveNumber(value);
                 haveInstructions = true;
+            } else if (option == "--more" && more == 0) {
+                more = positiveNumber(value);
             } else if (option == "--frames" && frames == 0) {
                 frames = positiveNumber(value);
+            } else if (option == "--record" && recording.recordPath.empty()) {
+                recording.recordPath = value;
+            } else if (option == "--play" && recording.playPath.empty()) {
+                recording.playPath = value;
+            } else if (option == "--record-start" && !haveRecordStart) {
+                const auto result = std::from_chars(value.data(), value.data() + value.size(), recording.recordStart);
+                if (result.ec != std::errc{} || result.ptr != value.data() + value.size()) {
+                    throw std::invalid_argument("--record-start expects a picture number");
+                }
+                haveRecordStart = true;
             } else if (option == "--ppm" && ppmPath.empty()) {
                 ppmPath = value;
             } else if (option == "--board" && !board) {
@@ -270,7 +354,15 @@ int main(int argc, char **argv) {
         if (runOnly && command != "run") {
             throw std::invalid_argument("--symbols, --break, --watch, --dump-ram and --dump-ppu belong to the run command");
         }
-        if (command == "run") {
+        if ((more != 0) != (command == "state-verify")) {
+            throw std::invalid_argument("state-verify takes --rom, --frames N and --more M");
+        }
+        if (command == "state-verify") {
+            if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
+                !testMode.empty() || !ppmPath.empty() || !holds.empty()) {
+                throw std::invalid_argument("state-verify takes --rom, --frames N and --more M (plus board options)");
+            }
+        } else if (command == "run") {
             if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
                 !testMode.empty()) {
                 throw std::invalid_argument("run takes --rom and --frames (plus debug and board options)");
@@ -278,10 +370,24 @@ int main(int argc, char **argv) {
             run.frames = frames;
             run.ppmPath = ppmPath;
         } else if (command == "frames") {
-            if (romPath.empty() || frames == 0 || ppmPath.empty() || maxCycles != 0 || haveInstructions ||
-                !referencePath.empty() || !testMode.empty()) {
+            const bool playing = !recording.playPath.empty();
+            if (romPath.empty() || (frames == 0 && !playing) || ppmPath.empty() || maxCycles != 0 ||
+                haveInstructions || !referencePath.empty() || !testMode.empty()) {
                 throw std::invalid_argument("frames takes --rom, --frames and --ppm (plus board options)");
             }
+            if (playing && !holds.empty()) throw std::invalid_argument("--play and --hold cannot be combined");
+            if (haveRecordStart && recording.recordPath.empty()) throw std::invalid_argument("--record-start needs --record");
+            if (playing) {
+                std::ifstream file{std::string(recording.playPath)};
+                if (!file) throw std::runtime_error("cannot open recording " + std::string(recording.playPath));
+                recording.play = matnes::parseRecording(file);
+                if (frames == 0) frames = recording.play->frames;
+            }
+            if (recording.recordStart >= frames && !recording.recordPath.empty()) {
+                throw std::invalid_argument("--record-start must lie before the last picture");
+            }
+        } else if (!recording.recordPath.empty() || !recording.playPath.empty() || haveRecordStart) {
+            throw std::invalid_argument("--record, --record-start and --play belong to the frames command");
         } else if (romPath.empty() || maxCycles == 0) {
             throw std::invalid_argument("--rom and --max-cycles are required");
         } else if (frames != 0 || !ppmPath.empty() || !holds.empty()) {
@@ -322,7 +428,11 @@ int main(int argc, char **argv) {
         if (command == "run") return runDebugCommand(machine, run, debugPort ? &port : nullptr);
         if (debugPort) machine.observeBus(&port);
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
-        if (command == "frames") return runFrames(machine, frames, std::string(ppmPath), holds);
+        if (command == "frames") {
+            if (recording.play) matnes::prepareMachineForRecording(machine, *recording.play);
+            return runFrames(machine, frames, std::string(ppmPath), holds, recording);
+        }
+        if (command == "state-verify") return verifyState(machine, frames, more);
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
             if (!reference) throw std::runtime_error("cannot open reference file");

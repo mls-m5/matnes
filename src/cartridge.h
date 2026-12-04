@@ -2,6 +2,7 @@
 
 #include "board_profile.h"
 #include "bus.h"
+#include "state_io.h"
 #include "loadnes.h"
 #include <memory>
 #include <string>
@@ -17,6 +18,10 @@ public:
     virtual uint8_t ciramPage(uint16_t nametableAddress) const = 0;
     virtual void clockCpu() = 0;
     virtual bool irqPending() const = 0;
+    // ST1 savestates: banks, IRQ counter, PRG-RAM and CHR-RAM. Test doubles
+    // without state keep the default, which refuses.
+    virtual void saveState(StateWriter &) const { throw StateError("this mapper does not support savestates"); }
+    virtual void loadState(StateReader &) { throw StateError("this mapper does not support savestates"); }
     // One-line, side-effect-free state summary for debugger panels.
     virtual std::string describeState() const { return {}; }
 };
@@ -53,6 +58,8 @@ public:
     uint8_t ciramPage(uint16_t address) const { return _mapper->ciramPage(address); }
     void clockCpu() { _mapper->clockCpu(); }
     bool irqPending() const { return _mapper->irqPending(); }
+    void saveState(StateWriter &out) const { _mapper->saveState(out); }
+    void loadState(StateReader &in) { _mapper->loadState(in); }
     std::string describeMapper() const { return _mapper->describeState(); }
 private:
     Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);

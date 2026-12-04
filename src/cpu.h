@@ -118,6 +118,11 @@ public:
 
     [[nodiscard]] constexpr uint64_t cycles() const { return _cycles; }
 
+    // ST1 savestates: registers, the instruction micro-step, interrupt lines
+    // and latches, cycle count, internal RAM and the open-bus latch.
+    void saveState(StateWriter &out) const;
+    void loadState(StateReader &in);
+
     // Explicit diagnostic initialization, never used by normal ROM loading.
     void initializeTestState(const InstructionTrace &state) {
         if (!atInstructionBoundary()) throw std::logic_error("test state requires instruction boundary");

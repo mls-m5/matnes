@@ -26,6 +26,8 @@ add_library(matnes_core STATIC
     src/debug_tools.cpp
     src/png_indexed.cpp
     src/chr_tiles.cpp
+    src/savestate.cpp
+    src/recording.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
@@ -141,6 +143,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             nes2_header
             apu2a03
             debug_tools
+            savestate
+            recording
             chr
             assembler_nrom
             timing
@@ -188,6 +192,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom.cmake)
         set_tests_properties(trom_${trom} PROPERTIES TIMEOUT 120)
     endforeach()
+    target_compile_definitions(savestate_test PRIVATE MATNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(debug_tools_test PRIVATE
         MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
     add_test(NAME asm5_cli COMMAND ${CMAKE_COMMAND}
