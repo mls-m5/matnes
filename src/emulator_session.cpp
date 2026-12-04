@@ -139,6 +139,7 @@ bool EmulatorSession::start(std::unique_ptr<Cartridge> cartridge, RegionMode mod
                                              std::make_unique<Apu2A03>(region), nullptr, region);
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
         _pacer.setLocked(mode == RegionMode::PalLocked);
+        setSpriteLimit(_spriteLimit);
         _ramSearch = {};
         startAudio();
         _debugPort = DebugPort{};
@@ -375,6 +376,12 @@ int EmulatorSession::advance(double nowSeconds, int limit) {
     int done = 0;
     while (done < due && done < limit && stepPicture()) ++done;
     return done;
+}
+
+void EmulatorSession::setSpriteLimit(bool hardware) {
+    _spriteLimit = hardware;
+    if (!_machine) return;
+    if (auto *ppu = dynamic_cast<NesPpu *>(const_cast<IPpu *>(&_machine->ppuClock()))) ppu->setSpriteLimit(hardware);
 }
 
 void EmulatorSession::setPaused(bool paused) {

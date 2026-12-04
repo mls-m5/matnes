@@ -102,7 +102,7 @@ ScreenRenderer::~ScreenRenderer() {
 void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     if (drawableWidth <= 0 || drawableHeight <= 0) return;
 
-    const int scale = std::min(drawableWidth / width, drawableHeight / height);
+    const int scale = _integerScale ? std::min(drawableWidth / width, drawableHeight / height) : 0;
     // Preserve 16:15. Use integer scaling whenever at least 1x fits.
     const int drawWidth = scale > 0 ? scale * width
                                     : std::min(drawableWidth, drawableHeight * 16 / 15);

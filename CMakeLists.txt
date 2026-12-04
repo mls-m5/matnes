@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(matnes LANGUAGES CXX)
 
+# A plain `cmake -S . -B build` gives a fast build: Release unless a build type
+# is chosen (single-config generators). Debug is several times slower and
+# cannot keep up with a full-speed game (H).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Release by default)" FORCE)
+endif()
+
 # H: link-time optimisation inlines the small per-cycle calls across files
 # (APU outputs, PPU/bus seams): about 17 % faster per emulated picture on x86
 # with identical replay hashes (docs/performance.md). Release builds only.
@@ -33,6 +40,8 @@ add_library(matnes_core STATIC
     src/audio_output.cpp
     src/state_tools.cpp
     src/checkpoints.cpp
+    src/input_config.cpp
+    src/frontend_menu.cpp
     src/debug_view.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
@@ -50,6 +59,7 @@ target_include_directories(matnes_core PUBLIC src)
 set(MATNES_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/matnes_version.h")
 add_custom_target(matnes_version
     COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DOUTPUT=${MATNES_VERSION_HEADER}
+            -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/matnes_version.cmake
     BYPRODUCTS ${MATNES_VERSION_HEADER}
     COMMENT "Checking the matnes version")
@@ -116,7 +126,7 @@ if(EMSCRIPTEN)
         -sMIN_WEBGL_VERSION=2
         -sMAX_WEBGL_VERSION=2
     )
-    foreach(asset IN ITEMS index.html app.js examples/ram-smoke.nes)
+    foreach(asset IN ITEMS index.html app.js matnes-pixel.ttf examples/ram-smoke.nes)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
 elseif(MATNES_BUILD_GUI)
@@ -192,6 +202,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             presentation
             version
             checkpoints
+            input_config
+            frontend_menu
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

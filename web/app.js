@@ -14,18 +14,167 @@ const status = byId("status");
 const regionSelect = byId("region");
 const maxRomSize = 8 * 1024 * 1024;
 
-const buttons = {a: 0x01, b: 0x02, select: 0x04, start: 0x08, up: 0x10, down: 0x20, left: 0x40, right: 0x80};
-const keyMap = {
-    KeyX: buttons.a, KeyZ: buttons.b, Backspace: buttons.select, ShiftRight: buttons.select,
-    Enter: buttons.start, ArrowUp: buttons.up, ArrowDown: buttons.down, ArrowLeft: buttons.left,
-    ArrowRight: buttons.right,
-};
+// ---- Input: keyboard and gamepads, two players, rebindable --------------
+// NES button order = mask bits: A, B, Select, Start, Up, Down, Left, Right.
+const buttonLabels = ["A", "B", "Select", "Start", "Upp", "Ner", "Vänster", "Höger"];
+// Same layout as the native frontend: WASD + arrows, K = A, J = B for player 1,
+// the keypad for player 2. F is fullscreen and never a NES button.
+function defaultBindings() {
+    return {players: [
+        {keys: ["KeyK", "KeyJ", "Backspace", "Enter", "KeyW", "KeyS", "KeyA", "KeyD"],
+         alt: [null, null, "ShiftRight", null, "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+         pad: null},
+        {keys: ["Numpad3", "Numpad1", "NumpadSubtract", "NumpadEnter", "Numpad8", "Numpad2", "Numpad4", "Numpad6"],
+         alt: [null, null, null, null, null, null, null, null],
+         pad: null},
+    ]};
+}
+const reservedCodes = new Set(["KeyF", "Escape", "Tab"]);
+function loadBindings() {
+    try {
+        const stored = JSON.parse(localStorage.getItem("matnes-bindings"));
+        if (stored && Array.isArray(stored.players) && stored.players.length === 2) return stored;
+    } catch (error) {
+        // Fall through to the defaults.
+    }
+    return defaultBindings();
+}
+function saveBindings() {
+    try {
+        localStorage.setItem("matnes-bindings", JSON.stringify(bindings));
+    } catch (error) {
+        // Private mode: not remembered.
+    }
+}
+let bindings = loadBindings();
+const pressed = new Set();  // Keyboard codes held now.
+let capture = null;         // {player, kind: "key" | "alt" | "pad", button, baseline}
+
+function gamepads() {
+    const list = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    return list.filter(Boolean).sort((a, b) => a.index - b.index);
+}
+// Known gamepads (mapping "standard"): bottom face = NES B, right = NES A.
+function standardPadMask(pad) {
+    const b = (i) => pad.buttons[i] && pad.buttons[i].pressed;
+    const ax = (i) => pad.axes[i] || 0;
+    let mask = 0;
+    if (b(1)) mask |= 0x01;
+    if (b(0)) mask |= 0x02;
+    if (b(8)) mask |= 0x04;
+    if (b(9)) mask |= 0x08;
+    if (b(12) || ax(1) < -0.5) mask |= 0x10;
+    if (b(13) || ax(1) > 0.5) mask |= 0x20;
+    if (b(14) || ax(0) < -0.5) mask |= 0x40;
+    if (b(15) || ax(0) > 0.5) mask |= 0x80;
+    return mask;
+}
+function padInputHeld(pad, input) {
+    if (!input) return false;
+    if (input.type === "button") return !!(pad.buttons[input.index] && pad.buttons[input.index].pressed);
+    const value = pad.axes[input.index] || 0;
+    return input.dir > 0 ? value > 0.5 : value < -0.5;
+}
+function playerMask(player, pad) {
+    const b = bindings.players[player];
+    let mask = 0;
+    for (let i = 0; i < 8; ++i) {
+        if (pressed.has(b.keys[i]) || (b.alt[i] && pressed.has(b.alt[i]))) mask |= 1 << i;
+        if (pad && b.pad && padInputHeld(pad, b.pad[i])) mask |= 1 << i;
+    }
+    if (pad && !b.pad) mask |= standardPadMask(pad);
+    return mask;
+}
+// The first new button press or stick push since the capture started.
+function padInputs(pad) {
+    const inputs = [];
+    pad.buttons.forEach((button, index) => { if (button.pressed) inputs.push({type: "button", index}); });
+    pad.axes.forEach((value, index) => {
+        if (Math.abs(value) > 0.6) inputs.push({type: "axis", index, dir: value > 0 ? 1 : -1});
+    });
+    return inputs;
+}
+const sameInput = (a, b) => a && b && a.type === b.type && a.index === b.index && (a.dir || 0) === (b.dir || 0);
+function pollInput() {
+    const pads = gamepads();
+    if (capture && capture.kind === "pad") {
+        for (const pad of pads) {
+            const fresh = padInputs(pad).find((input) => !capture.baseline.some((old) => sameInput(old, input)));
+            if (!fresh) continue;
+            const player = bindings.players[capture.player];
+            if (!player.pad) player.pad = standardLayout();
+            player.pad = player.pad.map((input) => (sameInput(input, fresh) ? null : input));
+            player.pad[capture.button] = fresh;
+            finishCapture("Knappen sparad.");
+            break;
+        }
+        if (capture) capture.baseline = pads.flatMap(padInputs);
+    }
+    if (!wasm || !running || paused) return;
+    for (let player = 0; player < 2; ++player) wasm._matnes_set_buttons(player, playerMask(player, pads[player]));
+}
+// The standard layout as explicit inputs, as the start of a custom gamepad layout.
+function standardLayout() {
+    return [{type: "button", index: 1}, {type: "button", index: 0}, {type: "button", index: 8},
+            {type: "button", index: 9}, {type: "button", index: 12}, {type: "button", index: 13},
+            {type: "button", index: 14}, {type: "button", index: 15}];
+}
+function inputName(input) {
+    if (!input) return "–";
+    return input.type === "button" ? "Knapp " + input.index : "Spak " + input.index + (input.dir > 0 ? "+" : "−");
+}
+const keyName = (code) => (code ? code.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "Num ") : "–");
+
+function renderBindings() {
+    const player = Number(byId("binding-player").value);
+    const b = bindings.players[player];
+    const body = byId("bindings").tBodies[0];
+    body.textContent = "";
+    for (let i = 0; i < 8; ++i) {
+        const row = body.insertRow();
+        row.insertCell().textContent = buttonLabels[i];
+        for (const kind of ["key", "alt", "pad"]) {
+            const cell = document.createElement("button");
+            cell.type = "button";
+            cell.className = "cell";
+            const active = capture && capture.player === player && capture.button === i && capture.kind === kind;
+            if (active) cell.classList.add("capturing");
+            cell.textContent = active ? (kind === "pad" ? "Tryck en knapp…" : "Tryck en tangent…")
+                : kind === "pad" ? (b.pad ? inputName(b.pad[i]) : "Standard")
+                : keyName(kind === "key" ? b.keys[i] : b.alt[i]);
+            cell.addEventListener("click", () => {
+                capture = {player, kind, button: i, baseline: gamepads().flatMap(padInputs)};
+                renderBindings();
+            });
+            row.insertCell().appendChild(cell);
+        }
+    }
+}
+function finishCapture(message) {
+    capture = null;
+    saveBindings();
+    renderBindings();
+    byId("binding-help").textContent = message;
+}
+function captureKey(code) {
+    if (code === "Escape") return finishCapture("Avbrutet.");
+    if (reservedCodes.has(code)) {
+        byId("binding-help").textContent = code + " är reserverad (helskärm/meny). Välj en annan tangent.";
+        return;
+    }
+    // A key belongs to one NES button: clear it everywhere first.
+    for (const p of bindings.players) {
+        p.keys = p.keys.map((c) => (c === code ? null : c));
+        p.alt = p.alt.map((c) => (c === code ? null : c));
+    }
+    bindings.players[capture.player][capture.kind === "key" ? "keys" : "alt"][capture.button] = code;
+    finishCapture("Tangenten sparad.");
+}
 
 let wasm;
 let busy = false;
 let running = false;
 let paused = false;
-let held = 0;
 let lastStatus = 0;
 // Roadmap F: measured display rate, speed factor and emulation cost.
 let displayInterval = 1 / 60;
@@ -35,6 +184,7 @@ let lastPicture = 0;
 let lastPictureTime = 0;
 let speedFactor = 1;
 let currentRom = null; // {name, bytes, crc}; stays in the page.
+let slowSeconds = 0;
 
 const regionChoice = () => ({auto: 0, "60hz": 1, "pal-locked": 2, pal: 3, profile: 4}[regionSelect.value] ?? 0);
 const modeLabels = {1: "60 Hz NTSC", 2: "PAL låst", 3: "exakt PAL", 4: "profil"};
@@ -49,9 +199,13 @@ function updateControls() {
     pauseButton.textContent = paused ? "Fortsätt" : "Pausa";
 }
 
+// Releases everything (load, pause, lost focus): the next poll sets it again.
 function setButtons(mask) {
-    held = mask;
-    if (wasm) wasm._matnes_set_buttons(0, held);
+    if (mask === 0) pressed.clear();
+    if (wasm) {
+        wasm._matnes_set_buttons(0, mask);
+        wasm._matnes_set_buttons(1, 0);
+    }
 }
 
 function describe() {
@@ -258,7 +412,6 @@ function setPaused(value) {
     paused = value;
     flushAudio();
     wasm._matnes_set_paused(paused ? 1 : 0); // Also releases held buttons.
-    held = 0;
     updateControls();
     describe();
     debugDirty = true;
@@ -309,6 +462,7 @@ byId("unlock").addEventListener("click", () => {
 function frame(timestamp) {
     requestAnimationFrame(frame);
     if (!wasm) return;
+    pollInput();
     const before = performance.now();
     const result = wasm._matnes_frame(timestamp / 1000);
     emulateMs += 0.05 * (performance.now() - before - emulateMs);
@@ -325,6 +479,14 @@ function frame(timestamp) {
         }
         lastPicture = picture;
         lastPictureTime = timestamp;
+        // H: say so when the emulation cannot keep up.
+        slowSeconds = !paused && speedFactor < 0.98 ? slowSeconds + 1 : 0;
+        const warning = byId("warning");
+        warning.hidden = slowSeconds < 2;
+        if (!warning.hidden) {
+            warning.textContent = `Emuleringen hinner inte med (Debug-bygge?) ${emulateMs.toFixed(1)} ms per bild, ` +
+                `fart ${speedFactor.toFixed(2)}`;
+        }
     }
     pumpAudio();
     // Views only read; refresh a few times per second, or at once after a step.
@@ -357,6 +519,7 @@ function started(name) {
 
 function startDemo() {
     currentRom = null;
+    applySpriteLimit("demo");
     lastPictureTime = 0;
     wasm._matnes_load_demo(0);
     started("demon (egen CC0-ROM)");
@@ -394,6 +557,7 @@ function startRomBytes(name, bytes, preferSaved) {
         if (saved) regionSelect.value = saved;
         if (crc >= 0) saveChoice(crc, regionSelect.value);
         currentRom = {name, bytes, crc};
+        applySpriteLimit(crc);
         wasm._matnes_load(address, bytes.length, regionChoice());
     } finally {
         wasm._free(address);
@@ -430,22 +594,84 @@ resetButton.addEventListener("click", () => {
     screenCanvas.focus();
 });
 
+const boundCodes = () => new Set(bindings.players.flatMap((p) => [...p.keys, ...p.alt]).filter(Boolean));
 window.addEventListener("keydown", (event) => {
-    const bit = keyMap[event.code];
-    if (!bit || !running) return;
+    if (capture && capture.kind !== "pad") {
+        event.preventDefault();
+        captureKey(event.code);
+        return;
+    }
+    if (capture && event.code === "Escape") return finishCapture("Avbrutet.");
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.code === "KeyF" || (event.code === "Enter" && event.altKey)) {
+        event.preventDefault();
+        toggleFullscreen();
+        return;
+    }
+    if (!boundCodes().has(event.code)) return;
     event.preventDefault();
-    setButtons(held | bit);
+    pressed.add(event.code);
 });
-window.addEventListener("keyup", (event) => {
-    const bit = keyMap[event.code];
-    if (!bit) return;
-    setButtons(held & ~bit);
-});
+window.addEventListener("keyup", (event) => pressed.delete(event.code));
 // No stuck buttons when the page loses focus or is hidden.
 window.addEventListener("blur", () => setButtons(0));
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) setButtons(0);
+});
+
+// ---- Fullscreen, scaling and the sprite limit -----------------------------
+function toggleFullscreen() {
+    if (document.fullscreenElement) {
+        document.exitFullscreen();
+    } else if (screenCanvas.requestFullscreen) {
+        screenCanvas.requestFullscreen().catch(() => {
+            status.textContent = "Helskärm tillåts inte här.";
+        });
+    }
+}
+byId("fullscreen").addEventListener("click", toggleFullscreen);
+document.addEventListener("fullscreenchange", () => resizeScreen());
+function loadScale() {
+    try {
+        return localStorage.getItem("matnes-scale") || "integer";
+    } catch (error) {
+        return "integer";
+    }
+}
+byId("scale").value = loadScale();
+byId("scale").addEventListener("change", () => {
+    if (wasm) wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
+    try {
+        localStorage.setItem("matnes-scale", byId("scale").value);
+    } catch (error) {
+        // Not remembered.
+    }
+});
+// Sprite limit per game (localStorage, keyed by PRG+CHR CRC); default off.
+function applySpriteLimit(crc) {
+    let hardware = false;
+    try {
+        hardware = localStorage.getItem("matnes-sprites-" + crc) === "on";
+    } catch (error) {
+        // Default.
+    }
+    byId("sprite-limit").checked = hardware;
+    if (wasm) wasm._matnes_set_sprite_limit(hardware ? 1 : 0);
+}
+byId("sprite-limit").addEventListener("change", () => {
+    const hardware = byId("sprite-limit").checked;
+    if (wasm) wasm._matnes_set_sprite_limit(hardware ? 1 : 0);
+    try {
+        localStorage.setItem("matnes-sprites-" + (currentRom ? currentRom.crc : "demo"), hardware ? "on" : "off");
+    } catch (error) {
+        // Not remembered.
+    }
+});
+byId("binding-player").addEventListener("change", renderBindings);
+byId("bindings-reset").addEventListener("click", () => {
+    const player = Number(byId("binding-player").value);
+    bindings.players[player] = defaultBindings().players[player];
+    finishCapture("Standard återställd för spelare " + (player + 1) + ".");
 });
 
 function resizeScreen() {
@@ -462,7 +688,10 @@ async function init() {
         status.textContent = "WebAssembly kunde inte starta: " + error.message;
         return;
     }
-    byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version());
+    byId("version").textContent = wasm.UTF8ToString(wasm._matnes_version()) + " (" +
+        wasm.UTF8ToString(wasm._matnes_build_type()) + ")";
+    wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
+    renderBindings();
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     window.addEventListener("resize", resizeScreen);
     resizeScreen();

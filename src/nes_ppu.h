@@ -168,6 +168,12 @@ public:
     uint8_t ioLatch() const { return _ioLatch; }
 
     void setStatusForTest(uint8_t status) { _status = status; }
+    // Drawing option, not hardware state: with the limit off every in-range
+    // sprite is drawn, but evaluation, the $2002 overflow flag (with its
+    // diagonal bug), sprite-0 hit and all CPU-visible timing stay exactly
+    // as with the hardware's 8-per-line limit. Default: hardware (on).
+    void setSpriteLimit(bool hardware) { _spriteLimit = hardware; }
+    bool spriteLimit() const { return _spriteLimit; }
     // Sprites the current scanline is drawing (evaluated on the line before).
     std::span<const LineSprite> lineSprites() const { return {_lineSprites.data(), _lineSpriteCount}; }
     // Dot (scanline * 341 + dot) of this frame's sprite-0 hit, if any.
@@ -234,6 +240,14 @@ private:
     std::size_t _lineSpriteCount = 0;
     std::optional<uint32_t> _spriteZeroHitDot;
     bool _pal = false;
+    bool _spriteLimit = true;
+    // Sprites beyond the eighth on a line, drawn only when the limit is off.
+    // Their patterns come from side-effect-free peeks: the mapper never sees
+    // fetches the hardware would not make.
+    std::array<Pending, 56> _extraPending{};
+    std::size_t _extraPendingCount = 0;
+    std::array<LineSprite, 56> _extraLine{};
+    std::size_t _extraLineCount = 0;
     bool _skipDot = false;
     unsigned _vblankAge = 0;       // Dots processed since the flag was set.
     bool _suppressVblank = false;  // $2002 read one dot before the flag would set.

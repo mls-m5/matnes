@@ -172,6 +172,11 @@ public:
     using PictureHook = std::function<void(EmulatorSession &)>;
     void setBetweenPictures(PictureHook hook) { _betweenPictures = std::move(hook); }
 
+    // Drawing option for NesPpu (see NesPpu::setSpriteLimit); applied now and
+    // to every later load. Default: hardware limit, as tests and replays need.
+    void setSpriteLimit(bool hardware);
+    bool spriteLimit() const { return _spriteLimit; }
+
     void setPaused(bool paused);
     bool paused() const { return _paused; }
     // Held buttons (button::*) per pad; also cleared on load, pause and unload.
@@ -192,6 +197,7 @@ private:
     FramePacer _pacer;
     PictureHook _betweenPictures;
     RegionMode _mode = RegionMode::Hz60;
+    bool _spriteLimit = true;
     bool _debugging = false;
     debugview::Ram _previousRam{};
     debugview::RamSearch _ramSearch;
