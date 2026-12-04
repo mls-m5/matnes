@@ -56,6 +56,17 @@ public:
     virtual std::string describeState() const { return {}; }
 };
 
+// CHR-RAM for a board without CHR-ROM: the NES 2.0 header's size (volatile
+// plus battery-backed, 8 KiB-512 KiB), otherwise 8 KiB.
+inline std::size_t chrRamBytes(const cartrige::RomData &rom) {
+    if (!rom.charRomData.empty()) return 0;
+    if (rom.header.isNes2()) {
+        const std::size_t size = rom.header.chrRamSize() + rom.header.chrNvramSize();
+        if (size >= 8 * 1024 && size <= 512 * 1024) return size;
+    }
+    return 8 * 1024;
+}
+
 constexpr uint8_t nromCiramPage(uint16_t address, bool vertical) {
     const auto table = static_cast<uint8_t>((address >> 10) & 3u);
     return static_cast<uint8_t>(vertical ? (table & 1u) : (table >> 1));

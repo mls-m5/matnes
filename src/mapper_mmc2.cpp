@@ -11,7 +11,7 @@ Mmc2Mapper::Mmc2Mapper(const cartrige::RomData &rom, bool mmc4, std::size_t prgR
     if (_rom.charRomData.size() % chrBankSize != 0) throw std::runtime_error(name + " requires CHR data in whole 4 KiB banks");
     if (!_rom.trainerData.empty()) throw std::runtime_error(name + " trainers are not supported");
     if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error(name + " has no four-screen mode");
-    if (_rom.charRomData.empty()) _chrRam.assign(8 * 1024, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
     if (mmc4) _prgRam.assign(prgRamSize < 8 * 1024 ? prgRamSize : 8 * 1024, 0);
     _horizontal = (_rom.header.flags6 & 0x01u) == 0;
 }

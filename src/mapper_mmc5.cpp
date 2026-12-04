@@ -16,7 +16,7 @@ Mmc5Mapper::Mmc5Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _
     if (!_rom.trainerData.empty()) throw std::runtime_error("MMC5 trainers are not supported");
     if (prgRamSize > 64 * 1024 || prgRamSize % bank8 != 0) throw std::runtime_error("MMC5 work RAM is 0-64 KiB in 8 KiB banks");
     _prgRam.assign(prgRamSize, 0);
-    if (_rom.charRomData.empty()) _chrRam.assign(8 * 1024, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
 }
 
 Mmc5Mapper::Window Mmc5Mapper::prgWindow(uint16_t address) const {

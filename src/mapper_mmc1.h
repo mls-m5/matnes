@@ -20,7 +20,7 @@ namespace matnes {
 // - SUROM (512 KiB PRG): CHR bank 0 bit 4 selects the 256 KiB PRG half.
 // - SNROM-style (8 KiB CHR-RAM, at most 256 KiB PRG): CHR bank 0 bit 4 high
 //   also disables the work RAM (as does PRG bank bit 4 on every MMC1B).
-// - SOROM/SXROM work RAM banking (16/32 KiB) is not modelled: one 8 KiB bank.
+// - SOROM/SXROM: 16/32 KiB work RAM banked by CHR bank 0 bit 3 / bits 2-3.
 // Bank numbers are reduced modulo the bank count; ROM is never copied.
 class Mmc1Mapper final : public IMapper {
 public:
@@ -53,6 +53,7 @@ public:
     uint8_t chrBank1() const { return _chr1; }
     uint8_t prgBank() const { return _prg; }
     bool ramEnabled() const;
+    std::size_t ramOffset(uint16_t address) const;
 
 private:
     void writeRegister(uint16_t address, uint8_t value);
