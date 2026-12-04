@@ -1,4 +1,4 @@
-# Assembler – ASM1 till ASM4
+# Assembler – ASM1 till ASM5
 
 Assemblern ingår i `matnes_core` och i det huvudlösa CMake/CTest-bygget.
 ASM1:s instruktioner kompletteras av ASM2:s tvåpassflöde för etiketter,
@@ -312,3 +312,42 @@ Tester: `test/assembler_asm4_test.cpp` kontrollerar exakta bytes för varje
 konstruktion, include/incbin i temporära kataloger samt felfall; de tidigare
 ASM1–ASM3-sviterna körs oförändrade (två fall som tidigare krävde fel för
 `$01+2` och `target+1`, och felmeddelandet för en okänd `.org`, uppdaterades).
+
+## ASM5 – grafik in i ROM:en
+
+`matnes-asm IN.asm -o UT.nes [--nrom 128|256] [--chr TILES.chr] [--mirroring horizontal|vertical] [--symbols UT.sym]`
+
+- `--nrom 128` (standard): 16 KiB PRG vid `$C000..FFFF`, som ASM3.
+  `--nrom 256`: 32 KiB PRG vid `$8000..FFFF`; utelämnad första `.org` betyder
+  då `$8000`. Emitterade adresser och vektormål måste ligga i fönstret.
+- **CHR-ROM (8 KiB)** kommer antingen från programmets CHR-segment eller från
+  `--chr FIL` (högst 8192 byte, utfylls med `$00`). Båda samtidigt är fel.
+  Utan någon av dem blir det CHR-RAM som tidigare.
+- `.segment "CHR"` växlar till en egen adressrymd `$0000..1FFF` (en `.org`
+  där gäller CHR-adresser); `.segment "CODE"` växlar tillbaka och fortsätter
+  där koden slutade. Etiketter i CHR-segmentet får CHR-adresser, vilket ger
+  tilenummer med `etikett / 16`. Hål i CHR-ROM blir `$00`. `.incbin` av en
+  `.chr`-fil fungerar i segmentet.
+- `--mirroring vertical` sätter iNES flags 6 bit 0 (standard horisontell).
+- API: `buildNrom(image, NromLayout{prgKiB, verticalMirroring, chrData})`,
+  `nromPrgStart(layout)`; `AssemblyImage::chr` innehåller CHR-segmentet.
+  `buildNromAssembly(image)` är oförändrat ASM3-profilen.
+
+`matnes-png2chr BILD.png -o TILES.chr` läser en **indexerad PNG** (färgtyp 3,
+bitdjup 1/2/4/8) och skriver NES:ens tvåplansformat: 16 byte per 8×8-ruta,
+först plan 0 (bit 0 av varje pixelindex) för rad 0–7, sedan plan 1, pixeln
+längst till vänster i bit 7. Rutorna läses radvis; 128×128 bildpunkter
+(16×16 rutor) är en hel mönstertabell, 128×256 båda. Bredden måste vara en
+multipel av 8 och högst 128, höjden en multipel av 8, högst 512 rutor, och
+**palettindex 0–3** (index, inte RGB, eftersom indexet är NES-färgplatsen).
+Avkodaren (`src/png_indexed.*`) är egen och beroendefri: zlib/deflate med alla
+blocktyper, alla fem radfilter, CRC- och Adler-kontroll; sammanflätade bilder
+och andra färgtyper avvisas med tydligt fel.
+
+Tester: `test/chr_test.cpp` (känd ruta → exakt 16 byte, alla filter och
+bitdjup, 128×128 med dynamisk Huffman, fel för fem färger, fel storlek,
+RGB, interlace, CRC, zlib-fel), `test/assembler_nrom_test.cpp` (NROM-256,
+CHR-segment, `--chr`-data, konflikter, `.incbin` i CHR) och
+`test/asm5_cli.cmake` (PNG → CHR → ROM → `matnes-check frames`). Testbilderna
+genereras av `test/png_fixtures.py` (CC0). `examples/tests/chr.asm` visar
+rutorna från `examples/tests/chr.png` på skärmen.

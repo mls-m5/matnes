@@ -21,6 +21,8 @@ add_library(matnes_core STATIC
     src/assembler_rom.cpp
     src/symbols.cpp
     src/debug_tools.cpp
+    src/png_indexed.cpp
+    src/chr_tiles.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
 target_compile_features(matnes_core PUBLIC cxx_std_20)
@@ -30,6 +32,8 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(matnes-check PRIVATE matnes_core)
     add_executable(matnes-asm src/asm_main.cpp)
     target_link_libraries(matnes-asm PRIVATE matnes_core)
+    add_executable(matnes-png2chr src/png2chr_main.cpp)
+    target_link_libraries(matnes-png2chr PRIVATE matnes_core)
 endif()
 
 if(EMSCRIPTEN)
@@ -110,6 +114,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             nes2_header
             apu2a03
             debug_tools
+            chr
+            assembler_nrom
             timing
             ppu_registers
             ppu_render
@@ -152,6 +158,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     endforeach()
     target_compile_definitions(debug_tools_test PRIVATE
         MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
+    add_test(NAME asm5_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.asm
+        -DPNG=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.png
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/asm5-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/asm5_cli.cmake)
+    set_tests_properties(asm5_cli PROPERTIES TIMEOUT 120)
     add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm

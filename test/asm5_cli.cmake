@@ -1,0 +1,38 @@
+# ASM5 end to end: PNG -> matnes-png2chr -> matnes-asm --nrom 256 --chr -> ROM.
+file(MAKE_DIRECTORY "${WORK}")
+execute_process(COMMAND "${PNG2CHR}" "${PNG}" -o "${WORK}/chr.chr"
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT stdout MATCHES "16 tiles, 256 bytes from 128x8 image")
+    message(FATAL_ERROR "png2chr failed: ${status} ${stdout}${stderr}")
+endif()
+execute_process(COMMAND "${ASM}" "${SOURCE}" -o "${WORK}/chr.nes" --nrom 256 --chr "${WORK}/chr.chr" --mirroring vertical
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT stdout MATCHES "32768-byte PRG, 8192-byte CHR-ROM, vertical mirroring")
+    message(FATAL_ERROR "matnes-asm failed: ${status} ${stdout}${stderr}")
+endif()
+file(READ "${WORK}/chr.nes" header LIMIT 7 HEX)
+if(NOT header STREQUAL "4e45531a020101")
+    message(FATAL_ERROR "Unexpected iNES header ${header}")
+endif()
+file(READ "${WORK}/chr.chr" chr HEX)
+file(READ "${WORK}/chr.nes" romchr OFFSET 32784 LIMIT 256 HEX)
+if(NOT chr STREQUAL romchr)
+    message(FATAL_ERROR "CHR-ROM does not start with the converted tiles")
+endif()
+execute_process(COMMAND "${CHECK}" frames --rom "${WORK}/chr.nes" --frames 3 --ppm "${WORK}/chr.ppm"
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 30)
+if(NOT status EQUAL 0 OR NOT stderr MATCHES "prg=32KiB chr=8KiB")
+    message(FATAL_ERROR "ROM did not run: ${status} ${stdout}${stderr}")
+endif()
+foreach(args IN ITEMS "${SOURCE};-o;${WORK}/x.nes;--nrom;512" "${SOURCE};-o;${WORK}/x.nes;--chr;${WORK}/missing.chr"
+        "${SOURCE};-o;${WORK}/x.nes;--mirroring;diagonal" "${SOURCE};-o;${WORK}/x.nes;--nrom")
+    execute_process(COMMAND "${ASM}" ${args} RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 10)
+    if(NOT status EQUAL 1)
+        message(FATAL_ERROR "Expected matnes-asm failure for ${args}")
+    endif()
+endforeach()
+execute_process(COMMAND "${PNG2CHR}" "${SOURCE}" -o "${WORK}/bad.chr"
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE stderr TIMEOUT 10)
+if(NOT status EQUAL 1 OR NOT stderr MATCHES "matnes-png2chr: not a PNG file")
+    message(FATAL_ERROR "png2chr must reject non-PNG input: ${stderr}")
+endif()
