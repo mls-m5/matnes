@@ -2,17 +2,18 @@
 
 | iNES | Board | File | Notes |
 |---|---|---|---|
-| 0 | NROM | `src/cartridge.cpp` | 16/32 KiB PRG, 8 KiB CHR-ROM or CHR-RAM, 8 KiB diagnostic work RAM. |
+| 0 | NROM | `src/cartridge.cpp` | 16/32 KiB PRG, 8 KiB CHR-ROM or CHR-RAM, 8 KiB diagnostic work RAM. NROM-368: 48 KiB PRG mapped linearly from `$4800` (file offset `$0800`), ROM instead of RAM at `$6000`. |
 | 1 | MMC1 (SxROM) | `src/mapper_mmc1.*` | MMC1B. Serial 5-bit writes; of writes on consecutive CPU cycles only the first counts. PRG modes 0-3, CHR 8 KiB or 2 x 4 KiB, mirroring, work RAM disable (PRG bank bit 4; on SNROM-style boards also CHR bank 0 bit 4). SUROM 512 KiB PRG. SOROM/SXROM RAM banking is not modelled. |
 | 2 | UxROM | `src/mapper_discrete.*` | 16 KiB switchable at `$8000`, last bank fixed. |
 | 3 | CNROM | `src/mapper_discrete.*` | 8 KiB CHR switch. |
 | 4 | MMC3 (TxROM) | `src/mapper_mmc3.*` | MMC3C IRQ (see below). Work RAM protect bits ignored (nesdev advice for mapper 4). No four-screen boards yet. |
 | 5 | MMC5 (ExROM), basics | `src/mapper_mmc5.*` | PRG modes 0-3 with ROM/RAM banks and write protect, up to 64 KiB work RAM (default 64 KiB for iNES 1.0), CHR modes 0-3 with the A/B sets (8x16 sprites: sprites A, background B; the PPU brackets its sprite fetches), nametables from CIRAM, ExRAM or fill mode, ExRAM modes 0-3, multiplier, scanline IRQ from the PPU fetch stream (three equal nametable reads start a line; three idle CPU cycles end the frame). The CPU map forwards `$2000`/`$2001` writes (the chip snoops them). Not modelled: extended attributes (ExRAM mode 1), the vertical split, MMC5 audio. |
-| 7 | AxROM | `src/mapper_discrete.*` | 32 KiB switch, one-screen CIRAM page from bit 4. |
+| 7 | AxROM | `src/mapper_discrete.*` | 32 KiB switch, one-screen CIRAM page from bit 4. A single 16 KiB PRG bank is mirrored. |
 | 9 | MMC2 (PxROM) | `src/mapper_mmc2.*` | 8 KiB PRG at `$8000`, last three fixed. CHR latches set by the PPU's own fetches of `$0FD8`/`$0FE8` (exactly) and `$1FD8-$1FDF`/`$1FE8-$1FEF`; the bank changes from the next fetch. No CHR window cache (banks change on PPU reads); no IRQ, so deferred PPU dots stay exact. |
 | 10 | MMC4 (FxROM) | `src/mapper_mmc2.*` | As MMC2 with 16 KiB PRG (last fixed), 8 KiB work RAM and the left latch on whole ranges. |
 | 11 | Color Dreams | `src/mapper_discrete.*` | PRG 32 KiB from bits 0-1, CHR 8 KiB from bits 4-7. |
 | 21, 22, 23, 25 | Konami VRC2 / VRC4 | `src/mapper_vrc24.*` | Register select from the board's address lines; without a submapper both wirings of a number are accepted (21: A1/A6 and A2/A7; 22: A1, A0 with CHR banks halved; 23: A0/A2 and A1/A3; 25: A1/A3 and A0/A2). Two 8 KiB PRG banks plus swap mode, eight 1 KiB CHR banks, four mirroring modes, 8 KiB work RAM, VRC4 IRQ (cycle or scanline mode with the 341/3 prescaler). |
+| 28 | Action 53 | `src/mapper_action53.*` | Homebrew multicart board: `$5000-$5FFF` selects one of four registers (value & `$81`), `$8000-$FFFF` writes it. 32 KiB CHR-RAM in 8 KiB banks, one-screen/vertical/horizontal mirroring (bit 4 of the CHR and inner registers picks the page in one-screen modes), PRG as 32 KiB or either UNROM arrangement with a 32-256 KiB game inside the outer bank. Outer bank `$FF` at power-on. Agrees with Mesen2 and FCEUX. `other/test28.nes` (2012) stops at its test 2 ("bus conflict"): with mode `$00` and outer `$FF` written at `$FFF6` (ROM byte `$00`) it expects bank 0 at `$8000` and still the last bank at `$C000`. No conflict gives bank 30 at `$8000` (sub-check 2), and ANDing the write with ROM gives outer 0 and bank 1 at `$C000` (sub-check 3), so neither model passes; the test probably targets an earlier board revision. |
 | 34 | BNROM / NINA-001 | `src/mapper_discrete.*` | BNROM: 32 KiB PRG latch. NINA-001 (more than 8 KiB CHR, or NES 2.0 submapper 1): registers at `$7FFD-$7FFF` in its 8 KiB RAM, two 4 KiB CHR banks. |
 | 66 | GxROM | `src/mapper_discrete.*` | PRG 32 KiB from bits 4-5, CHR 8 KiB from bits 0-1. |
 | 69 | Sunsoft FME-7 / 5B | `src/mapper69.*`, `src/sunsoft5b.*` | Needs a known dump or `--board fme7` / `--board 5b` (they share the number). The 5B adds the PSG at `$C000`/`$E000` (see [audio](audio.md#sunsoft-5b-e3)); Gimmick! (Japan) is a known 5B dump. |
@@ -21,7 +22,7 @@
 Every mapper but 69 loads from the header alone: region from an NES 2.0 header or
 a known-dump CRC (Mega Man 2 Europe is PAL), otherwise NTSC. `--board`
 also accepts `mmc1`, `uxrom`, `cnrom`, `axrom`, `mmc3`, `mmc2`, `mmc4`,
-`colordreams`, `bnrom` (mapper 34), `gxrom`, `camerica`, `vrc` and `mmc5`.
+`colordreams`, `bnrom` (mapper 34), `gxrom`, `camerica`, `vrc`, `mmc5` and `action53`.
 
 Tests are synthetic ROMs with each bank filled with its own number
 (`test/mapper_*_test.cpp`), plus the public test ROMs below.

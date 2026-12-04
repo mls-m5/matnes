@@ -3,10 +3,13 @@
 # Compatibility harness: runs every .nes file under a corpus directory
 # headlessly with matnes-check and classifies it.
 #   python3 -I tools/compat-run [--check build/matnes-check] [--out DIR]
-#                               [--jobs N] [CORPUS ...]
+#                               [--jobs N] [--sprite-limit off] [CORPUS ...]
 # CORPUS defaults to .tmp/compat-roms (see tools/compat-fetch). Writes
 # DIR/results.json, DIR/matrix.md and DIR/contact.png (numbered thumbnails of
 # the last picture, in matrix order). Nothing in the corpus is modified.
+# --sprite-limit off draws every sprite (a drawing option; timing and flags
+# stay as on hardware): compare the hashes with a normal run to find
+# draw-order artefacts that the 8-sprite limit hides.
 #
 # Per ROM:
 # - the iNES/NES 2.0 header: mapper, PRG/CHR size, battery;
@@ -65,7 +68,7 @@ def picture(path):
     return rest
 
 
-def classify(check, rom, work):
+def classify(check, rom, work, extra=()):
     info = {'rom': rom, 'header': header(rom)}
     code, text = run([check, 'blargg', '--rom', rom, '--max-cycles', str(SHORT_CYCLES)], 120)
     if 'Unsupported mapper' in text or 'Unknown mapper' in text:
@@ -89,7 +92,7 @@ def classify(check, rom, work):
     hashes, pictures = [], []
     for count in PICTURES:
         ppm = os.path.join(work, '%s-%d.ppm' % (hashlib.sha1(rom.encode()).hexdigest()[:12], count))
-        code, text = run([check, 'frames', '--rom', rom, '--frames', str(count), '--ppm', ppm] + HOLDS, 300)
+        code, text = run([check, 'frames', '--rom', rom, '--frames', str(count), '--ppm', ppm] + HOLDS + list(extra), 300)
         if code != 0:
             if 'status' not in info:
                 kind = 'timeout' if 'TIMEOUT' in text or code is None else 'crash'
@@ -143,6 +146,7 @@ def main():
     parser.add_argument('--check', default='build/matnes-check')
     parser.add_argument('--out', default='build/compat')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
+    parser.add_argument('--sprite-limit', choices=('on', 'off'), default='on')
     parser.add_argument('corpus', nargs='*')
     args = parser.parse_args()
     if not args.corpus:
@@ -154,7 +158,8 @@ def main():
     os.makedirs(work, exist_ok=True)
     check = os.path.abspath(args.check)
     with ThreadPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(lambda r: classify(check, r, work), roms))
+        extra = ['--sprite-limit', args.sprite_limit]
+        results = list(pool.map(lambda r: classify(check, r, work, extra), roms))
     order = sorted(range(len(results)), key=lambda i: (results[i]['header'].get('mapper', 9999), results[i]['rom']))
     results = [results[i] for i in order]
     base = os.path.commonpath(args.corpus) if len(args.corpus) > 1 else args.corpus[0]

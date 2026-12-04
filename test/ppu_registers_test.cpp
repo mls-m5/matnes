@@ -1,6 +1,7 @@
 #include "machine.h"
 #include "mls-unit-test/unittest.h"
 #include "nes_ppu.h"
+#include "state_io.h"
 
 #include <memory>
 #include <utility>
@@ -75,6 +76,7 @@ struct Rig {
         auto &cartridge = const_cast<Cartridge &>(machine->cartridge());
         for (int i = 0; i < dots; ++i) ppu->clockDot(cartridge);
     }
+    void frames(int count) { settle(count * 341 * 262); }
     void setAddress(uint16_t address) {
         ppu->writeRegister(6, static_cast<uint8_t>(address >> 8));
         ppu->writeRegister(6, static_cast<uint8_t>(address & 0xff));
@@ -217,6 +219,55 @@ TEST_CASE("A $2007 read right after another returns the previous value but still
     EXPECT_EQ(rig.ppu->readRegister(7), 0x22);    // Back-to-back: stale value, refill $44 from $2003.
     EXPECT_EQ(rig.ppu->scroll().v, 0x2004);
     EXPECT_EQ(rig.ppu->readBuffer(), 0x44);
+}
+
+TEST_CASE("Latch bits decay to 0 about 600 ms after they were last driven; reads refresh only driven bits") {
+    // blargg ppu_open_bus #3, #5, #7, #9 and #11.
+    Rig rig(nrom({0x4c, 0x00, 0xc0}, false));
+    EXPECT_EQ(rig.ppu->latchDecayFrames(), 36);
+    rig.ppu->writeRegister(2, 0xff);
+    rig.frames(30);
+    EXPECT_EQ(rig.ppu->readRegister(0), 0xff); // Reading a write-only register refreshes nothing...
+    rig.frames(8);
+    EXPECT_EQ(rig.ppu->readRegister(0), 0x00); // ...so it is gone after 36 frames.
+    EXPECT_EQ(rig.ppu->ioLatch(), 0x00);
+
+    rig.ppu->writeRegister(2, 0xff);
+    rig.frames(20);
+    rig.ppu->setStatusForTest(0xa0);
+    EXPECT_EQ(rig.ppu->readRegister(2), 0xbf); // $2002 drives bits 7..5 only.
+    rig.frames(20);
+    EXPECT_EQ(rig.ppu->readRegister(0), 0xa0);
+
+    rig.setAddress(0x3f00);
+    rig.ppu->writeRegister(7, 0x2a);
+    rig.setAddress(0x3f00);
+    rig.ppu->writeRegister(2, 0xff); // Leaves v at $3F00.
+    rig.frames(20);
+    EXPECT_EQ(rig.ppu->readRegister(7), 0xea); // Palette: bits 7..6 from the latch, not driven.
+    rig.frames(20);
+    EXPECT_EQ(rig.ppu->readRegister(0), 0x2a);
+
+    rig.ppu->writeRegister(3, 0x02);
+    rig.ppu->writeRegister(2, 0xff);
+    rig.ppu->readRegister(4); // OAM byte 2 drives every bit, the missing ones as 0.
+    EXPECT_EQ(rig.ppu->readRegister(0), 0x00);
+}
+
+TEST_CASE("Latch decay ages survive a savestate") {
+    const auto rom = nrom({0x4c, 0x00, 0xc0}, false);
+    Rig rig(rom);
+    rig.frames(30);
+    rig.ppu->writeRegister(1, 0x96);
+    rig.frames(10);
+    StateWriter out;
+    rig.ppu->saveState(out);
+    Rig loaded(rom);
+    StateReader in(out.data());
+    loaded.ppu->loadState(in);
+    EXPECT_EQ(loaded.ppu->ioLatch(), 0x96); // Driven 10 frames ago, not 40.
+    loaded.frames(30);
+    EXPECT_EQ(loaded.ppu->ioLatch(), 0x00);
 }
 
 TEST_SUIT_END

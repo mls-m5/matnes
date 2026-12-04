@@ -83,6 +83,7 @@ std::optional<BoardType> headerBoard(unsigned mapper) {
     case 10: return BoardType::Mmc4;
     case 11: return BoardType::ColorDreams;
     case 21: case 22: case 23: case 25: return BoardType::Vrc24;
+    case 28: return BoardType::Action53;
     case 34: return BoardType::Mapper34;
     case 66: return BoardType::Gxrom;
     case 71: return BoardType::Camerica;
@@ -95,6 +96,7 @@ bool boardWithoutWorkRam(BoardType type) {
     switch (type) {
     case BoardType::Uxrom: case BoardType::Cnrom: case BoardType::Axrom: case BoardType::Mmc2:
     case BoardType::ColorDreams: case BoardType::Mapper34: case BoardType::Gxrom: case BoardType::Camerica:
+    case BoardType::Action53:
         return true;
     default: return false;
     }
@@ -131,6 +133,7 @@ unsigned boardMapperNumber(BoardType type) {
     case BoardType::Camerica: return 71;
     case BoardType::Vrc24: return 21;
     case BoardType::Mmc5: return 5;
+    case BoardType::Action53: return 28;
     }
     return 0;
 }
@@ -162,7 +165,7 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
     const unsigned mapper = rom.header.mapper();
     if (mapper != 69 && !headerBoard(mapper)) {
         throw std::runtime_error("Unsupported mapper " + std::to_string(mapper) +
-                                 "; implemented: 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 21, 22, 23, 25, 34, 66, 69 and 71 "
+                                 "; implemented: 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 21, 22, 23, 25, 28, 34, 66, 69 and 71 "
                                  "(see docs/mappers.md)");
     }
     if (chosen) {
@@ -236,6 +239,7 @@ std::optional<BoardType> parseBoardType(std::string_view text) {
     if (text == "camerica") return BoardType::Camerica;
     if (text == "vrc") return BoardType::Vrc24;
     if (text == "mmc5") return BoardType::Mmc5;
+    if (text == "action53") return BoardType::Action53;
     return std::nullopt;
 }
 
@@ -263,6 +267,7 @@ const char *boardTypeName(BoardType type) {
     case BoardType::Camerica: return "camerica";
     case BoardType::Vrc24: return "vrc";
     case BoardType::Mmc5: return "mmc5";
+    case BoardType::Action53: return "action53";
     }
     return "?";
 }

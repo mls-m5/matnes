@@ -156,7 +156,7 @@ void NesPpu::incrementAfterData() {
 
 void NesPpu::writeRegister(uint8_t index, uint8_t value) {
     sync();
-    _ioLatch = value;
+    refreshLatch(value, 0xffu); // Writes drive every bit.
     switch (index & 7u) {
     case 0:
         _control = value;
@@ -191,15 +191,35 @@ uint8_t NesPpu::dataRead() const {
     const auto address = static_cast<uint16_t>(_scroll.v & 0x3fffu);
     if (address < 0x3f00) return _readBuffer;
     // Palette reads are immediate; the top two bits come from the latch.
-    return static_cast<uint8_t>(readPalette(address) | (_ioLatch & 0xc0u));
+    return static_cast<uint8_t>(readPalette(address) | (latch() & 0xc0u));
+}
+
+uint8_t NesPpu::latch() const {
+    const uint64_t now = _frames.number();
+    uint8_t alive = 0;
+    for (unsigned bit = 0; bit < 8; ++bit) {
+        if (now - _latchStamp[bit] < static_cast<uint64_t>(latchDecayFrames())) alive = static_cast<uint8_t>(alive | (1u << bit));
+    }
+    return static_cast<uint8_t>(_ioLatch & alive);
+}
+
+void NesPpu::refreshLatch(uint8_t value, uint8_t bits) {
+    // Bits that are not driven keep their (possibly decayed) value and age.
+    _ioLatch = static_cast<uint8_t>((latch() & ~bits) | (value & bits));
+    const uint64_t now = _frames.number();
+    for (unsigned bit = 0; bit < 8; ++bit) {
+        if (bits & (1u << bit)) _latchStamp[bit] = now;
+    }
 }
 
 uint8_t NesPpu::readRegister(uint8_t index) {
     sync();
-    uint8_t value = _ioLatch;
+    uint8_t value = latch();
+    uint8_t driven = 0; // Bits this read drives onto the latch.
     switch (index & 7u) {
     case 2:
         value = statusRead();
+        driven = 0xe0u; // The low five bits come from the latch.
         // Read just before 241:1 (the next dot sets the flag): this frame's
         // flag and NMI are suppressed.
         if (_scanline == vblankLine && _dot == 1) _suppressVblank = true;
@@ -209,20 +229,22 @@ uint8_t NesPpu::readRegister(uint8_t index) {
     case 4:
         value = _oam[_oamAddress];
         if ((_oamAddress & 3u) == 2u) value = static_cast<uint8_t>(value & 0xe3u); // Unimplemented attribute bits.
+        driven = 0xffu;
         break;
     case 7: {
         value = _dataReadCooldown > 0 ? _lastDataValue : dataRead();
         _lastDataValue = value;
         _dataReadCooldown = 6;
         const auto address = static_cast<uint16_t>(_scroll.v & 0x3fffu);
+        driven = address < 0x3f00 ? 0xffu : 0x3fu; // Palette: the top two bits are the latch.
         // A palette read refills the buffer from the nametable underneath.
         _readBuffer = readVram(address < 0x3f00 ? address : static_cast<uint16_t>(address - 0x1000u));
         incrementAfterData();
         break;
     }
-    default: break; // Write-only registers return the PPU latch.
+    default: break; // Write-only registers return the latch and refresh nothing.
     }
-    _ioLatch = value;
+    refreshLatch(value, driven);
     return value;
 }
 
@@ -233,7 +255,7 @@ std::optional<uint8_t> NesPpu::peekRegister(uint8_t index) const {
     case 4:
         return (_oamAddress & 3u) == 2u ? static_cast<uint8_t>(_oam[_oamAddress] & 0xe3u) : _oam[_oamAddress];
     case 7: return _dataReadCooldown > 0 ? _lastDataValue : dataRead();
-    default: return _ioLatch;
+    default: return latch();
     }
 }
 
@@ -687,6 +709,7 @@ void NesPpu::saveState(StateWriter &out) const {
     out.u8(_oamAddress);
     out.u8(_readBuffer);
     out.u8(_ioLatch);
+    for (const uint64_t stamp : _latchStamp) out.u64(stamp);
     out.bytes(_oam);
     out.bytes(_palette);
     out.bytes(_ciram);
@@ -749,6 +772,9 @@ void NesPpu::loadState(StateReader &in) {
     next->_oamAddress = in.u8();
     next->_readBuffer = in.u8();
     next->_ioLatch = in.u8();
+    if (in.atLeast(6)) {
+        for (auto &stamp : next->_latchStamp) stamp = in.u64();
+    }
     in.bytes(next->_oam);
     in.bytes(next->_palette);
     in.bytes(next->_ciram);
@@ -795,10 +821,11 @@ void NesPpu::loadState(StateReader &in) {
     next->_skipDot = in.boolean();
     next->_vblankAge = in.u32();
     next->_suppressVblank = in.boolean();
-    next->_dataReadCooldown = StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown");
+    // Version 4 has no $2007 read cooldown: no read in flight.
+    next->_dataReadCooldown = in.atLeast(5) ? StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown") : 0;
     next->_extraPendingCount = 0; // Drawing-only extras are not state; rebuilt next line.
     next->_extraLineCount = 0;
-    next->_lastDataValue = in.u8();
+    next->_lastDataValue = in.atLeast(5) ? in.u8() : 0;
     in.bytes(next->_working);
     in.bytes(next->_completed);
     for (const auto *frame : {&next->_working, &next->_completed}) {
@@ -811,6 +838,9 @@ void NesPpu::loadState(StateReader &in) {
     next->_frames.restore(frames, [&](bool completed, std::size_t i) {
         return palette[completed ? next->_completed[i] : next->_working[i]];
     });
+    // Before version 6 there were no decay stamps: every latch bit counts as
+    // just driven.
+    if (!in.atLeast(6)) next->_latchStamp.fill(frames);
     *this = *next;
 }
 } // namespace matnes

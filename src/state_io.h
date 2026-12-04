@@ -48,7 +48,13 @@ private:
 
 class StateReader {
 public:
-    explicit StateReader(std::string_view data) : _data(data) {}
+    explicit StateReader(std::string_view data, uint16_t version = 0) : _data(data), _version(version) {}
+    // The file's format version, for reading older layouts (0: current).
+    // Sections inherit it from the reader they come from.
+    uint16_t version() const { return _version; }
+    void setVersion(uint16_t version) { _version = version; }
+    // True when the data has the fields added in format `version`.
+    bool atLeast(uint16_t version) const { return _version == 0 || _version >= version; }
     uint8_t u8() {
         need(1);
         return static_cast<uint8_t>(_data[_pos++]);
@@ -81,7 +87,7 @@ public:
             throw StateError("savestate section '" + std::string(tag) + "' expected, found '" + std::string(found) + "'");
         }
         const auto length = u32();
-        return StateReader(raw(length));
+        return StateReader(raw(length), _version);
     }
     std::size_t remaining() const { return _data.size() - _pos; }
     // Every byte of a section must be consumed: catches layout mismatches.
@@ -100,5 +106,6 @@ private:
     }
     std::string_view _data;
     std::size_t _pos = 0;
+    uint16_t _version = 0;
 };
 } // namespace matnes

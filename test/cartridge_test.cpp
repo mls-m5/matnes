@@ -109,4 +109,19 @@ TEST_CASE("Normal factory refuses unimplemented mappers and malformed unsupporte
     EXPECT_THROW(matnes::Cartridge{fourScreen}, std::runtime_error);
 }
 
+TEST_CASE("NROM-368 maps 48 KiB PRG from $4800 and has no RAM at $6000") {
+    auto rom = testRom(3);
+    for (std::size_t i = 0; i < rom.progRomData.size(); ++i) rom.progRomData[i] = static_cast<char>(i >> 11); // 2 KiB tags.
+    matnes::Cartridge cartridge{rom};
+    EXPECT_TRUE(!cartridge.peek(0x47ff));               // $4000-$47FF stays unmapped.
+    EXPECT_EQ(cartridge.peek(0x4800).value(), 1);       // File offset $0800.
+    EXPECT_EQ(cartridge.peek(0x6000).value(), 4);       // ROM, not RAM ...
+    cartridge.write(0x6000, 0x99);
+    EXPECT_EQ(cartridge.peek(0x6000).value(), 4);       // ... so writes change nothing.
+    EXPECT_EQ(cartridge.peek(0x8000).value(), 8);
+    EXPECT_EQ(cartridge.peek(0xffff).value(), 23);
+    EXPECT_EQ(cartridge.prgWindow(0xe000)[0x1fff], 23);
+    EXPECT_TRUE(cartridge.describeMapper().find("NROM-368") != std::string::npos);
+}
+
 TEST_SUIT_END
