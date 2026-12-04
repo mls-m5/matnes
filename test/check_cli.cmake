@@ -26,7 +26,7 @@ execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instruc
 if(NOT status EQUAL 0 OR NOT summary MATCHES "Loaded board=nrom \\(explicit profile, explicit\\) region=pal")
     message(FATAL_ERROR "Explicit profile report failed: ${summary}")
 endif()
-foreach(args IN ITEMS "--max-cycles;5" "--instructions;2" "--max-cycles;0" "--max-cycles;-1" "--max-cycles;8;--instructions;0" "--max-cycles;8;--bogus;1" "--max-cycles;8;--reference;missing.log" "--max-cycles;8;--test-mode;nestest" "--max-cycles;8;--reference;missing.log;--test-mode;other" "--max-cycles;8;--board;fme7" "--max-cycles;8;--board;nrom" "--max-cycles;8;--region;pal" "--max-cycles;8;--board;fme7;--region;ntsc" "--max-cycles;8;--board;fme8;--region;ntsc" "--max-cycles;8;--board;nrom;--region;secam" "--max-cycles;8;--prg-ram-kib;8")
+foreach(args IN ITEMS "--max-cycles;5" "--instructions;2" "--max-cycles;0" "--max-cycles;-1" "--max-cycles;8;--instructions;0" "--max-cycles;8;--bogus;1" "--max-cycles;8;--reference;missing.log" "--max-cycles;8;--test-mode;nestest" "--max-cycles;8;--reference;missing.log;--test-mode;other" "--max-cycles;8;--board;fme7" "--max-cycles;8;--board;nrom" "--max-cycles;8;--board;fme7;--region;ntsc" "--max-cycles;8;--board;fme8;--region;ntsc" "--max-cycles;8;--board;nrom;--region;secam" "--max-cycles;8;--prg-ram-kib;8")
     execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" ${args}
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
     if(NOT status EQUAL 1)
@@ -92,4 +92,10 @@ execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --hold 1-
     RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
 if(NOT status EQUAL 1)
     message(FATAL_ERROR "--hold must be rejected outside frames")
+endif()
+# --region alone keeps the detected profile and overrides only the machine clock.
+execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 5 --instructions 2 --region pal
+    RESULT_VARIABLE status ERROR_VARIABLE summary TIMEOUT 5 OUTPUT_QUIET)
+if(NOT status EQUAL 0 OR NOT summary MATCHES "board=nrom \\(NROM, header\\)" OR NOT summary MATCHES "Machine region override: pal")
+    message(FATAL_ERROR "--region override failed: ${summary}")
 endif()

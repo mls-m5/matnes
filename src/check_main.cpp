@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
                          std::string_view(argv[1]) != "frames" && std::string_view(argv[1]) != "run")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--board nrom|fme7|5b [--region ntsc|pal] [--prg-ram-kib N]]\n"
+                                        "[--region ntsc|pal] [--board nrom|fme7|5b [--prg-ram-kib N]]\n"
                                         "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
                                         "[--board ...]\n"
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
@@ -294,8 +294,8 @@ int main(int argc, char **argv) {
             (referencePath.empty() && !testMode.empty())) {
             throw std::invalid_argument("reference comparison requires --test-mode nestest and no --instructions");
         }
-        if ((region || prgRamKiB) && !board) {
-            throw std::invalid_argument("--region and --prg-ram-kib refine an explicit --board profile");
+        if (prgRamKiB && !board) {
+            throw std::invalid_argument("--prg-ram-kib refines an explicit --board profile");
         }
         if (testMode == "nestest" && region && *region != matnes::Region::Ntsc) {
             throw std::invalid_argument("the nestest reference log is NTSC");
@@ -310,9 +310,14 @@ int main(int argc, char **argv) {
             cartridge = std::make_unique<matnes::Cartridge>(std::move(rom));
         }
         std::cerr << "Loaded " << matnes::describeBoard(*cartridge->profile(), cartridge->rom()) << '\n';
-        const auto machineRegion = cartridge->profile()->region;
+        // --region alone overrides only the machine clock of a detected profile
+        // (e.g. a European dump in 60 Hz NTSC mode); the board stays as detected.
+        const auto machineRegion = region.value_or(cartridge->profile()->region);
+        if (machineRegion != cartridge->profile()->region) {
+            std::cerr << "Machine region override: " << matnes::regionName(machineRegion) << '\n';
+        }
         matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::NesPpu>(),
-                                std::make_unique<matnes::Apu2A03>(machineRegion));
+                                std::make_unique<matnes::Apu2A03>(machineRegion), nullptr, machineRegion);
         matnes::DebugPort port(&std::cerr);
         if (command == "run") return runDebugCommand(machine, run, debugPort ? &port : nullptr);
         if (debugPort) machine.observeBus(&port);
