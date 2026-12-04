@@ -135,8 +135,28 @@ void Apu2A03::Dmc::clockTimer() {
     }
     shift >>= 1;
     if (--bitsRemaining == 0) {
-        bitsRemaining = 8;
-        silence = true; // No sample buffer until the E2 memory reader exists.
+        bitsRemaining = 8; // New output cycle: take the buffered byte, if any.
+        silence = !bufferFull;
+        if (bufferFull) {
+            shift = buffer;
+            bufferFull = false;
+        }
+    }
+}
+
+std::optional<uint16_t> Apu2A03::dmcDmaRequest() const {
+    if (_dmc.bufferFull || _dmc.bytesRemaining == 0) return std::nullopt;
+    return _dmc.address;
+}
+
+void Apu2A03::dmcDmaComplete(uint8_t value) {
+    if (_dmc.bufferFull || _dmc.bytesRemaining == 0) return; // Request withdrawn meanwhile.
+    _dmc.buffer = value;
+    _dmc.bufferFull = true;
+    _dmc.address = _dmc.address == 0xffff ? 0x8000 : static_cast<uint16_t>(_dmc.address + 1u);
+    if (--_dmc.bytesRemaining == 0) {
+        if (_dmc.loop) _dmc.restart();
+        else if (_dmc.irqEnabled) _dmcIrq = true;
     }
 }
 
@@ -248,9 +268,8 @@ void Apu2A03::writeRegister(uint16_t address, uint8_t value) {
                 lengths[i]->reload = 0;
             }
         }
-        // DMC enable/restart needs the E2 sample reader; only the stop and
-        // the IRQ acknowledge are modelled now.
         if ((value & 0x10u) == 0) _dmc.bytesRemaining = 0;
+        else if (_dmc.bytesRemaining == 0) _dmc.restart();
         _dmcIrq = false;
         break;
     }
@@ -432,6 +451,9 @@ void Apu2A03::saveState(StateWriter &out) const {
     out.boolean(_dmc.silence);
     out.u16(_dmc.bytesRemaining);
     out.u64(_dmc.outputClocks);
+    out.u16(_dmc.address);
+    out.boolean(_dmc.bufferFull);
+    out.u8(_dmc.buffer);
     out.boolean(_fiveStepMode);
     out.boolean(_irqInhibit);
     out.boolean(_frameIrq);
@@ -491,6 +513,9 @@ void Apu2A03::loadState(StateReader &in) {
     next._dmc.silence = in.boolean();
     next._dmc.bytesRemaining = in.u16();
     next._dmc.outputClocks = in.u64();
+    next._dmc.address = in.u16();
+    next._dmc.bufferFull = in.boolean();
+    next._dmc.buffer = in.u8();
     next._fiveStepMode = in.boolean();
     next._irqInhibit = in.boolean();
     next._frameIrq = in.boolean();

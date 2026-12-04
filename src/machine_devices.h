@@ -43,6 +43,9 @@ public:
     // ST1 savestates; test doubles keep the refusing default.
     virtual void saveState(StateWriter &) const { throw StateError("this APU does not support savestates"); }
     virtual void loadState(StateReader &) { throw StateError("this APU does not support savestates"); }
+    // E2 DMC sample DMA: address wanted now, and the byte the DMA fetched.
+    virtual std::optional<uint16_t> dmcDmaRequest() const { return std::nullopt; }
+    virtual void dmcDmaComplete(uint8_t) {}
 };
 // Standard pad button mask, in the order the pad shifts them out.
 namespace button {
