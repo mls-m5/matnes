@@ -1,0 +1,5 @@
+# Checkpoints for test/data/controller.mnr (TROM controller, CC0).
+0 start
+30 holding-b
+60 both-pads
+90 end

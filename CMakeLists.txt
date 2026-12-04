@@ -18,6 +18,7 @@ add_library(matnes_core STATIC
     src/emulator_session.cpp
     src/audio_output.cpp
     src/state_tools.cpp
+    src/checkpoints.cpp
     src/debug_view.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
@@ -170,6 +171,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             session_state
             presentation
             version
+            checkpoints
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -257,6 +259,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/state-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/state_cli.cmake)
     set_tests_properties(state_cli PROPERTIES TIMEOUT 60)
+    add_test(NAME replay_cli COMMAND ${CMAKE_COMMAND}
+        -DCHECK=$<TARGET_FILE:matnes-check> -DASM=$<TARGET_FILE:matnes-asm>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
+        -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
+        -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/test/data
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/replay-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/replay_cli.cmake)
+    set_tests_properties(replay_cli PROPERTIES TIMEOUT 90)
     target_compile_definitions(presentation_test PRIVATE
         MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     target_compile_definitions(audio_output_test PRIVATE
