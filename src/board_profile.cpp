@@ -77,8 +77,26 @@ std::optional<BoardType> headerBoard(unsigned mapper) {
     case 2: return BoardType::Uxrom;
     case 3: return BoardType::Cnrom;
     case 4: return BoardType::Mmc3;
+    case 5: return BoardType::Mmc5;
     case 7: return BoardType::Axrom;
+    case 9: return BoardType::Mmc2;
+    case 10: return BoardType::Mmc4;
+    case 11: return BoardType::ColorDreams;
+    case 21: case 22: case 23: case 25: return BoardType::Vrc24;
+    case 34: return BoardType::Mapper34;
+    case 66: return BoardType::Gxrom;
+    case 71: return BoardType::Camerica;
     default: return std::nullopt;
+    }
+}
+
+// Boards with no $6000 RAM of their own (NINA-001's RAM is part of the board).
+bool boardWithoutWorkRam(BoardType type) {
+    switch (type) {
+    case BoardType::Uxrom: case BoardType::Cnrom: case BoardType::Axrom: case BoardType::Mmc2:
+    case BoardType::ColorDreams: case BoardType::Mapper34: case BoardType::Gxrom: case BoardType::Camerica:
+        return true;
+    default: return false;
     }
 }
 
@@ -88,8 +106,10 @@ std::size_t headerPrgRam(BoardType type, const cartrige::RomData &rom) {
     if (type == BoardType::Nrom) return 8 * 1024; // Unchanged NROM behaviour.
     if (rom.header.isNes2()) return rom.header.prgRamSize() + rom.header.prgNvramSize();
     switch (type) {
-    case BoardType::Nrom: case BoardType::Mmc1: case BoardType::Mmc3: return 8 * 1024;
-    default: return 0;
+    case BoardType::Nrom: case BoardType::Mmc1: case BoardType::Mmc3: case BoardType::Mmc4: case BoardType::Vrc24:
+        return 8 * 1024;
+    case BoardType::Mmc5: return 64 * 1024; // iNES 1.0 cannot say; 64 KiB covers every board.
+    default: return 0; // NINA-001's 8 KiB is part of the board itself.
     }
 }
 } // namespace
@@ -103,8 +123,21 @@ unsigned boardMapperNumber(BoardType type) {
     case BoardType::Mmc3: return 4;
     case BoardType::Axrom: return 7;
     case BoardType::Fme7: case BoardType::Sunsoft5b: return 69;
+    case BoardType::Mmc2: return 9;
+    case BoardType::Mmc4: return 10;
+    case BoardType::ColorDreams: return 11;
+    case BoardType::Mapper34: return 34;
+    case BoardType::Gxrom: return 66;
+    case BoardType::Camerica: return 71;
+    case BoardType::Vrc24: return 21;
+    case BoardType::Mmc5: return 5;
     }
     return 0;
+}
+
+bool boardAcceptsMapper(BoardType type, unsigned mapper) {
+    if (type == BoardType::Vrc24) return mapper == 21 || mapper == 22 || mapper == 23 || mapper == 25;
+    return boardMapperNumber(type) == mapper;
 }
 
 uint32_t crc32(std::string_view bytes, uint32_t previous) {
@@ -129,11 +162,11 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
     const unsigned mapper = rom.header.mapper();
     if (mapper != 69 && !headerBoard(mapper)) {
         throw std::runtime_error("Unsupported mapper " + std::to_string(mapper) +
-                                 "; implemented: 0 (NROM), 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3), "
-                                 "7 (AxROM) and 69 (FME-7)");
+                                 "; implemented: 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 21, 22, 23, 25, 34, 66, 69 and 71 "
+                                 "(see docs/mappers.md)");
     }
     if (chosen) {
-        if (boardMapperNumber(chosen->type) != mapper) {
+        if (!boardAcceptsMapper(chosen->type, mapper)) {
             throw std::runtime_error(std::string("Board profile ") + boardTypeName(chosen->type) +
                                      " does not match iNES mapper " + std::to_string(mapper));
         }
@@ -145,10 +178,8 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
         const auto &header = rom.header;
         const std::size_t ram = chosen->prgRamSize ? *chosen->prgRamSize
                                 : header.isNes2()   ? header.prgRamSize() + header.prgNvramSize()
-                                : chosen->type == BoardType::Uxrom || chosen->type == BoardType::Cnrom ||
-                                        chosen->type == BoardType::Axrom
-                                    ? 0
-                                    : 8 * 1024;
+                                : boardWithoutWorkRam(chosen->type) ? 0
+                                                                    : 8 * 1024;
         const bool battery = chosen->battery ? *chosen->battery
                              : header.isNes2()  ? header.prgNvramSize() != 0
                                                 : (header.flags6 & 0x02u) != 0;
@@ -197,6 +228,14 @@ std::optional<BoardType> parseBoardType(std::string_view text) {
     if (text == "cnrom") return BoardType::Cnrom;
     if (text == "axrom") return BoardType::Axrom;
     if (text == "mmc3") return BoardType::Mmc3;
+    if (text == "mmc2") return BoardType::Mmc2;
+    if (text == "mmc4") return BoardType::Mmc4;
+    if (text == "colordreams") return BoardType::ColorDreams;
+    if (text == "bnrom") return BoardType::Mapper34;
+    if (text == "gxrom") return BoardType::Gxrom;
+    if (text == "camerica") return BoardType::Camerica;
+    if (text == "vrc") return BoardType::Vrc24;
+    if (text == "mmc5") return BoardType::Mmc5;
     return std::nullopt;
 }
 
@@ -216,6 +255,14 @@ const char *boardTypeName(BoardType type) {
     case BoardType::Cnrom: return "cnrom";
     case BoardType::Axrom: return "axrom";
     case BoardType::Mmc3: return "mmc3";
+    case BoardType::Mmc2: return "mmc2";
+    case BoardType::Mmc4: return "mmc4";
+    case BoardType::ColorDreams: return "colordreams";
+    case BoardType::Mapper34: return "bnrom";
+    case BoardType::Gxrom: return "gxrom";
+    case BoardType::Camerica: return "camerica";
+    case BoardType::Vrc24: return "vrc";
+    case BoardType::Mmc5: return "mmc5";
     }
     return "?";
 }

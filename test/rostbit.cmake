@@ -225,3 +225,21 @@ run_frames(password 0 events --play "${WORK}/password.mnr")
 if(NOT events MATCHES "TITLE\nPASSWORD\nPASSWORD WRONG\nPASSWORD OK\nLEVEL 3\nLAND X=0020 Y=A8 PEAK=A8\n")
     message(FATAL_ERROR "Password screen differs: ${events}")
 endif()
+
+# Time attack (rostbit-timeattack.mnr): level 3 twice from the title menu. The
+# first run sets the session's best time, the second, one second slower,
+# keeps it. The same 2624 frames read 0:43:44 at 60 and 0:52:24 at 50 per s.
+file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-timeattack.mnr" timeattack)
+string(REPLACE "rom-crc 00000000" "rom-crc ${rom_crc}" timeattack "${timeattack}")
+foreach(case IN ITEMS "ntsc;0:43:44;0:45:14" "pal;0:52:24;0:54:14")
+    list(GET case 0 region)
+    list(GET case 1 first)
+    list(GET case 2 second)
+    string(REPLACE "region ntsc" "region ${region}" session "${timeattack}")
+    file(WRITE "${WORK}/timeattack-${region}.mnr" "${session}")
+    run_frames(timeattack-${region} 0 events --play "${WORK}/timeattack-${region}.mnr" --region ${region})
+    if(NOT events MATCHES "TIME ATTACK 3\n.*TIME ${first} BEST ${first} NEW\nTITLE\nTIME ATTACK 3\n.*TIME ${second} BEST ${first}\n"
+       OR events MATCHES "DEATH")
+        message(FATAL_ERROR "Time attack (${region}) differs: ${events}")
+    endif()
+endforeach()

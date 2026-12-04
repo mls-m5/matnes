@@ -185,6 +185,10 @@ draw_hud:
     STA spr_y
     LDA #HUD_X
     STA spr_x
+    LDA time_attack
+    BEQ @score
+    JMP draw_time_hud
+@score:
     LDX #0
 @digits:
     LDA score,X

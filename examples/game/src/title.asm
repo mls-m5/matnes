@@ -11,6 +11,8 @@ enter_title:
     STA state
     STA demo_mode
     STA demo_done
+    STA time_attack
+    STA menu_cursor
     STA cam_lo
     STA cam_hi
     STA title_timer
@@ -43,7 +45,7 @@ enter_title:
     TAX
     INX
     INX
-    CPX #10
+    CPX #12
     BNE @text
     JSR render_on
     LDA #SONG_TITLE
@@ -52,19 +54,67 @@ enter_title:
     LDX #>event_title
     JMP dbg_print
 
+; Title menu: PLAY, TIME ATTACK LEVEL n, PASSWORD. Up/down or Select move
+; the cursor, left/right choose the time attack level, Start picks. Without
+; input the attract demo starts after TITLE_DEMO_DELAY frames.
+MENU_ITEMS = 3
 title_update:
     LDA pressed
-    AND #BTN_SELECT
-    BEQ @no_password
-    JMP enter_password
-@no_password:
+    BEQ @idle
+    LDA #0            ; Any press restarts the demo countdown.
+    STA title_timer
+@idle:
+    LDA pressed
+    AND #BTN_DOWN | BTN_SELECT
+    BEQ @not_down
+    INC menu_cursor
+    LDA menu_cursor
+    CMP #MENU_ITEMS
+    BCC @not_down
+    LDA #0
+    STA menu_cursor
+@not_down:
+    LDA pressed
+    AND #BTN_UP
+    BEQ @not_up
+    DEC menu_cursor
+    BPL @not_up
+    LDA #MENU_ITEMS - 1
+    STA menu_cursor
+@not_up:
+    LDA menu_cursor   ; Left/right: the time attack level.
+    CMP #1
+    BNE @start_check
+    LDA pressed
+    AND #BTN_RIGHT
+    BEQ @not_right
+    LDA ta_level
+    CMP #LEVEL_COUNT - 1
+    BCS @not_right
+    INC ta_level
+@not_right:
+    LDA pressed
+    AND #BTN_LEFT
+    BEQ @start_check
+    LDA ta_level
+    BEQ @start_check
+    DEC ta_level
+@start_check:
     LDA pressed
     AND #BTN_START
-    BNE @start
+    BEQ @countdown
+    LDA menu_cursor
+    BEQ @play
+    CMP #1
+    BEQ @time
+    JMP enter_password
+@time:
+    JMP start_time_attack
+@countdown:
     INC title_timer
     LDA title_timer
     CMP #TITLE_DEMO_DELAY
-    BNE @done
+    BNE @draw
     LDA #1
     STA demo_mode
     LDA #<demo_script
@@ -73,25 +123,56 @@ title_update:
     STA demo_ptr+1
     LDA #0
     STA demo_timer
-@start:
+@play:
     JMP start_game
-@done:
-    RTS
+@draw:
+    LDA #0            ; The cursor (a spark) and the level digit as sprites.
+    STA oam_ptr
+    STA oam_full
+    LDA #PAL_WARM
+    STA spr_attr
+    LDA #MENU_X - 16
+    STA spr_x
+    LDA menu_cursor
+    ASL A
+    ASL A
+    ASL A
+    ASL A
+    CLC
+    ADC #MENU_Y - 1
+    STA spr_y
+    LDA #TILE_SPARK
+    JSR put_sprite
+    LDA #MENU_Y + 16 - 1
+    STA spr_y
+    LDA #(7 + 18) * 8
+    STA spr_x
+    LDA ta_level
+    CLC
+    ADC #TILE_DIGIT_0 + 1
+    JSR put_sprite
+    JMP oam_finish
+
+MENU_X = 7 * 8        ; Menu text column 7, rows 15, 17, 19.
+MENU_Y = 15 * 8
 
 title_texts:
-    .word text_name, text_story, text_start, text_select, text_owner
+    .word text_name, text_story, text_play, text_time, text_password, text_owner
 text_name:
     .byte >($2000 + 8 * 32 + 12), <($2000 + 8 * 32 + 12)
     .byte "ROSTBIT", 0
 text_story:
     .byte >($2000 + 11 * 32 + 7), <($2000 + 11 * 32 + 7)
     .byte "A MINE HAS AWOKEN", 0
-text_start:
-    .byte >($2000 + 16 * 32 + 10), <($2000 + 16 * 32 + 10)
-    .byte "PRESS START", 0
-text_select:
-    .byte >($2000 + 18 * 32 + 8), <($2000 + 18 * 32 + 8)
-    .byte "SELECT: PASSWORD", 0
+text_play:
+    .byte >($2000 + 15 * 32 + 7), <($2000 + 15 * 32 + 7)
+    .byte "PLAY", 0
+text_time:
+    .byte >($2000 + 17 * 32 + 7), <($2000 + 17 * 32 + 7)
+    .byte "TIME ATTACK LEVEL", 0
+text_password:
+    .byte >($2000 + 19 * 32 + 7), <($2000 + 19 * 32 + 7)
+    .byte "PASSWORD", 0
 text_owner:
     .byte >($2000 + 24 * 32 + 5), <($2000 + 24 * 32 + 5)
     .byte "(C) MATTIAS LASERSK[LD", 0 ; '[' is drawn as an O with dots.
@@ -103,6 +184,10 @@ END_SCREEN_FRAMES = 240 ; Counted every second frame.
 ; After the boss (level clear, Start leads to the next level) or at the last
 ; level's exit (the game is won, Start leads to the title).
 enter_level_end:
+    LDA time_attack
+    BEQ @story
+    JMP enter_time_result
+@story:
     LDA level
     CLC
     ADC #1
@@ -183,6 +268,11 @@ enter_end_screen:
 @score:
     LDA end_score
     BEQ @shown
+    CMP #2
+    BNE @digits_at
+    JSR draw_times
+    JMP @shown
+@digits_at:
     LDA #>($2000 + 17 * 32 + 16)
     STA PPUADDR
     LDA #<($2000 + 17 * 32 + 16)

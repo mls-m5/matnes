@@ -2,7 +2,10 @@
 #include "mapper69.h"
 #include "mapper_discrete.h"
 #include "mapper_mmc1.h"
+#include "mapper_mmc2.h"
 #include "mapper_mmc3.h"
+#include "mapper_mmc5.h"
+#include "mapper_vrc24.h"
 
 #include <algorithm>
 #include <array>
@@ -93,6 +96,16 @@ Cartridge::Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile>
     case BoardType::Cnrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Cnrom); break;
     case BoardType::Axrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Axrom); break;
     case BoardType::Mmc3: _mapper = std::make_unique<Mmc3Mapper>(_rom, _profile->prgRamSize); break;
+    case BoardType::Mmc2: _mapper = std::make_unique<Mmc2Mapper>(_rom, false, 0); break;
+    case BoardType::Mmc4: _mapper = std::make_unique<Mmc2Mapper>(_rom, true, _profile->prgRamSize); break;
+    case BoardType::ColorDreams:
+        _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::ColorDreams);
+        break;
+    case BoardType::Mapper34: _mapper = std::make_unique<DiscreteMapper>(_rom, mapper34Kind(_rom)); break;
+    case BoardType::Gxrom: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Gxrom); break;
+    case BoardType::Camerica: _mapper = std::make_unique<DiscreteMapper>(_rom, DiscreteMapper::Kind::Camerica); break;
+    case BoardType::Mmc5: _mapper = std::make_unique<Mmc5Mapper>(_rom, _profile->prgRamSize); break;
+    case BoardType::Vrc24: _mapper = std::make_unique<Vrc24Mapper>(_rom, _profile->prgRamSize); break;
     case BoardType::Sunsoft5b: _mapper = std::make_unique<Fme7Mapper>(_rom, _profile->prgRamSize, true); break;
     }
 }

@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
                          std::string_view(argv[1]) != "state-verify")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--region ntsc|pal] [--board nrom|fme7|5b|mmc1|uxrom|cnrom|axrom|mmc3 [--prg-ram-kib N]]\n"
+                                        "[--region ntsc|pal] [--board TYPE [--prg-ram-kib N]] (TYPE: see docs/mappers.md)\n"
                                         "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
                                         "[--board ...]\n"
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
@@ -463,7 +463,7 @@ int main(int argc, char **argv) {
                 ppmPath = value;
             } else if (option == "--board" && !board) {
                 board = matnes::parseBoardType(value);
-                if (!board) throw std::invalid_argument("--board must be nrom, fme7, 5b, mmc1, uxrom, cnrom, axrom or mmc3");
+                if (!board) throw std::invalid_argument("--board must be nrom, fme7, 5b, mmc1, uxrom, cnrom, axrom, mmc3, mmc2, mmc4, colordreams, bnrom, gxrom, camerica, vrc or mmc5");
             } else if (option == "--region" && !region) {
                 region = matnes::parseRegion(value);
                 if (!region) throw std::invalid_argument("--region must be ntsc or pal");

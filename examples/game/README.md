@@ -23,7 +23,7 @@ and sound effects come from a small sound driver of its own; Start pauses.
 | B | Spark forwards, at most three at a time |
 | Hold B ~1 s, release | Charged shot (3 damage, passes through enemies) |
 | Start | Pause (in the attract demo: stop it and start playing) |
-| Select | On the title: the password screen. In play: prints a `STATUS` line on the debug port (for tests) |
+| Up/down, Select | On the title: the menu (PLAY, TIME ATTACK LEVEL n, PASSWORD); left/right choose the time attack level. In play, Select prints a `STATUS` line on the debug port (for tests) |
 
 - **Energy**: 8 steps, shown as four bars top left with the number of lives
   beside them; the score is below. A hit gives 90 frames of blinking
@@ -70,10 +70,15 @@ and sound effects come from a small sound driver of its own; Start pauses.
   the next spread. Winning ends the game: "YOU SWITCHED OFF THE CORE!", the
   credits, then the title.
 - **Passwords**: each LEVEL n CLEAR screen shows the password of the next
-  level (level 2 BOOT, level 3 GLOW). Select on the title opens the password
-  screen: up/down change the blinking letter, left/right move, Start checks
+  level (level 2 BOOT, level 3 GLOW). PASSWORD in the title menu opens the
+  password screen: up/down change the blinking letter, left/right move, Start checks
   the word (a wrong one clanks) and B goes back. A password starts its level
   with three lives, no score and the magnet boots.
+- **Time attack**: TIME ATTACK LEVEL n in the title menu plays one level from
+  its start against the clock (minutes, seconds and frames, shown in the HUD
+  instead of the score; Pause stops it). Deaths cost time, not lives. At the
+  level's end a result screen shows the time and the best time of the session
+  for that level (kept in RAM until power-off; "NEW BEST!" when beaten).
 - **Sound**: the title theme (original, A minor) plays on the title, password
   and credits screens; the level melody (original, E minor, eight bars) plays
   on pulse 2 and the triangle, faster in the boss rooms, with a fanfare after
@@ -111,6 +116,7 @@ the game reports events on stderr:
 | `CHECKPOINT X= Y=` | New restart point |
 | `DEATH L=ll X= Y=`, `RESPAWN X= Y= E=ee`, `GAMEOVER SCORE=...` | Death (lives left), restart, game over |
 | `PAUSE` / `RESUME` | Start during play |
+| `TIME ATTACK n`, `TIME m:ss:ff BEST m:ss:ff [NEW]` | Time attack started, result (frames are 60 or 50 per second by region) |
 | `PASSWORD`, `PASSWORD OK`, `PASSWORD WRONG` | The password screen opened, a word accepted (then `LEVEL n`) or rejected |
 | `LEVEL n`, `EXIT X=xxxx` | A new level begins, Bitt reached the level's exit |
 | `PICK M`, `MAGNET ON X= Y=`, `MAGNET OFF X= Y=` | Magnet boots picked up, Bitt sticks to / lets go of a magnet plate |
@@ -123,7 +129,8 @@ the game reports events on stderr:
   object tables at `$0500`, spawn flags at `$0600`, boss at `$0700`), reset,
   main loop and NMI (OAM DMA, column, scroll, sound).
 - `src/video.asm`, `src/title.asm` (title, end screens and credits),
-  `src/password.asm` (the password screen), `src/input.asm`
+  `src/password.asm` (the password screen), `src/timeattack.asm` (time
+  attack), `src/input.asm`
   (pad and demo input), `src/level.asm` (metatiles, column streaming, camera,
   collision, `load_level`), `src/player.asm` (movement, jumps, magnet boots,
   sprites), `src/events.asm`
@@ -168,7 +175,9 @@ compares every debug line with `test/rostbit-game.events`. It waits eight
 platform cycles at the wide pit before crossing, uses every magnet-boot
 situation of level 2, fights the Core from the ceiling plate and checks the
 end screens and the credits with a pixel. `test/rostbit.cmake` also plays
-`test/rostbit-password.mnr`: a wrong password, then GLOW to level 3. The `STATUS`
+`test/rostbit-password.mnr` (a wrong password, then GLOW to level 3) and
+`test/rostbit-timeattack.mnr` (level 3 twice against the clock in NTSC and
+PAL: the first run sets the best time, the slower second keeps it). The `STATUS`
 lines show that LAG only grows by the level redraws. The web smoke test
 replays the same recording in WASM to the LEVEL 1 CLEAR screen. The sound can
 be inspected with `matnes-check frames --play ... --wav sound.wav`.
