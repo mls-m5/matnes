@@ -121,7 +121,7 @@ public:
     static constexpr int dotsPerLine = 341;
 
     // IPpu
-    void attachCartridge(Cartridge &cartridge) override { _cartridge = &cartridge; }
+    void attachCartridge(Cartridge &cartridge) override { useCartridge(cartridge); }
     void setTiming(const TimingProfile &timing) override;
     void clockDot(Cartridge &cartridge) override;
     // PI3 catch-up: on visible lines (0-239) dots are only counted and run
@@ -196,6 +196,14 @@ private:
     void stepDot();
     void renderVisibleSpan();
     void renderLineTail();
+    void useCartridge(Cartridge &cartridge);
+    void refreshWindows();
+    // PI3: CHR blocks and nametable offsets cached from the cartridge while
+    // its mapGeneration() stays the same (null: no cache, ask the mapper).
+    const uint32_t *_mapGeneration = nullptr;
+    uint32_t _windowGeneration = 0;
+    std::array<const uint8_t *, 8> _chrWindows{};
+    std::array<uint16_t, 4> _nametableOffsets{};
     void transferLineSprites();
     uint32_t _pendingDots = 0;
     uint8_t readVram(uint16_t address);

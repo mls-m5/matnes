@@ -84,12 +84,34 @@ uint8_t NesPpu::peekVram(uint16_t address) const {
     return readPalette(address);
 }
 
+void NesPpu::refreshWindows() {
+    _windowGeneration = *_mapGeneration;
+    for (unsigned i = 0; i < 8; ++i) _chrWindows[i] = _cartridge->chrWindow(static_cast<uint16_t>(i * 0x400u));
+    for (unsigned i = 0; i < 4; ++i)
+        _nametableOffsets[i] = static_cast<uint16_t>(_cartridge->ciramPage(static_cast<uint16_t>(0x2000u + i * 0x400u)) * 0x400u);
+}
+
+void NesPpu::useCartridge(Cartridge &cartridge) {
+    _cartridge = &cartridge;
+    _chrWindows = {};
+    _mapGeneration = cartridge.mappingFollowsWrites() ? &cartridge.mapGeneration() : nullptr;
+    if (_mapGeneration) refreshWindows();
+}
+
 uint8_t NesPpu::readVram(uint16_t address) {
     address &= 0x3fffu;
     if (!_cartridge) throw std::logic_error("PPU has no cartridge attached");
-    // Every CHR fetch reaches the mapper: a bank switch mid-frame takes effect.
-    if (address < 0x2000) return _cartridge->ppuRead(address).value_or(0);
-    if (address < 0x3f00) return _ciram[ciramOffset(address)];
+    // A bank switch mid-frame takes effect on the next fetch: the windows
+    // are refreshed whenever the cartridge's mapping may have changed.
+    if (_mapGeneration && *_mapGeneration != _windowGeneration) refreshWindows();
+    if (address < 0x2000) {
+        if (const uint8_t *window = _chrWindows[address >> 10]) return window[address & 0x3ffu];
+        return _cartridge->ppuRead(address).value_or(0);
+    }
+    if (address < 0x3f00) {
+        if (_mapGeneration) return _ciram[_nametableOffsets[(address >> 10) & 3u] + (address & 0x3ffu)];
+        return _ciram[ciramOffset(address)];
+    }
     return readPalette(address);
 }
 
@@ -259,7 +281,7 @@ void NesPpu::fetchSprite(unsigned slot) {
 }
 
 void NesPpu::clockDot(Cartridge &cartridge) {
-    if (!_cartridge) _cartridge = &cartridge;
+    if (!_cartridge) useCartridge(cartridge);
     sync();
     stepDot();
 }
@@ -271,7 +293,7 @@ void NesPpu::stepDot() {
 }
 
 unsigned NesPpu::clockDots(Cartridge &cartridge, unsigned count) {
-    if (!_cartridge) _cartridge = &cartridge;
+    if (!_cartridge) useCartridge(cartridge);
     // Defer dots while the NMI output cannot change: it is constant between
     // these live points (register access, which can change it, syncs first):
     // 241/1 sets the flag and publishes the picture, the output rises
