@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
                          std::string_view(argv[1]) != "state-verify")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--region ntsc|pal] [--board TYPE [--prg-ram-kib N]] (TYPE: see docs/mappers.md)\n"
+                                        "[--region ntsc|pal] [--sprite-limit on|off] [--board TYPE [--prg-ram-kib N]] (TYPE: see docs/mappers.md)\n"
                                         "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
                                         "[--board ...]\n"
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
@@ -396,6 +396,7 @@ int main(int argc, char **argv) {
         std::optional<matnes::BoardType> board;
         std::optional<matnes::Region> region;
         std::optional<uint64_t> prgRamKiB;
+        std::optional<bool> spriteLimit;
         uint64_t frames = 0;
         std::string_view ppmPath;
         std::vector<Hold> holds;
@@ -464,6 +465,9 @@ int main(int argc, char **argv) {
             } else if (option == "--board" && !board) {
                 board = matnes::parseBoardType(value);
                 if (!board) throw std::invalid_argument("--board must be nrom, fme7, 5b, mmc1, uxrom, cnrom, axrom, mmc3, mmc2, mmc4, colordreams, bnrom, gxrom, camerica, vrc or mmc5");
+            } else if (option == "--sprite-limit" && !spriteLimit) {
+                if (value != "on" && value != "off") throw std::invalid_argument("--sprite-limit must be on or off");
+                spriteLimit = value == "on";
             } else if (option == "--region" && !region) {
                 region = matnes::parseRegion(value);
                 if (!region) throw std::invalid_argument("--region must be ntsc or pal");
@@ -557,7 +561,10 @@ int main(int argc, char **argv) {
         if (machineRegion != cartridge->profile()->region) {
             std::cerr << "Machine region override: " << matnes::regionName(machineRegion) << '\n';
         }
-        matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::NesPpu>(),
+        auto ppu = std::make_unique<matnes::NesPpu>();
+        // Drawing option only (see NesPpu::setSpriteLimit): timing and flags stay as on hardware.
+        if (spriteLimit) ppu->setSpriteLimit(*spriteLimit);
+        matnes::Machine machine(std::move(cartridge), std::move(ppu),
                                 std::make_unique<matnes::Apu2A03>(machineRegion), nullptr, machineRegion);
         matnes::DebugPort port(&std::cerr);
         if (command == "run") return runDebugCommand(machine, run, debugPort ? &port : nullptr);
