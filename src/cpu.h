@@ -157,6 +157,7 @@ public:
     [[nodiscard]] constexpr uint8_t openBus() const { return _bus.openBus(); }
 
     constexpr bool pokeRam(uint16_t address, uint8_t value) { return _bus.pokeRam(address, value); }
+    std::span<uint8_t> systemRam() { return _bus.ramBytes(); }
 
     [[nodiscard]] constexpr std::optional<uint8_t> peek(uint16_t address) const {
         return _bus.peek(address);
