@@ -2,7 +2,9 @@
 
 Ett litet, originellt plattformsspel i sidovy för NES, byggt med projektets
 assembler och körbart i matnes. Allt innehåll (kod, grafik, ljud, namn) är
-eget och släpps som CC0-1.0. Spelet låter sig inspireras av *genren*
+eget. **Licens: © Mattias Lasersköld, alla rättigheter förbehållna** tills
+ägaren väljer något annat; källfilerna märks så och spelet släpps inte under
+en fri licens. Projektets testprogram (TROM) är separata och får vara CC0. Spelet låter sig inspireras av *genren*
 (springa, hoppa, skjuta, bosstrider), men kopierar inga figurer, banor,
 grafik eller musik från andra spel.
 
