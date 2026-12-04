@@ -55,3 +55,23 @@ execute_process(COMMAND "${CHECK}" trace --rom "${ROM}" --max-cycles 8 --referen
 if(NOT status EQUAL 1 OR NOT summary MATCHES "nestest reference log is NTSC")
     message(FATAL_ERROR "nestest must refuse PAL: ${status}: ${summary}")
 endif()
+# frames: N published pictures, last one saved as binary PPM 256x240.
+set(ppm "${CMAKE_CURRENT_BINARY_DIR}/check-cli-frame.ppm")
+file(REMOVE "${ppm}")
+execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 2 --ppm "${ppm}"
+    RESULT_VARIABLE status ERROR_VARIABLE summary OUTPUT_QUIET TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT summary MATCHES "frames=2 ")
+    message(FATAL_ERROR "frames failed: ${status}: ${summary}")
+endif()
+file(SIZE "${ppm}" ppmSize)
+file(READ "${ppm}" ppmHeader LIMIT 15)
+if(NOT ppmSize EQUAL 184335 OR NOT ppmHeader STREQUAL "P6\n256 240\n255\n")
+    message(FATAL_ERROR "Unexpected PPM: ${ppmSize} bytes")
+endif()
+foreach(args IN ITEMS "--frames;2" "--ppm;x.ppm" "--frames;0;--ppm;x.ppm" "--frames;2;--ppm;x.ppm;--max-cycles;5")
+    execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" ${args}
+        RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)
+    if(NOT status EQUAL 1)
+        message(FATAL_ERROR "Expected frames failure for ${args}, got ${status}")
+    endif()
+endforeach()

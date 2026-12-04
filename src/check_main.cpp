@@ -4,6 +4,7 @@
 #include "board_profile.h"
 
 #include <charconv>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -48,14 +49,45 @@ int report(const matnes::diagnostics::Result &result) {
     }
     return result.outcome == Outcome::Pass ? 0 : 1;
 }
+// Run N published pictures and save the last one as binary PPM (P6, 256x240).
+// Budget: two NTSC/PAL frames of CPU cycles per requested picture.
+int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path) {
+    const auto *ppu = dynamic_cast<const matnes::NesPpu *>(&machine.ppuClock());
+    if (!ppu) throw std::logic_error("frames requires the NES PPU");
+    constexpr uint64_t budgetPerFrame = 2 * 33248;
+    const uint64_t start = machine.clocks().cpuCycles;
+    for (uint64_t frame = 0; frame < frames; ++frame) {
+        if (!machine.runUntilFrame(budgetPerFrame)) {
+            std::cerr << "TIMEOUT: no picture published within " << budgetPerFrame << " CPU cycles\n";
+            return 1;
+        }
+    }
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("cannot write " + temporary);
+        out << "P6\n" << matnes::ScreenFrames::width << ' ' << matnes::ScreenFrames::height << "\n255\n";
+        for (const auto &pixel : ppu->frames().completed()) {
+            out.write(reinterpret_cast<const char *>(pixel.data()), 3);
+        }
+        if (!out.flush()) throw std::runtime_error("cannot write " + temporary);
+    }
+    std::filesystem::rename(temporary, path);
+    std::cerr << "frames=" << ppu->frameNumber() << " cycles=" << (machine.clocks().cpuCycles - start)
+              << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path << '\n';
+    return 0;
+}
 } // namespace
 
 int main(int argc, char **argv) {
     try {
-        if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg")) {
+        if (argc < 2 || (std::string_view(argv[1]) != "trace" && std::string_view(argv[1]) != "blargg" &&
+                         std::string_view(argv[1]) != "frames")) {
             throw std::invalid_argument("usage: matnes-check trace|blargg --rom PATH --max-cycles N "
                                         "[--instructions N | --reference PATH --test-mode nestest] "
-                                        "[--board nrom|fme7|5b [--region ntsc|pal] [--prg-ram-kib N]]");
+                                        "[--board nrom|fme7|5b [--region ntsc|pal] [--prg-ram-kib N]]\n"
+                                        "       matnes-check frames --rom PATH --frames N --ppm OUT.ppm "
+                                        "[--board ...]");
         }
         const std::string_view command(argv[1]);
         std::string_view romPath;
@@ -67,6 +99,8 @@ int main(int argc, char **argv) {
         std::optional<matnes::BoardType> board;
         std::optional<matnes::Region> region;
         std::optional<uint64_t> prgRamKiB;
+        uint64_t frames = 0;
+        std::string_view ppmPath;
         for (int i = 2; i < argc; i += 2) {
             if (i + 1 == argc) {
                 throw std::invalid_argument("missing option value");
@@ -84,6 +118,10 @@ int main(int argc, char **argv) {
             } else if (option == "--instructions" && !haveInstructions) {
                 instructions = positiveNumber(value);
                 haveInstructions = true;
+            } else if (option == "--frames" && frames == 0) {
+                frames = positiveNumber(value);
+            } else if (option == "--ppm" && ppmPath.empty()) {
+                ppmPath = value;
             } else if (option == "--board" && !board) {
                 board = matnes::parseBoardType(value);
                 if (!board) throw std::invalid_argument("--board must be nrom, fme7 or 5b");
@@ -101,8 +139,15 @@ int main(int argc, char **argv) {
                 throw std::invalid_argument("unknown or repeated option: " + std::string(option));
             }
         }
-        if (romPath.empty() || maxCycles == 0) {
+        if (command == "frames") {
+            if (romPath.empty() || frames == 0 || ppmPath.empty() || maxCycles != 0 || haveInstructions ||
+                !referencePath.empty() || !testMode.empty()) {
+                throw std::invalid_argument("frames takes --rom, --frames and --ppm (plus board options)");
+            }
+        } else if (romPath.empty() || maxCycles == 0) {
             throw std::invalid_argument("--rom and --max-cycles are required");
+        } else if (frames != 0 || !ppmPath.empty()) {
+            throw std::invalid_argument("--frames and --ppm belong to the frames command");
         }
         if (command == "blargg" && (haveInstructions || !referencePath.empty() || !testMode.empty())) {
             throw std::invalid_argument("blargg does not accept trace/reference/test-mode options");
@@ -131,6 +176,7 @@ int main(int argc, char **argv) {
         matnes::Machine machine(std::move(cartridge), std::make_unique<matnes::NesPpu>(),
                                 std::make_unique<matnes::Apu2A03>(machineRegion));
         if (command == "blargg") return report(matnes::diagnostics::runBlargg(machine, maxCycles));
+        if (command == "frames") return runFrames(machine, frames, std::string(ppmPath));
         if (!referencePath.empty()) {
             std::ifstream reference{std::string(referencePath)};
             if (!reference) throw std::runtime_error("cannot open reference file");
