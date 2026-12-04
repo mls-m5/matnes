@@ -29,6 +29,9 @@ cartrige::RomData fme7Rom(std::size_t prgBanks, std::size_t chrBanks) {
     return rom;
 }
 
+// Synthetic dumps are unknown boards, so they need a manual profile.
+const ExplicitProfile fme7Ntsc{BoardType::Fme7, Region::Ntsc, 8 * 1024, false};
+
 void command(IMapper &mapper, uint8_t cmd, uint8_t parameter, uint16_t cmdAddress = 0x8000,
              uint16_t parameterAddress = 0xa000) {
     EXPECT_TRUE(mapper.write(cmdAddress, cmd));
@@ -138,7 +141,7 @@ struct IrqRig {
     explicit IrqRig() : recorder(observed) {
         auto apuOwned = std::make_unique<ApuIrqDouble>();
         apu = apuOwned.get();
-        machine = std::make_unique<Machine>(std::make_unique<Cartridge>(irqProgramRom()),
+        machine = std::make_unique<Machine>(std::make_unique<Cartridge>(irqProgramRom(), fme7Ntsc),
                                             std::make_unique<PpuClockCounter>(), std::move(apuOwned));
         observed = machine.get();
         machine->observeBus(&recorder);
@@ -154,11 +157,12 @@ struct IrqRig {
 
 TEST_SUIT_BEGIN(Mapper69)
 
-TEST_CASE("Factory selects FME-7 for mapper 69 and the reset vector is in the fixed last bank before any write") {
-    Cartridge cartridge(fme7Rom(16, 256));
+TEST_CASE("Explicit FME-7 profile and the reset vector is in the fixed last bank before any write") {
+    Cartridge cartridge(fme7Rom(16, 256), fme7Ntsc);
     EXPECT_EQ(cartridge.peek(0xfffc).value(), 15);
     EXPECT_EQ(cartridge.peek(0xfffd).value(), 15);
-    Machine machine(fme7Rom(16, 256));
+    Machine machine(std::make_unique<Cartridge>(fme7Rom(16, 256), fme7Ntsc), std::make_unique<PpuClockCounter>(),
+                    std::make_unique<ApuClockCounter>());
     EXPECT_EQ(machine.cpu().PC(), 0x0f0f); // Reset vector read through the scheduler.
     EXPECT_TRUE(!machine.cartridge().irqPending());
     Fme7Mapper mapper(cartridge.rom());
@@ -257,6 +261,27 @@ TEST_CASE("Command 8 selects ROM or RAM at 6000 with enable and write protection
     EXPECT_EQ(cpuByte(mapper, 0x6000), 3);
     EXPECT_TRUE(!mapper.peek(0x5fff));
     EXPECT_TRUE(!mapper.write(0x5fff, 0));
+}
+
+TEST_CASE("Profile RAM size: no RAM is open bus and larger RAM is banked by command 8") {
+    const auto rom = fme7Rom(4, 8);
+    Fme7Mapper none(rom, 0);
+    command(none, 0x8, 0xc0);
+    EXPECT_TRUE(none.write(0x6000, 0x5a));
+    EXPECT_TRUE(!none.peek(0x6000));
+    EXPECT_TRUE(!none.peek(0x7fff));
+    command(none, 0x8, 0x02);
+    EXPECT_EQ(cpuByte(none, 0x6000), 2); // ROM at $6000 still works without RAM.
+
+    Fme7Mapper two(rom, 16 * 1024);
+    command(two, 0x8, 0xc0);
+    two.write(0x6000, 0x10);
+    command(two, 0x8, 0xc1);
+    two.write(0x6000, 0x11);
+    EXPECT_EQ(cpuByte(two, 0x6000), 0x11);
+    command(two, 0x8, 0xc2); // Bank 2 of 2 wraps to bank 0.
+    EXPECT_EQ(cpuByte(two, 0x6000), 0x10);
+    EXPECT_THROW(Fme7Mapper(rom, 4096), std::runtime_error);
 }
 
 TEST_CASE("Command C maps logical nametables to physical CIRAM pages") {

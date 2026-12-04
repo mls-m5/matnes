@@ -7,8 +7,8 @@
 #include <vector>
 
 namespace matnes {
-// Sunsoft FME-7 (iNES mapper 69) without 5B audio. Board profile selection
-// (FME-7 versus 5B) is B5; loading mapper 69 currently always selects this.
+// Sunsoft FME-7 (iNES mapper 69) without 5B audio. The board profile
+// (src/board_profile.h) decides that a mapper 69 cartridge is an FME-7.
 //
 // Bank switches only recompute byte offsets into the cartridge's PRG/CHR data;
 // ROM is never copied. Bank numbers are reduced modulo the bank count, so no
@@ -23,11 +23,11 @@ class Fme7Mapper final : public IMapper {
 public:
     static constexpr std::size_t prgBankSize = 8 * 1024;
     static constexpr std::size_t chrBankSize = 1024;
-    // Every board currently gets 8 KiB volatile work RAM (Batman has it). Which
-    // boards really have RAM is a B5 profile property; no battery I/O here.
-    static constexpr std::size_t prgRamSize = 8 * 1024;
+    static constexpr std::size_t prgRamBankSize = 8 * 1024;
 
-    explicit Fme7Mapper(const cartrige::RomData &rom);
+    // prgRamSize comes from the board profile: 0 or whole 8 KiB banks
+    // (Batman's NES-BTR has 8 KiB, Mr. Gimmick's NES-JLROM none). No battery I/O.
+    explicit Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize = 8 * 1024);
 
     bool write(uint16_t address, uint8_t value) override;
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
@@ -54,7 +54,8 @@ private:
     std::size_t _chrBanks = 0;
     bool _chrIsRam = false;
     std::vector<uint8_t> _chrRam;
-    std::array<uint8_t, prgRamSize> _prgRam{};
+    std::vector<uint8_t> _prgRam;
+    std::size_t _lowRamOffset = 0; // $6000 RAM bank offset (command 8, bit 6 = 1)
 
     uint8_t _command = 0;
     // Byte offsets for $8000, $A000, $C000, $E000 and for the eight CHR slots.

@@ -14,7 +14,11 @@ constexpr std::array<std::array<uint8_t, 4>, 4> ciramPages = {{
 }};
 }
 
-Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom) : _rom(rom) {
+Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _rom(rom) {
+    if (prgRamSize % prgRamBankSize != 0 || prgRamSize > 64 * prgRamBankSize) {
+        throw std::runtime_error("FME-7 work RAM must be whole 8 KiB banks, at most 512 KiB");
+    }
+    _prgRam.assign(prgRamSize, 0);
     const auto prgSize = _rom.progRomData.size();
     if (prgSize == 0 || prgSize % prgBankSize != 0) {
         throw std::runtime_error("FME-7 requires PRG data in whole 8 KiB banks");
@@ -40,7 +44,7 @@ Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom) : _rom(rom) {
 bool Fme7Mapper::write(uint16_t address, uint8_t value) {
     if (address < 0x6000) return false;
     if (address < 0x8000) {
-        if (_lowIsRam && _ramEnabled) _prgRam[address - 0x6000] = value;
+        if (_lowIsRam && _ramEnabled && !_prgRam.empty()) _prgRam[_lowRamOffset + (address - 0x6000)] = value;
         return true; // ROM or disabled RAM: write-protected, still the cartridge's.
     }
     if (address < 0xa000) {
@@ -60,6 +64,7 @@ void Fme7Mapper::writeParameter(uint8_t value) {
         _lowIsRam = (value & 0x40u) != 0;
         _ramEnabled = (value & 0x80u) != 0;
         _lowPrgOffset = ((value & 0x3fu) % _prgBanks) * prgBankSize;
+        if (!_prgRam.empty()) _lowRamOffset = ((value & 0x3fu) % (_prgRam.size() / prgRamBankSize)) * prgRamBankSize;
         break;
     case 0x9: case 0xa: case 0xb:
         _prgOffset[_command - 0x9] = ((value & 0x3fu) % _prgBanks) * prgBankSize;
@@ -88,8 +93,9 @@ std::optional<uint8_t> Fme7Mapper::peek(uint16_t address) const {
     if (address < 0x8000) {
         const auto offset = static_cast<std::size_t>(address - 0x6000);
         if (_lowIsRam) {
-            if (!_ramEnabled) return std::nullopt; // Open bus; B2 models its value.
-            return _prgRam[offset];
+            // Disabled, or no RAM on this board: open bus (decoded by the CPU map).
+            if (!_ramEnabled || _prgRam.empty()) return std::nullopt;
+            return _prgRam[_lowRamOffset + offset];
         }
         return static_cast<uint8_t>(_rom.progRomData[_lowPrgOffset + offset]);
     }

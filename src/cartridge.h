@@ -1,5 +1,6 @@
 #pragma once
 
+#include "board_profile.h"
 #include "bus.h"
 #include "loadnes.h"
 #include <memory>
@@ -24,7 +25,11 @@ constexpr uint8_t nromCiramPage(uint16_t address, bool vertical) {
 
 class Cartridge : public IBusComponent {
 public:
+    // Selects the board profile from the header and known PRG+CHR hashes;
+    // an unknown mapper 69 dump throws UnknownBoardError.
     explicit Cartridge(cartrige::RomData rom);
+    // Manual profile for dumps that cannot be identified (CLI/web choice).
+    Cartridge(cartrige::RomData rom, const ExplicitProfile &profile);
     // Explicit injection point for integration/test mappers, not auto-detection
     // or an implementation of otherwise unsupported mapper numbers.
     Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper);
@@ -34,6 +39,8 @@ public:
     Cartridge &operator=(Cartridge &&) = delete;
 
     const cartrige::RomData &rom() const { return _rom; }
+    // Empty only for cartridges built with an injected test mapper.
+    const std::optional<BoardProfile> &profile() const { return _profile; }
     bool write(uint16_t address, uint8_t value) override;
     std::optional<uint8_t> read(uint16_t address) override;
     std::optional<uint8_t> peek(uint16_t address) const override;
@@ -44,7 +51,9 @@ public:
     void clockCpu() { _mapper->clockCpu(); }
     bool irqPending() const { return _mapper->irqPending(); }
 private:
+    Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.
+    std::optional<BoardProfile> _profile;
     std::unique_ptr<IMapper> _mapper;
 };
 } // namespace matnes
