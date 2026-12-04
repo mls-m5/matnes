@@ -144,10 +144,15 @@ void Machine::tickCpuCycle() {
     const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
     const unsigned levels = _nesPpu ? _nesPpu->clockDots(*_cartridge, dots) : _ppu->clockDots(*_cartridge, dots);
     _clocks.ppuDots += dots;
-    for (unsigned dot = 0; dot < dots; ++dot) {
-        // Sample each dot, not just the final level: an asserted/deasserted
-        // pulse inside this CPU cycle must still reach the CPU's edge latch.
-        _cpu.setNmiLine(((levels >> dot) & 1u) != 0);
+    // Sample each dot, not just the final level: an asserted/deasserted
+    // pulse inside this CPU cycle must still reach the CPU's edge latch. A
+    // constant level (nearly every cycle) is one call with the same effect.
+    if (levels == 0) {
+        _cpu.setNmiLine(false);
+    } else if (levels == (1u << dots) - 1u) {
+        _cpu.setNmiLine(true);
+    } else {
+        for (unsigned dot = 0; dot < dots; ++dot) _cpu.setNmiLine(((levels >> dot) & 1u) != 0);
     }
     // These levels are available to the following CPU tick's interrupt poll.
     _cpu.setIrqLine(_cartridge->irqPending() || (_nesApu ? _nesApu->irqPending() : _apu->irqPending()));
