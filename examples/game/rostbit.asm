@@ -121,6 +121,15 @@ pw_letters = $A0      ; Password screen: four letters 0-25 ...
 pw_cursor = $A4       ; ... and the one being changed.
 ovf_frames = $A5      ; Play frames with more than 8 sprites on a line
                       ; (PPU sprite overflow flag), for tests.
+time_attack = $A6     ; Time attack (timeattack.asm): on, its level, the
+ta_level = $A7        ; title menu cursor, the running time (minutes,
+menu_cursor = $A8     ; seconds, frames), the best times (3 bytes per
+ta_min = $A9          ; level), a new best, and the slot shown.
+ta_sec = $AA
+ta_frm = $AB
+ta_best = $AC         ; $AC..$B4
+ta_new = $B5
+ta_slot = $B6
 
 cam_lo = $30
 cam_hi = $31
@@ -244,6 +253,7 @@ reset:
     BNE @clear
     JSR hide_sprites
     JSR sound_init
+    JSR time_attack_init
     LDA #0
     JSR load_level    ; Title palette and level 1.
 @vblank2:
@@ -335,6 +345,7 @@ irq:
 .include "src/video.asm"
 .include "src/title.asm"
 .include "src/password.asm"
+.include "src/timeattack.asm"
 .include "src/input.asm"
 .include "src/level.asm"
 .include "src/player.asm"
