@@ -65,6 +65,7 @@ add_library(matnes_core STATIC
     src/inflate.cpp
     src/zip_reader.cpp
     src/rom_file.cpp
+    src/battery_saver.cpp
     src/chr_tiles.cpp
     src/savestate.cpp
     src/recording.cpp
@@ -256,6 +257,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             latency
             launcher
             zip
+            battery_saver
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
