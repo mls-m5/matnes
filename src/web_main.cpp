@@ -165,6 +165,36 @@ EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
     }
 }
 
+// Explicit board profile (board: 0 NROM, 1 FME-7; region: 0 NTSC, 1 PAL) for
+// dumps the profile table cannot identify, e.g. own FME-7 programs.
+EMSCRIPTEN_KEEPALIVE int matnes_load_explicit(const char *data, unsigned size, unsigned board, unsigned region) {
+    ++generation;
+    error.clear();
+    session.unload();
+    if (!data || size < 16 || size > maxRomSize || board > 1 || region > 1) {
+        error = "Invalid ROM size, board or region";
+        return 0;
+    }
+    try {
+        std::istringstream input(std::string(data, size), std::ios::binary);
+        matnes::ExplicitProfile profile{board == 1 ? matnes::BoardType::Fme7 : matnes::BoardType::Nrom,
+                                        region == 1 ? matnes::Region::Pal : matnes::Region::Ntsc, std::nullopt,
+                                        std::nullopt};
+        if (session.load(matnes::cartrige::loadRom(input), profile)) return 1;
+        error = session.error();
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    return 0;
+}
+
+// Side-effect-free CPU view of any address (-1 where nothing answers).
+EMSCRIPTEN_KEEPALIVE int matnes_peek(unsigned address) {
+    if (!session.loaded() || address > 0xffff) return -1;
+    const auto value = session.machine()->peek(static_cast<uint16_t>(address));
+    return value ? *value : -1;
+}
+
 // WEBBDEMO: the embedded own program (CC0), assembled here at start.
 EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     ++generation;

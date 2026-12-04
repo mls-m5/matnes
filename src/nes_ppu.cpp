@@ -372,8 +372,7 @@ void NesPpu::outputPixel() {
         }
     }
     const auto offset = static_cast<std::size_t>(_scanline * ScreenFrames::width + x);
-    _working[offset] = colour;
-    _frames.scanline(static_cast<std::size_t>(_scanline))[static_cast<std::size_t>(x)] = nesRgbPalette()[colour];
+    _working[offset] = colour; // RGB is produced once per picture in startVblank().
 }
 
 void NesPpu::startVblank() {
@@ -383,7 +382,14 @@ void NesPpu::startVblank() {
     }
     _suppressVblank = false;
     // Publish exactly once per finished picture, from the PPU's own timing.
+    // Palette indices become RGB here, once per picture (H: cheaper than per dot).
     _completed = _working;
+    const auto &rgb = nesRgbPalette();
+    for (std::size_t y = 0; y < ScreenFrames::height; ++y) {
+        auto line = _frames.scanline(y);
+        const uint8_t *indices = _working.data() + y * ScreenFrames::width;
+        for (std::size_t x = 0; x < ScreenFrames::width; ++x) line[x] = rgb[indices[x] & 0x3fu];
+    }
     _frames.publish();
 }
 

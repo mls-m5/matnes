@@ -107,6 +107,9 @@ public:
     // error() explains why. The ROM bytes are not kept beyond the machine.
     bool load(std::span<const uint8_t> nesFile, RegionMode mode = RegionMode::Auto);
     bool load(cartrige::RomData rom, RegionMode mode = RegionMode::Auto);
+    // Explicit board profile for dumps that cannot be identified (e.g. own
+    // FME-7 programs); the machine runs the profile's region at its own rate.
+    bool load(cartrige::RomData rom, const ExplicitProfile &profile);
     RegionMode mode() const { return _mode; } // Resolved, never Auto while loaded.
     void unload();
     bool loaded() const { return _machine != nullptr; }
@@ -194,6 +197,7 @@ private:
     debugview::RamSearch _ramSearch;
     DebugPort _debugPort;
     void beforePicture();
+    bool start(std::unique_ptr<Cartridge> cartridge, RegionMode mode);
     void afterPicture();
     std::array<std::optional<std::string>, slotCount> _slots;
     std::deque<std::string> _rewind;
