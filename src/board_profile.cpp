@@ -77,12 +77,25 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
             throw std::runtime_error(std::string("Board profile ") + boardTypeName(chosen->type) +
                                      " does not match iNES mapper " + std::to_string(mapper));
         }
-        return BoardProfile{chosen->type, chosen->region, chosen->prgRamSize, chosen->battery,
-                            ProfileSource::Explicit, "explicit profile"};
+        const auto region = chosen->region ? chosen->region : headerRegion(rom);
+        if (!region) {
+            throw std::runtime_error("No region for the explicit profile: the header declares no NTSC/PAL timing; "
+                                     "choose region ntsc|pal");
+        }
+        const auto &header = rom.header;
+        const std::size_t ram = chosen->prgRamSize ? *chosen->prgRamSize
+                                : header.isNes2()   ? header.prgRamSize() + header.prgNvramSize()
+                                                    : 8 * 1024;
+        const bool battery = chosen->battery ? *chosen->battery
+                             : header.isNes2()  ? header.prgNvramSize() != 0
+                                                : (header.flags6 & 0x02u) != 0;
+        return BoardProfile{chosen->type, *region, ram, battery, ProfileSource::Explicit, "explicit profile"};
     }
     if (mapper == 0) {
-        // Keeps the existing NROM behaviour: 8 KiB diagnostic work RAM, NTSC.
-        return BoardProfile{BoardType::Nrom, Region::Ntsc, 8 * 1024, false, ProfileSource::Header, "NROM"};
+        // Keeps the existing NROM behaviour: 8 KiB diagnostic work RAM, NTSC
+        // unless an NES 2.0 header declares PAL.
+        return BoardProfile{BoardType::Nrom, headerRegion(rom).value_or(Region::Ntsc), 8 * 1024, false,
+                            ProfileSource::Header, "NROM"};
     }
     const uint32_t crc = prgChrCrc32(rom);
     for (const auto &dump : knownDumps) {
@@ -96,8 +109,16 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
     throw UnknownBoardError(
         "Unknown mapper 69 dump (PRG+CHR CRC32 " + hex8(crc) + ", PRG " +
         std::to_string(rom.progRomData.size() / 1024) + " KiB, CHR " + std::to_string(rom.charRomData.size() / 1024) +
-        " KiB). iNES mapper 69 cannot tell Sunsoft FME-7 from 5B and has no region; "
-        "choose an explicit profile: board fme7|5b and region ntsc|pal");
+        " KiB). iNES mapper 69 cannot tell Sunsoft FME-7 from 5B; choose an explicit profile: board fme7|5b" +
+        (headerRegion(rom) ? std::string(" (region ") + regionName(*headerRegion(rom)) + " from the NES 2.0 header)"
+                           : std::string(" and region ntsc|pal")));
+}
+
+std::optional<Region> headerRegion(const cartrige::RomData &rom) {
+    const auto timing = rom.header.timing();
+    if (timing == cartrige::HeaderTiming::Ntsc) return Region::Ntsc;
+    if (timing == cartrige::HeaderTiming::Pal) return Region::Pal;
+    return std::nullopt; // Multi-region and Dendy need an explicit choice.
 }
 
 std::optional<BoardType> parseBoardType(std::string_view text) {
@@ -145,6 +166,13 @@ std::string describeBoard(const BoardProfile &profile, const cartrige::RomData &
     }
     out << " prg-ram=" << profile.prgRamSize / 1024 << "KiB battery=" << (profile.battery ? "yes" : "no")
         << " crc32=" << hex8(prgChrCrc32(rom));
+    if (rom.header.isNes2()) {
+        static constexpr const char *timings[] = {"ntsc", "pal", "multi", "dendy"};
+        out << " header=nes2 mapper=" << rom.header.mapper() << '.' << rom.header.submapper()
+            << " timing=" << timings[static_cast<unsigned>(*rom.header.timing())];
+    } else {
+        out << " header=ines1";
+    }
     return out.str();
 }
 } // namespace matnes

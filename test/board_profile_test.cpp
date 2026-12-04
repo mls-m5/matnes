@@ -173,6 +173,59 @@ TEST_CASE("NROM keeps its header profile and mismatched or unsupported mappers f
     EXPECT_THROW(selectBoardProfile(mapper1), std::runtime_error);
 }
 
+TEST_CASE("NES 2.0 header supplies region and RAM for an explicit board but never the board type") {
+    auto rom = syntheticDump(128, 128, 0x12345678u);
+    rom.header.flags7 = 0x48; // NES 2.0, mapper 69
+    rom.header.reserved[4] = 1; // PAL
+    bool caught = false;
+    try {
+        (void)selectBoardProfile(rom);
+    } catch (const UnknownBoardError &error) {
+        caught = true;
+        EXPECT_TRUE(contains(error.what(), "region pal from the NES 2.0 header"));
+    }
+    EXPECT_TRUE(caught);
+    auto profile = selectBoardProfile(rom, ExplicitProfile{BoardType::Fme7});
+    EXPECT_TRUE(profile.region == Region::Pal);
+    EXPECT_EQ(profile.prgRamSize, 0u);
+    EXPECT_TRUE(!profile.battery);
+    EXPECT_TRUE(contains(describeBoard(profile, rom), "header=nes2 mapper=69.0 timing=pal"));
+
+    rom.header.reserved[2] = 0x70; // 8 KiB battery-backed PRG-NVRAM
+    profile = selectBoardProfile(rom, ExplicitProfile{BoardType::Fme7, Region::Ntsc});
+    EXPECT_TRUE(profile.region == Region::Ntsc); // Explicit region wins over the header.
+    EXPECT_EQ(profile.prgRamSize, 8192u);
+    EXPECT_TRUE(profile.battery);
+
+    rom.header.reserved[4] = 2; // Multi-region: not a usable hint.
+    EXPECT_THROW(selectBoardProfile(rom, ExplicitProfile{BoardType::Fme7}), std::runtime_error);
+    rom.header.reserved[4] = 3; // Dendy
+    EXPECT_THROW(selectBoardProfile(rom, ExplicitProfile{BoardType::Fme7}), std::runtime_error);
+    auto ines1 = syntheticDump(128, 128, 0x12345678u);
+    EXPECT_THROW(selectBoardProfile(ines1, ExplicitProfile{BoardType::Fme7}), std::runtime_error);
+    EXPECT_TRUE(contains(describeBoard(selectBoardProfile(ines1, ExplicitProfile{BoardType::Fme7, Region::Ntsc}), ines1),
+                         "header=ines1"));
+}
+
+TEST_CASE("A known hash wins over a contradicting NES 2.0 timing byte") {
+    auto rom = syntheticDump(256, 128, gimmickCrc);
+    rom.header.flags7 = 0x48;
+    rom.header.reserved[4] = 0; // Claims NTSC
+    rom.header.reserved[2] = 0x07; // Claims 8 KiB PRG-RAM
+    const auto profile = selectBoardProfile(rom);
+    EXPECT_TRUE(profile.source == ProfileSource::KnownDump);
+    EXPECT_TRUE(profile.region == Region::Pal);
+    EXPECT_EQ(profile.prgRamSize, 0u);
+}
+
+TEST_CASE("NROM takes PAL from an NES 2.0 header") {
+    cartrige::RomData nrom;
+    nrom.progRomData.assign(16384, 0);
+    nrom.header.flags7 = 0x08;
+    nrom.header.reserved[4] = 1;
+    EXPECT_TRUE(selectBoardProfile(nrom).region == Region::Pal);
+}
+
 TEST_CASE("Profile names parse for CLI and web selection") {
     EXPECT_TRUE(parseBoardType("fme7") == BoardType::Fme7);
     EXPECT_TRUE(parseBoardType("5b") == BoardType::Sunsoft5b);
