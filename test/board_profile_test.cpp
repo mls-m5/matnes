@@ -181,9 +181,9 @@ TEST_CASE("NROM keeps its header profile and mismatched or unsupported mappers f
     EXPECT_THROW(selectBoardProfile(nrom, ExplicitProfile{BoardType::Fme7, Region::Ntsc}), std::runtime_error);
     auto mapper69 = syntheticDump(128, 128, 0x1u);
     EXPECT_THROW(selectBoardProfile(mapper69, ExplicitProfile{BoardType::Nrom, Region::Ntsc}), std::runtime_error);
-    auto mapper1 = nrom;
-    mapper1.header.flags6 = 0x10;
-    EXPECT_THROW(selectBoardProfile(mapper1), std::runtime_error);
+    auto mapper5 = nrom;
+    mapper5.header.flags6 = 0x50; // MMC5: not implemented.
+    EXPECT_THROW(selectBoardProfile(mapper5), std::runtime_error);
 }
 
 TEST_CASE("NES 2.0 header supplies region and RAM for an explicit board but never the board type") {
@@ -249,6 +249,14 @@ TEST_CASE("Profile names parse for CLI and web selection") {
     EXPECT_TRUE(!parseRegion("dendy"));
     EXPECT_EQ(std::string(boardTypeName(BoardType::Sunsoft5b)), std::string("5b"));
     EXPECT_EQ(std::string(regionName(Region::Pal)), std::string("pal"));
+}
+
+TEST_CASE("Both European FME-7 games default to a PAL machine locked to the display") {
+    // Batman (Europe) stage 1-2 counts a split chain in PAL cycles; on the
+    // NTSC machine its last IRQ falls after the NMI and the bands alternate.
+    EXPECT_TRUE(knownBoardProfile(0xba327fd9u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0xa713dd30u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0x03ec46afu)->presentation == PresentationHint::MachineRate);
 }
 
 TEST_SUIT_END

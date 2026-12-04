@@ -95,15 +95,17 @@ void NesPpu::useCartridge(Cartridge &cartridge) {
     _cartridge = &cartridge;
     _chrWindows = {};
     _mapGeneration = cartridge.mappingFollowsWrites() ? &cartridge.mapGeneration() : nullptr;
+    _watchAddress = cartridge.watchesPpuAddress();
     if (_mapGeneration) refreshWindows();
 }
 
-uint8_t NesPpu::readVram(uint16_t address) {
+uint8_t NesPpu::readVram(uint16_t address, bool report) {
     address &= 0x3fffu;
     if (!_cartridge) throw std::logic_error("PPU has no cartridge attached");
     // A bank switch mid-frame takes effect on the next fetch: the windows
     // are refreshed whenever the cartridge's mapping may have changed.
     if (_mapGeneration && *_mapGeneration != _windowGeneration) refreshWindows();
+    if (_watchAddress && report) _cartridge->ppuAddress(address);
     if (address < 0x2000) {
         if (const uint8_t *window = _chrWindows[address >> 10]) return window[address & 0x3ffu];
         return _cartridge->ppuRead(address).value_or(0);
@@ -118,6 +120,7 @@ uint8_t NesPpu::readVram(uint16_t address) {
 void NesPpu::writeVram(uint16_t address, uint8_t value) {
     address &= 0x3fffu;
     if (!_cartridge) throw std::logic_error("PPU has no cartridge attached");
+    if (_watchAddress) _cartridge->ppuAddress(address);
     if (address < 0x2000) {
         _cartridge->ppuWrite(address, value);
     } else if (address < 0x3f00) {
@@ -137,6 +140,8 @@ void NesPpu::incrementAfterData() {
     }
     const unsigned step = (_control & controlIncrement32) ? 32u : 1u;
     _scroll.v = static_cast<uint16_t>((_scroll.v + step) & 0x7fffu);
+    // Outside rendering the address bus follows v (MMC3 sees A12 move).
+    if (_watchAddress) _cartridge->ppuAddress(static_cast<uint16_t>(_scroll.v & 0x3fffu));
 }
 
 void NesPpu::writeRegister(uint8_t index, uint8_t value) {
@@ -160,7 +165,11 @@ void NesPpu::writeRegister(uint8_t index, uint8_t value) {
         }
         break;
     case 5: _scroll = writeScroll(_scroll, value); break;
-    case 6: _scroll = writeAddress(_scroll, value); break;
+    case 6:
+        _scroll = writeAddress(_scroll, value);
+        if (_watchAddress && !_scroll.w && !(renderingEnabled() && renderingLine()))
+            _cartridge->ppuAddress(static_cast<uint16_t>(_scroll.v & 0x3fffu));
+        break;
     default:
         writeVram(_scroll.v, value);
         incrementAfterData();
@@ -261,6 +270,9 @@ void NesPpu::evaluateSprites() {
     }
 }
 
+// Called on dot 263 + 8 * slot: both pattern bytes at once, at the time an
+// A12-watching mapper (MMC3) sees the sprite table's address rise (blargg
+// mmc3_test 4-scanline_timing); the bytes are only used from dot 321.
 void NesPpu::fetchSprite(unsigned slot) {
     // Empty slots still fetch (tile $FF), so a mapper sees all eight fetches.
     if (slot >= _pendingCount) {
@@ -302,6 +314,17 @@ unsigned NesPpu::clockDots(Cartridge &cartridge, unsigned count) {
     const uint32_t next = static_cast<uint32_t>(_scanline * dotsPerLine + _dot); // Next dot to run.
     const uint32_t end = next + _pendingDots + count;
     const uint32_t vblankStart = static_cast<uint32_t>(vblankLine * dotsPerLine + 1);
+    // A mapper watching the PPU address bus (MMC3 IRQ) needs every fetch at
+    // its own CPU cycle: no deferral.
+    if (_watchAddress) {
+        sync();
+        unsigned levels = 0;
+        for (unsigned dot = 0; dot < count; ++dot) {
+            stepDot();
+            if (nmiAsserted()) levels |= 1u << dot;
+        }
+        return levels;
+    }
     const uint32_t preRender = static_cast<uint32_t>((_lines - 1) * dotsPerLine);
     if (end <= vblankStart || (next >= vblankStart + nmiDelayDots + 1 && end <= preRender + 1) ||
         (next >= preRender + 2 && end <= preRender + 338)) {
@@ -400,7 +423,7 @@ void NesPpu::renderLineTail() {
     evaluateSprites();
     _oamAddress = 0; // Held at 0 through dot 320.
     for (unsigned slot = 0; slot < 8; ++slot) {
-        _dot = static_cast<int>(264 + 8 * slot);
+        _dot = static_cast<int>(263 + 8 * slot);
         fetchSprite(slot);
     }
     for (int dot = 321; dot <= 336; ++dot) {
@@ -436,7 +459,10 @@ void NesPpu::fetchBackground() {
         _nextTile = readVram(static_cast<uint16_t>(0x2000u | (_scroll.v & 0x0fffu)));
         break;
     case 2: _nextAttribute = attributeQuadrant(readVram(attributeAddress(_scroll.v)), _scroll.v); break;
-    case 4: _nextLow = readVram(static_cast<uint16_t>(patternBase + _nextTile * 16u + fineY)); break;
+    // The pattern-low fetch does not report its address to an A12-watching
+    // mapper; the high fetch two dots later (same table, same A12) does: this
+    // is where MMC3 sees the rise (blargg mmc3_test 4-scanline_timing).
+    case 4: _nextLow = readVram(static_cast<uint16_t>(patternBase + _nextTile * 16u + fineY), false); break;
     case 6: _nextHigh = readVram(static_cast<uint16_t>(patternBase + _nextTile * 16u + fineY + 8u)); break;
     case 7: _scroll.v = incrementCoarseX(_scroll.v); break;
     default: break;
@@ -482,7 +508,7 @@ void NesPpu::renderDot() {
         }
         if (_dot >= 257 && _dot <= 320) {
             _oamAddress = 0;
-            if ((_dot - 257) % 8 == 7) fetchSprite(static_cast<unsigned>(_dot - 257) / 8u);
+            if ((_dot - 257) % 8 == 6) fetchSprite(static_cast<unsigned>(_dot - 257) / 8u); // See fetchSprite.
         }
         if (_dot == 321) transferLineSprites();
     } else if (_dot == 321) {

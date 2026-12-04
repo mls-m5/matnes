@@ -11,7 +11,7 @@
 namespace matnes {
 // Board properties that the iNES 1.0 header cannot express. Only physical
 // cartridge properties live here: never game-specific code paths.
-enum class BoardType { Nrom, Fme7, Sunsoft5b };
+enum class BoardType { Nrom, Fme7, Sunsoft5b, Mmc1, Uxrom, Cnrom, Axrom, Mmc3 };
 // Region is data for the machine clock (B6); it does not select a mapper.
 enum class Region { Ntsc, Pal };
 enum class ProfileSource { Header, KnownDump, Explicit };
@@ -62,7 +62,10 @@ std::optional<Region> headerRegion(const cartrige::RomData &rom);
 BoardProfile selectBoardProfile(const cartrige::RomData &rom,
                                 const std::optional<ExplicitProfile> &chosen = std::nullopt);
 
-std::optional<BoardType> parseBoardType(std::string_view text); // nrom, fme7, 5b
+// nrom, fme7, 5b, mmc1, uxrom, cnrom, axrom, mmc3
+std::optional<BoardType> parseBoardType(std::string_view text);
+// The iNES mapper number a board type is dumped as (Sunsoft 5B: 69, as FME-7).
+unsigned boardMapperNumber(BoardType type);
 std::optional<Region> parseRegion(std::string_view text);       // ntsc, pal
 const char *boardTypeName(BoardType type);
 const char *regionName(Region region);

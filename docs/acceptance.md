@@ -63,6 +63,22 @@ The core functions are in `src/checkpoints.*` (`coreStatus`, `replay` and
   PRG-RAM, FME-7 banks and IRQ, PPU and picture hash. The recording and
   the checkpoints are private and are not in Git.
 
+- **Batman (Europe) stage 1-2 in 60 Hz mode: double-exposed parallax.**
+  From the owner's savestate (`matnes-slot2.mnss`, NTSC machine, paused),
+  consecutive pictures alternate in rows 9-165. Cause: the game counts its
+  FME-7 split chain in PAL CPU cycles. The NMI arms an IRQ ($3E20 cycles),
+  that IRQ arms the next ($1300), and the second arms a third ($28C0) whose
+  handler resets the chain index ($D4). On PAL the splits fall on lines
+  ~78 and ~124 and the reset on ~222; on the NTSC machine on lines 119 and
+  164, and the reset on ~257, after the NMI has reloaded the counter, so
+  every other picture starts the chain from the wrong step and skips the
+  bands. Not a core bug: with the password MDRR from a cold start, Europe
+  on the PAL machine and the USA ROM on its NTSC machine both show only the
+  PAUSE sprite's palette cycling (rows 50-77) between consecutive paused
+  pictures. **Batman (Europe) now defaults to PAL locked, like Mr.
+  Gimmick; the USA ROM (CRC 03EC46AF) is the 60 Hz choice.** Screenshots:
+  `build/screenshots/batman-*.png` in agent3's worktree (not in Git).
+
 ## Remaining in G (the owner and the reference emulator)
 
 - Record playthroughs of both games with checkpoints at all
