@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="sv">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>matnes – NES-emulator</title>
+  <title>matnes – NES emulator</title>
   <style>
     /* Own pixel font (CC0, tools/make_pixel_font.py), same shapes as the native menu. */
     @font-face { font-family: "Matnes Pixel"; src: url("matnes-pixel.ttf") format("truetype"); font-display: swap; }
@@ -58,13 +58,13 @@
   <div class="layout">
   <main>
     <h1>matnes <small id="version"></small></h1>
-    <canvas id="screen" width="256" height="240" aria-label="NES-bild" tabindex="0"></canvas>
+    <canvas id="screen" width="256" height="240" aria-label="NES picture" tabindex="0"></canvas>
     <p id="screen-status" role="status">Starting Rostbit…</p>
     <p id="warning" role="alert" hidden></p>
 
     <p>
-      <button id="pause" type="button" disabled>Pausa</button>
-      <button id="reset" type="button" disabled>Återställ</button>
+      <button id="pause" type="button" disabled>Pause</button>
+      <button id="reset" type="button" disabled>Reset</button>
     </p>
     <nav class="panel" id="programs" aria-label="Programs">
       <h2>Programs</h2>
@@ -73,102 +73,102 @@
       <p class="note">Our own programs, assembled right in the browser by the matnes assembler: the game
         Rostbit (© Mattias Lasersköld, all rights reserved) and the TROM test programs (CC0).</p>
     </nav>
-    <p>Spelare 1: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> eller piltangenterna, <kbd>K</kbd> = A,
-      <kbd>J</kbd> = B, <kbd>Backsteg</kbd>/höger <kbd>Shift</kbd> = Select, <kbd>Enter</kbd> = Start.
-      Spelare 2: numeriska tangentbordet <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
-      <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Handkontroller (USB/Bluetooth) fungerar för
-      båda spelarna. <kbd>F</kbd> eller <kbd>Alt</kbd>+<kbd>Enter</kbd> = helskärm.
+    <p>Player 1: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys, <kbd>K</kbd> = A,
+      <kbd>J</kbd> = B, <kbd>Backspace</kbd>/right <kbd>Shift</kbd> = Select, <kbd>Enter</kbd> = Start.
+      Player 2: the keypad <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
+      <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
+      both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen.
       In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
-    <section class="panel" id="settings" aria-label="Inställningar">
-      <h2>Inställningar</h2>
-      <p><button id="fullscreen" type="button">Helskärm</button>
-        <label for="scale">Skalning:</label>
-        <select id="scale"><option value="integer" selected>Heltal med svarta kanter</option><option value="fill">Fyll</option></select></p>
+    <section class="panel" id="settings" aria-label="Settings">
+      <h2>Settings</h2>
+      <p><button id="fullscreen" type="button">Fullscreen</button>
+        <label for="scale">Scaling:</label>
+        <select id="scale"><option value="integer" selected>Integer with black borders</option><option value="fill">Fill</option></select></p>
       <p><label for="run-ahead">Run-ahead:</label>
-        <select id="run-ahead"><option value="0" selected>Av</option><option value="1">1 bild</option><option value="2">2 bilder</option></select>
-        <span class="note">Visar knapptryck 1–2 bilder tidigare utan att ändra spelet; kostar processorkraft.</span></p>
-      <p><label><input id="sprite-limit" type="checkbox"> Max 8 sprites per rad (som hårdvaran)</label><br>
-        <span class="note">Av: alla sprites ritas, utan flimmer. Spel som medvetet döljer sprites med gränsen
-        behöver den på. Valet sparas per spel. Spellogiken påverkas inte.</span></p>
-      <h3>Knappar</h3>
-      <p><label for="binding-player">Spelare:</label>
+        <select id="run-ahead"><option value="0" selected>Off</option><option value="1">1 picture</option><option value="2">2 pictures</option></select>
+        <span class="note">Shows presses 1–2 pictures earlier without changing the game; costs CPU time.</span></p>
+      <p><label><input id="sprite-limit" type="checkbox"> At most 8 sprites per line (like the hardware)</label><br>
+        <span class="note">Off: every sprite is drawn, without flicker. Games that hide sprites on purpose with the
+        limit need it on. Saved per game. The game logic is not affected.</span></p>
+      <h3>Buttons</h3>
+      <p><label for="binding-player">Player:</label>
         <select id="binding-player"><option value="0">1</option><option value="1">2</option></select>
-        <button id="bindings-reset" type="button">Återställ standard</button></p>
-      <table id="bindings" aria-label="Knappinställningar"><thead><tr><th>NES</th><th>Tangentbord</th><th>Alternativ</th><th>Handkontroll</th></tr></thead><tbody></tbody></table>
-      <p class="note" id="binding-help">Klicka på en ruta och tryck sedan tangenten eller handkontrollens knapp. Esc avbryter.</p>
+        <button id="bindings-reset" type="button">Restore defaults</button></p>
+      <table id="bindings" aria-label="Button settings"><thead><tr><th>NES</th><th>Keyboard</th><th>Alternative</th><th>Controller</th></tr></thead><tbody></tbody></table>
+      <p class="note" id="binding-help">Click a box, then press the key or the controller button. Esc cancels.</p>
     </section>
 
-    <p><label for="region">Bildtakt:</label>
+    <p><label for="region">Picture rate:</label>
       <select id="region" disabled>
-        <option value="auto" selected>Standard för spelet</option>
-        <option value="60hz">60 Hz (NTSC-maskin)</option>
-        <option value="pal-locked">PAL-maskin låst till skärmen (inget ryck)</option>
-        <option value="pal">Exakt PAL 50 Hz (original)</option>
-        <option value="profile">Kortprofilens region i egen takt</option>
+        <option value="auto" selected>Game default</option>
+        <option value="60hz">60 Hz (NTSC machine)</option>
+        <option value="pal-locked">PAL machine locked to the display (no judder)</option>
+        <option value="pal">Exact PAL 50 Hz (original)</option>
+        <option value="profile">Board profile region at its own rate</option>
       </select>
-      Ett byte startar om spelet i det nya läget och sparas för just det spelet.</p>
-    <p><label for="rom">Öppna en egen .nes-fil:</label>
+      A change restarts the game in the new mode and is saved for that game.</p>
+    <p><label for="rom">Open your own .nes file:</label>
       <input id="rom" type="file" accept=".nes" disabled></p>
-    <p>Egna ROM-filer läses lokalt i webbläsaren och skickas inte till någon server.
-      Mappers: 0 (NROM) och 69 (Sunsoft FME-7). Ljudet startar när du klickar eller trycker på en tangent (webbläsarens regel).</p>
-    <h2>Tillstånd</h2>
-    <p><label for="slot">Plats</label>
+    <p>Your own ROM files are read locally in the browser and never sent to any server.
+      Mappers: 0 (NROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key (the browser's rule).</p>
+    <h2>States</h2>
+    <p><label for="slot">Slot</label>
       <select id="slot">
         <option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option>
         <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
       </select>
-      <button id="save-slot" type="button" disabled>Spara</button>
-      <button id="load-slot" type="button" disabled>Ladda</button>
-      <button id="download-slot" type="button" disabled>Ladda ned</button>
-      <label for="upload-slot">Ladda upp:</label>
+      <button id="save-slot" type="button" disabled>Save</button>
+      <button id="load-slot" type="button" disabled>Load</button>
+      <button id="download-slot" type="button" disabled>Download</button>
+      <label for="upload-slot">Upload:</label>
       <input id="upload-slot" type="file" accept=".mnss" disabled></p>
-    <p><button id="rewind" type="button" disabled>Håll för att spola tillbaka</button>
-      <button id="record" type="button" disabled>Spela in</button>
-      <label for="play-recording">Spela upp inspelning:</label>
+    <p><button id="rewind" type="button" disabled>Hold to rewind</button>
+      <button id="record" type="button" disabled>Record</button>
+      <label for="play-recording">Play a recording:</label>
       <input id="play-recording" type="file" accept=".mnr" disabled></p>
-    <p>Tillstånd och inspelningar stannar i webbläsaren tills du laddar ned dem.</p>
-    <p id="status" role="status">Laddar WebAssembly…</p>
-    <p><label><input id="debug-toggle" type="checkbox"> Visa felsökningspanel</label></p>
+    <p>States and recordings stay in the browser until you download them.</p>
+    <p id="status" role="status">Loading WebAssembly…</p>
+    <p><label><input id="debug-toggle" type="checkbox"> Show debug panel</label></p>
   </main>
 
-  <aside id="debug" hidden aria-label="Felsökning">
-    <h2>Felsökning</h2>
+  <aside id="debug" hidden aria-label="Debugger">
+    <h2>Debugger</h2>
     <p>
-      <button id="dbg-pause" type="button">Pausa</button>
-      <button id="dbg-step" type="button">Ett steg (instruktion)</button>
-      <button id="dbg-picture" type="button">En bild framåt</button>
-      <button id="dbg-continue" type="button">Fortsätt</button>
+      <button id="dbg-pause" type="button">Pause</button>
+      <button id="dbg-step" type="button">One step (instruction)</button>
+      <button id="dbg-picture" type="button">One picture forward</button>
+      <button id="dbg-continue" type="button">Continue</button>
     </p>
     <h3>CPU</h3><pre id="dbg-cpu"></pre>
     <h3>PPU</h3><pre id="dbg-ppu"></pre>
-    <canvas id="dbg-palette" width="256" height="32" aria-label="Palett"></canvas>
-    <p><label for="dbg-pattern-palette">Mönstertabeller med palett</label>
+    <canvas id="dbg-palette" width="256" height="32" aria-label="Palette"></canvas>
+    <p><label for="dbg-pattern-palette">Pattern tables with palette</label>
       <select id="dbg-pattern-palette">
         <option>0</option><option>1</option><option>2</option><option>3</option>
         <option>4</option><option>5</option><option>6</option><option>7</option>
       </select></p>
-    <canvas id="dbg-patterns" width="256" height="128" style="width: 512px" aria-label="Mönstertabeller"></canvas>
-    <h3>Nametables (rött = scrollfönstret)</h3>
+    <canvas id="dbg-patterns" width="256" height="128" style="width: 512px" aria-label="Pattern tables"></canvas>
+    <h3>Nametables (red = scroll window)</h3>
     <canvas id="dbg-nametables" width="512" height="480" style="width: 512px" aria-label="Nametables"></canvas>
     <h3>OAM</h3><pre id="dbg-oam"></pre>
     <h3>Mapper</h3><pre id="dbg-mapper"></pre>
     <h3>APU</h3><pre id="dbg-apu"></pre>
-    <h3>RAM ([..] = ändrat sedan förra bilden)</h3><pre id="dbg-ram"></pre>
-    <h3>RAM-sökning</h3>
+    <h3>RAM ([..] = changed since the last picture)</h3><pre id="dbg-ram"></pre>
+    <h3>RAM search</h3>
     <p>
-      <button id="search-start" type="button">Ny sökning</button>
+      <button id="search-start" type="button">New search</button>
       <select id="search-kind">
-        <option value="0">ändrats</option><option value="1">oförändrad</option>
-        <option value="2">ökat</option><option value="3">minskat</option><option value="4">lika med</option>
+        <option value="0">changed</option><option value="1">unchanged</option>
+        <option value="2">increased</option><option value="3">decreased</option><option value="4">equal to</option>
       </select>
-      <input id="search-value" type="number" min="0" max="255" value="0" style="width: 4rem" aria-label="Värde">
-      <button id="search-filter" type="button">Filtrera</button>
+      <input id="search-value" type="number" min="0" max="255" value="0" style="width: 4rem" aria-label="Value">
+      <button id="search-filter" type="button">Filter</button>
     </p>
     <p>
-      <input id="lock-address" placeholder="adress (hex)" style="width: 7rem" aria-label="Adress att låsa">
-      <input id="lock-value" placeholder="värde (hex)" style="width: 6rem" aria-label="Låst värde">
-      <button id="lock" type="button">Lås</button>
-      <button id="unlock" type="button">Lås upp</button>
+      <input id="lock-address" placeholder="address (hex)" style="width: 7rem" aria-label="Address to lock">
+      <input id="lock-value" placeholder="value (hex)" style="width: 6rem" aria-label="Locked value">
+      <button id="lock" type="button">Lock</button>
+      <button id="unlock" type="button">Unlock</button>
     </p>
     <pre id="search-results"></pre>
     <h3>Debugport ($401B)</h3><pre id="dbg-port"></pre>

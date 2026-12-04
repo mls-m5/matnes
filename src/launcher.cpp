@@ -117,7 +117,9 @@ void Launcher::draw(debugview::Image &picture, const std::string &version, const
         const bool action = i >= _roms.size();
         if (i == _cursor) picture.fill(14, y - 2, 228, 10, bar);
         const auto colour = i == _cursor ? frame : (_confirm && i == _roms.size() + 1 ? red : (action ? dim : text));
-        debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + all[i].substr(0, 34), colour);
+        // Long names end in "..." instead of being cut at the border.
+        const std::string name = all[i].size() > 34 ? all[i].substr(0, 31) + "..." : all[i];
+        debugview::drawText(picture, 20, y, (i == _cursor ? "> " : "  ") + name, colour);
         y += 10;
     }
     if (_roms.empty()) debugview::drawText(picture, 18, 180, "NO .NES FILES IN ~/ROMS OR ON USB", red);
