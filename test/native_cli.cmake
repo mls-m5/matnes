@@ -2,6 +2,8 @@
 # loop: A1 smoke and the TROM controller program, in 60 Hz and PAL mode.
 set(ENV{SDL_VIDEODRIVER} offscreen)
 set(ENV{SDL_AUDIODRIVER} dummy)
+set(ENV{MATNES_CONFIG_DIR} "${WORK}/native-config") # Never the user's ~/.config.
+file(REMOVE_RECURSE "${WORK}/native-config")
 execute_process(COMMAND "${MATNES}" "${SMOKE}" --exit-after 5
     RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
 if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=5 \\$0010=42")
@@ -38,4 +40,15 @@ if(CHECK)
     if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=40 \\$0010=00 00 [0-9A-F][0-9A-F] 92 ")
         message(FATAL_ERROR "native playback failed: ${status}: ${out}${err}")
     endif()
+endif()
+# F: the region choice is remembered per game (PRG+CHR CRC).
+execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --region pal --exit-after 2
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 20)
+execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --exit-after 2
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 20)
+if(NOT status EQUAL 0 OR NOT err MATCHES "mode pal \\(saved for this game\\)" OR NOT err MATCHES "machine=pal")
+    message(FATAL_ERROR "saved region choice not used: ${err}")
+endif()
+if(NOT err MATCHES "presentations [0-9]+ new [0-9]+ repeated [0-9]+ skipped 0")
+    message(FATAL_ERROR "presentation report missing: ${err}")
 endif()

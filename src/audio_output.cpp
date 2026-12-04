@@ -71,7 +71,12 @@ void PcmGenerator::setBacklog(std::size_t queued, std::size_t target) {
     // Proportional control on the queue error, limited to +-0.5 %.
     const double error = (static_cast<double>(target) - static_cast<double>(queued)) / static_cast<double>(target);
     _adjust = std::clamp(1.0 + 0.005 * error, 0.995, 1.005);
-    _step = _sampleRate * _adjust;
+    _step = _sampleRate * _adjust / _speed;
+}
+
+void PcmGenerator::setSpeed(double speed) {
+    _speed = std::clamp(speed, 0.25, 4.0);
+    _step = _sampleRate * _adjust / _speed;
 }
 
 void PcmGenerator::reset() {
@@ -81,7 +86,7 @@ void PcmGenerator::reset() {
     _count = 0;
     _highPassIn = _highPassOut = 0;
     _adjust = 1.0;
-    _step = _sampleRate;
+    _step = _sampleRate / _speed;
     _peak = 0;
 }
 } // namespace matnes::audio

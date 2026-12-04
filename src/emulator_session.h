@@ -28,7 +28,15 @@ public:
     static constexpr int maxPerCallback = 2;
     explicit FramePacer(double picturesPerSecond = 60.0) : _rate(picturesPerSecond) {}
     void setRate(double picturesPerSecond) { _rate = picturesPerSecond; }
-    double rate() const { return _rate; }
+    // Nominal rate, or in locked mode the measured display rate / divider.
+    double rate() const { return _locked ? displayHz() / divider() : _rate; }
+    // Locked: exactly one picture every `divider()` refreshes (1 up to ~75 Hz,
+    // 2 above), whatever the machine's own rate; emulated speed follows the
+    // display. Used for the PAL machine locked to the display.
+    void setLocked(bool locked) { _locked = locked; }
+    bool locked() const { return _locked; }
+    double displayHz() const { return 1.0 / _interval; }
+    unsigned divider() const { return displayHz() > 75.0 ? 2u : 1u; }
     // Timestamps in seconds; the first call after reset() runs one picture.
     int picturesFor(double now);
     void reset() { _last.reset(); _debt = 0; }
@@ -36,14 +44,60 @@ private:
     double _rate;
     std::optional<double> _last;
     double _debt = 0;
+    bool _locked = false;
+    double _interval = 1.0 / 60.0; // Smoothed display refresh interval.
+    uint64_t _callbacks = 0;
+    uint64_t _measured = 0;
+};
+
+// Roadmap F: what the display actually showed. present() is called once per
+// display refresh with the picture number on screen; a new number is one
+// texture upload, the same number again a repeated presentation, and a jump
+// of more than one a skipped picture (never shown).
+struct PresentationStats {
+    uint64_t presentations = 0;
+    uint64_t newPictures = 0; // = texture uploads.
+    uint64_t repeats = 0;
+    uint64_t skipped = 0;
+};
+class PresentationLog {
+public:
+    void present(uint64_t pictureNumber);
+    const PresentationStats &stats() const { return _stats; }
+    void reset() { *this = {}; }
+private:
+    PresentationStats _stats;
+    std::optional<uint64_t> _last;
+};
+
+// Wall-clock cost of one stage per display refresh, in milliseconds, with a
+// 0.1 ms histogram (up to 100 ms) for percentiles. Measured by the frontend.
+class StageTiming {
+public:
+    void add(double milliseconds);
+    uint64_t count() const { return _count; }
+    double mean() const { return _count ? _sum / static_cast<double>(_count) : 0.0; }
+    double max() const { return _max; }
+    double percentile(double fraction) const;
+private:
+    std::array<uint32_t, 1001> _buckets{};
+    uint64_t _count = 0;
+    double _sum = 0;
+    double _max = 0;
 };
 
 // How the machine clock is chosen when a ROM is loaded.
 enum class RegionMode : uint8_t {
-    Hz60,    // Default: NTSC machine for every ROM, European ones included.
-    Pal50,   // PAL machine (the European originals' speed and pitch).
-    Profile, // The board profile's region (known dump or header).
+    Auto,      // Default: the board profile's presentation hint (see resolveMode).
+    Hz60,      // NTSC machine, 60 Hz, for every ROM (European ones included).
+    Pal50,     // PAL machine at its exact 50.007 Hz (original speed and pitch).
+    Profile,   // The board profile's region at its own rate.
+    PalLocked, // PAL machine, one picture per display refresh (no judder).
 };
+// Auto -> the known dump's hint; unknown PAL dumps -> PalLocked (always safe);
+// NTSC -> Hz60. Other modes are returned unchanged.
+RegionMode resolveMode(RegionMode mode, const BoardProfile *profile);
+const char *regionModeName(RegionMode mode);
 
 // One emulator for any frontend: native SDL and the web page share this.
 // No GL, audio device, wall clock or file I/O; the frontend passes time in.
@@ -51,8 +105,9 @@ class EmulatorSession {
 public:
     // Replaces any running machine. On failure nothing keeps running and
     // error() explains why. The ROM bytes are not kept beyond the machine.
-    bool load(std::span<const uint8_t> nesFile, RegionMode mode = RegionMode::Hz60);
-    bool load(cartrige::RomData rom, RegionMode mode = RegionMode::Hz60);
+    bool load(std::span<const uint8_t> nesFile, RegionMode mode = RegionMode::Auto);
+    bool load(cartrige::RomData rom, RegionMode mode = RegionMode::Auto);
+    RegionMode mode() const { return _mode; } // Resolved, never Auto while loaded.
     void unload();
     bool loaded() const { return _machine != nullptr; }
 
@@ -132,6 +187,7 @@ private:
     std::unique_ptr<Machine> _machine;
     FramePacer _pacer;
     PictureHook _betweenPictures;
+    RegionMode _mode = RegionMode::Hz60;
     bool _debugging = false;
     debugview::Ram _previousRam{};
     debugview::RamSearch _ramSearch;

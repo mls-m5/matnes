@@ -5,6 +5,10 @@
 
 #include <SDL.h>
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <sstream>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -15,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-// matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] [--exit-after N]
+// matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
 //        [--debug-snapshot OUT.ppm]
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
@@ -29,6 +33,11 @@
 // States (ST3): 0-9 choose the slot, F5 save, F9 load (also kept as
 // ROM.slotN.mnss next to the ROM), hold Tab to rewind, F12 start/stop an
 // input recording (ROM.N.mnr). --play REC.mnr plays a recording.
+// Speed (F): the default comes from the board profile (Batman Europe: NTSC
+// machine 60 Hz, Mr. Gimmick: PAL locked). M cycles 60 Hz / PAL locked /
+// exact PAL 50 Hz and restarts the game; the choice
+// is remembered per game (region-choices.txt). The title shows machine,
+// measured display rate and speed factor; timings are printed on exit.
 
 namespace {
 
@@ -77,9 +86,19 @@ uint8_t padButtons(SDL_GameController *pad) {
     return mask;
 }
 
+const char *modeName(matnes::RegionMode mode) { return matnes::regionModeName(mode); }
+std::optional<matnes::RegionMode> parseMode(std::string_view value) {
+    if (value == "auto") return matnes::RegionMode::Auto;
+    if (value == "pal-locked") return matnes::RegionMode::PalLocked;
+    if (value == "60hz" || value == "ntsc") return matnes::RegionMode::Hz60;
+    if (value == "pal") return matnes::RegionMode::Pal50;
+    if (value == "profile") return matnes::RegionMode::Profile;
+    return std::nullopt;
+}
+
 struct Options {
     std::optional<std::string> rom;
-    matnes::RegionMode region = matnes::RegionMode::Hz60;
+    std::optional<matnes::RegionMode> region; // Explicit choice; otherwise saved per game, else 60 Hz.
     uint64_t exitAfter = 0;
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
@@ -90,11 +109,8 @@ Options parse(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--region" && i + 1 < argc) {
-            const std::string_view value(argv[++i]);
-            if (value == "60hz" || value == "ntsc") options.region = matnes::RegionMode::Hz60;
-            else if (value == "pal") options.region = matnes::RegionMode::Pal50;
-            else if (value == "profile") options.region = matnes::RegionMode::Profile;
-            else throw std::invalid_argument("--region must be 60hz, pal or profile");
+            options.region = parseMode(argv[++i]);
+            if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
             options.play = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
@@ -105,7 +121,7 @@ Options parse(int argc, char **argv) {
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes] [--region 60hz|pal|profile] [--play REC.mnr] "
+            throw std::invalid_argument("usage: matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
                                         "[--exit-after N] [--debug-snapshot OUT.ppm]");
         }
     }
@@ -282,17 +298,63 @@ void reportAudio(const matnes::EmulatorSession &session, const AudioOut &out) {
     }
 }
 
+// Roadmap F: "save the choice per game". One line per PRG+CHR CRC in
+// $MATNES_CONFIG_DIR or $XDG_CONFIG_HOME/matnes or ~/.config/matnes.
+std::filesystem::path choicesPath() {
+    if (const char *dir = std::getenv("MATNES_CONFIG_DIR")) return std::filesystem::path(dir) / "region-choices.txt";
+    if (const char *xdg = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(xdg) / "matnes/region-choices.txt";
+    if (const char *home = std::getenv("HOME")) return std::filesystem::path(home) / ".config/matnes/region-choices.txt";
+    return "region-choices.txt";
+}
+std::map<std::string, std::string> readChoices() {
+    std::map<std::string, std::string> choices;
+    std::ifstream in(choicesPath());
+    std::string crc, mode;
+    while (in >> crc >> mode) choices[crc] = mode;
+    return choices;
+}
+void saveChoice(const std::string &crc, matnes::RegionMode mode) {
+    auto choices = readChoices();
+    choices[crc] = modeName(mode);
+    const auto path = choicesPath();
+    std::error_code ignored;
+    std::filesystem::create_directories(path.parent_path(), ignored);
+    std::ofstream out(path, std::ios::trunc);
+    for (const auto &[key, value] : choices) out << key << ' ' << value << '\n';
+}
+std::string romCrc(const std::vector<uint8_t> &bytes) {
+    std::istringstream in(std::string(bytes.begin(), bytes.end()), std::ios::binary);
+    char text[9];
+    std::snprintf(text, sizeof text, "%08X", matnes::prgChrCrc32(matnes::cartrige::loadRom(in)));
+    return text;
+}
+
 double seconds() {
     return static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency());
 }
 
 int run(const Options &options) {
     matnes::EmulatorSession session;
+    std::vector<uint8_t> romBytes;
+    std::string crc;
+    matnes::RegionMode mode = matnes::RegionMode::Auto; // Board profile's presentation hint.
     if (options.rom) {
         std::ifstream file(*options.rom, std::ios::binary);
         if (!file) throw std::runtime_error("cannot open " + *options.rom);
-        const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
-        if (!session.load(bytes, options.region)) throw std::runtime_error(session.error());
+        romBytes.assign(std::istreambuf_iterator<char>(file), {});
+        crc = romCrc(romBytes);
+        const char *source = "default";
+        if (options.region) {
+            mode = *options.region;
+            saveChoice(crc, mode);
+            source = "explicit, saved";
+        } else if (const auto saved = readChoices(); saved.count(crc)) {
+            mode = parseMode(saved.at(crc)).value_or(matnes::RegionMode::Hz60);
+            source = "saved for this game";
+        }
+        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+        std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(session.mode()), source);
+        mode = session.mode();
         if (options.play) {
             std::ifstream in(*options.play);
             if (!in) throw std::runtime_error("cannot open " + *options.play);
@@ -320,8 +382,7 @@ int run(const Options &options) {
     SDL_GL_SetSwapInterval(1); // Present once per display refresh; the pacer follows it.
 
     matnes::ScreenTestPattern pattern;
-    const matnes::ScreenFrames &shown = session.frames() ? *session.frames() : pattern.frames();
-    matnes::ScreenRenderer renderer(shown);
+    auto renderer = std::make_unique<matnes::ScreenRenderer>(session.frames() ? *session.frames() : pattern.frames());
     SDL_GameController *pad = nullptr;
     uint8_t keys = 0;
     AudioOut audioOut;
@@ -331,6 +392,27 @@ int run(const Options &options) {
     std::string searchNote;
     double lastDebug = 0;
     bool debugDirty = false;
+    struct {
+        matnes::StageTiming emulate, draw, swap;
+    } timing;
+    matnes::PresentationLog log;
+    double lastSwap = 0, lastInfo = seconds(), displayInterval = 1.0 / 60;
+    uint64_t infoPictures = 0;
+    std::string info;
+    const auto reportTiming = [&] {
+        const auto line = [](const char *name, const matnes::StageTiming &t) {
+            std::fprintf(stderr, "matnes: %-8s mean %.2f ms  p95 %.1f ms  max %.1f ms\n", name, t.mean(),
+                         t.percentile(0.95), t.max());
+        };
+        line("emulate", timing.emulate);
+        line("draw", timing.draw);
+        line("swap", timing.swap);
+        const auto &p = log.stats();
+        std::fprintf(stderr, "matnes: presentations %llu new %llu repeated %llu skipped %llu display ~%.2f Hz\n",
+                     static_cast<unsigned long long>(p.presentations), static_cast<unsigned long long>(p.newPictures),
+                     static_cast<unsigned long long>(p.repeats), static_cast<unsigned long long>(p.skipped),
+                     1.0 / displayInterval);
+    };
     int slot = 1;
     int recordings = 0;
     bool rewinding = false;
@@ -338,6 +420,7 @@ int run(const Options &options) {
     const auto slotPath = [&](int n) { return *options.rom + ".slot" + std::to_string(n) + ".mnss"; };
     const auto setTitle = [&](const std::string &note) {
         std::string text = title + "  [slot " + std::to_string(slot) + "]";
+        if (!info.empty()) text += "  " + info;
         if (session.recording()) text += "  REC";
         if (session.playing()) text += "  PLAY";
         if (!note.empty()) text += "  " + note;
@@ -382,7 +465,10 @@ int run(const Options &options) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
-            case SDL_QUIT: reportAudio(session, audioOut); return 0;
+            case SDL_QUIT:
+                reportAudio(session, audioOut);
+                reportTiming();
+                return 0;
             case SDL_KEYDOWN:
                 if (event.key.keysym.sym == SDLK_ESCAPE) return 0;
                 if (event.key.repeat) break;
@@ -451,6 +537,23 @@ int run(const Options &options) {
                     if (key == SDLK_F9) loadSlot();
                     if (key == SDLK_F12) toggleRecording();
                     if (key == SDLK_TAB) rewinding = true;
+                    if (key == SDLK_m) {
+                        // Cycle 60 Hz -> PAL -> profile; restarts the game, remembered per game.
+                        // Cycle NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz.
+                        mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
+                               : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
+                                                                       : matnes::RegionMode::Hz60;
+                        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+                        session.setAudioRate(AudioOut::rate);
+                        session.setDebugging(debugWindow != nullptr);
+                        renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
+                        audioOut.clear();
+                        log.reset();
+                        infoPictures = 0;
+                        saveChoice(crc, mode);
+                        info.clear();
+                        setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
+                    }
                 }
                 keys |= keyButton(event.key.keysym.sym);
                 break;
@@ -487,6 +590,7 @@ int run(const Options &options) {
         }
         if (session.loaded()) {
             session.setButtons(0, static_cast<uint8_t>(keys | padButtons(pad)));
+            const double emulateStart = seconds();
             if (rewinding) {
                 // Hold Tab: step back one saved state about six times a second.
                 if (seconds() - lastRewind > 0.16) {
@@ -497,6 +601,7 @@ int run(const Options &options) {
             } else {
                 session.advance(seconds()); // Emulate first, then present the newest whole picture.
             }
+            timing.emulate.add((seconds() - emulateStart) * 1000);
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());
             audioOut.feed(session);
             if (options.exitAfter != 0 && session.pictureNumber() >= options.exitAfter) {
@@ -505,6 +610,7 @@ int run(const Options &options) {
                             static_cast<unsigned long long>(session.pictureNumber()), byte(0x10), byte(0x11),
                             byte(0x12), byte(0x13), byte(0x6000));
                 reportAudio(session, audioOut);
+                reportTiming();
                 if (options.debugSnapshot) {
                     const auto image = composeDebug(session, "");
                     std::ofstream out(*options.debugSnapshot, std::ios::binary);
@@ -526,10 +632,30 @@ int run(const Options &options) {
         }
         int width = 0, height = 0;
         SDL_GL_GetDrawableSize(window.get(), &width, &height);
-        renderer.draw(width, height);
-        const double before = seconds();
-        SDL_GL_SwapWindow(window.get()); // Blocks until the next refresh with vsync.
-        if (seconds() - before < 0.002) SDL_Delay(1); // No vsync (e.g. offscreen): do not spin.
+        const double drawStart = seconds();
+        renderer->draw(width, height); // Uploads the texture only for a new picture.
+        const double swapStart = seconds();
+        timing.draw.add((swapStart - drawStart) * 1000);
+        SDL_GL_SwapWindow(window.get()); // Present; blocks until the next refresh with vsync.
+        const double swapEnd = seconds();
+        timing.swap.add((swapEnd - swapStart) * 1000);
+        if (lastSwap > 0) {
+            const double interval = swapEnd - lastSwap;
+            if (interval > 0.002 && interval < 0.1) displayInterval += 0.05 * (interval - displayInterval);
+        }
+        lastSwap = swapEnd;
+        if (session.loaded()) log.present(session.pictureNumber());
+        if (swapEnd - lastInfo >= 1.0 && session.loaded()) {
+            // Speed factor: new pictures per second against the machine's own rate.
+            const double rate = static_cast<double>(log.stats().newPictures - infoPictures) / (swapEnd - lastInfo);
+            info = std::string(session.region() == matnes::Region::Pal ? "PAL" : "NTSC") + " machine " +
+                   modeName(mode) + " | display " + std::to_string(1.0 / displayInterval).substr(0, 5) +
+                   " Hz | speed " + std::to_string(rate / session.picturesPerSecond()).substr(0, 5);
+            infoPictures = log.stats().newPictures;
+            lastInfo = swapEnd;
+            setTitle("");
+        }
+        if (swapEnd - swapStart < 0.002) SDL_Delay(1); // No vsync (e.g. offscreen): do not spin.
     }
 }
 
