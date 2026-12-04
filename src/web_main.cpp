@@ -1,4 +1,7 @@
 #include "assembler_rom.h"
+#include "chr_tiles.h"
+#include "loadnes.h"
+#include "png_indexed.h"
 #include "checkpoints.h"
 #include "debug_view.h"
 #include "emulator_session.h"
@@ -11,7 +14,9 @@
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
 #include <cstdio>
+#include <array>
 #include <exception>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -77,6 +82,43 @@ const char *draw() {
     }
 }
 
+} // namespace
+
+// WEBBDEMO menu catalog (see matnes_build_program below).
+namespace {
+enum class Board { Nrom16, Nrom32Vertical };
+struct Program {
+    const char *name;
+    const char *about;
+    const char *source;
+    const char *chrPng; // nullptr: CHR comes from the program itself.
+    Board board;
+};
+constexpr std::array programs{
+    Program{"Rostbit", "Our own platformer: level 1, The Shaft, and the boss The Drill.",
+            "/programs/game/rostbit.asm", "/programs/game/art/rostbit.png", Board::Nrom32Vertical},
+    Program{"controller", "Shows the held buttons of both pads; B moves the square.",
+            "/programs/tests/controller.asm", nullptr, Board::Nrom16},
+    Program{"palette", "All 64 NES colours, one brightness row at a time.", "/programs/tests/palette.asm", nullptr,
+            Board::Nrom16},
+    Program{"background", "Tiles, attributes and nametables.", "/programs/tests/background.asm", nullptr, Board::Nrom16},
+    Program{"scroll", "Smooth horizontal and vertical scrolling.", "/programs/tests/scroll.asm", nullptr, Board::Nrom16},
+    Program{"sprites", "8×8 and 8×16, flipping, priority and the 8-per-line limit.", "/programs/tests/sprites.asm",
+            nullptr, Board::Nrom16},
+    Program{"sprite0", "Sprite 0 hit for a split screen.", "/programs/tests/sprite0.asm", nullptr, Board::Nrom16},
+    Program{"apu", "Tones per sound channel and a short scale.", "/programs/tests/apu.asm", nullptr, Board::Nrom16},
+    Program{"latency", "The screen turns white while A is held: measure the latency.", "/programs/tests/latency.asm",
+            nullptr, Board::Nrom16},
+    Program{"pal-ntsc", "Shows the measured picture rate and region.", "/programs/tests/pal-ntsc.asm",
+            "/programs/tests/font.png", Board::Nrom16},
+};
+std::string programRom; // Last built iNES image handed to JavaScript.
+
+std::string readFile(const char *path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error(std::string("missing ") + path);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
 } // namespace
 
 extern "C" {
@@ -214,6 +256,47 @@ EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     }
     return 0;
 }
+
+// WEBBDEMO menu: own programs embedded as sources under /programs (see
+// CMakeLists.txt) and assembled here, the same way as matnes-asm and
+// matnes-png2chr build them. Rostbit is all rights reserved; the TROM test
+// programs are CC0. (TROM fme7 needs an explicit board profile and is left out.)
+
+EMSCRIPTEN_KEEPALIVE unsigned matnes_program_count() { return programs.size(); }
+EMSCRIPTEN_KEEPALIVE const char *matnes_program_name(unsigned index) {
+    return index < programs.size() ? programs[index].name : "";
+}
+EMSCRIPTEN_KEEPALIVE const char *matnes_program_about(unsigned index) {
+    return index < programs.size() ? programs[index].about : "";
+}
+// Assembles program `index`; the iNES bytes stay valid until the next call.
+// Returns their address (size in matnes_program_size), or 0 with an error.
+EMSCRIPTEN_KEEPALIVE const uint8_t *matnes_build_program(unsigned index) {
+    error.clear();
+    programRom.clear();
+    try {
+        if (index >= programs.size()) throw std::invalid_argument("no such program");
+        const Program &program = programs[index];
+        std::string chr;
+        if (program.chrPng) chr = matnes::encodeChr(matnes::decodeIndexedPng(readFile(program.chrPng)));
+        std::ifstream input(program.source);
+        if (!input) throw std::runtime_error(std::string("missing ") + program.source);
+        matnes::NromLayout layout;
+        layout.prgKiB = program.board == Board::Nrom32Vertical ? 32 : 16;
+        layout.verticalMirroring = program.board == Board::Nrom32Vertical;
+        if (program.chrPng) layout.chrData = chr;
+        const auto image = matnes::assembleProgram(input, matnes::nromPrgStart(layout), program.source);
+        const matnes::cartrige::RomData rom = matnes::buildNrom(image, layout);
+        std::ostringstream out;
+        if (!matnes::cartrige::saveRom(rom, out)) throw std::runtime_error("could not write the ROM");
+        programRom = out.str();
+        return reinterpret_cast<const uint8_t *>(programRom.data());
+    } catch (const std::exception &e) {
+        error = e.what();
+        return nullptr;
+    }
+}
+EMSCRIPTEN_KEEPALIVE unsigned matnes_program_size() { return programRom.size(); }
 
 EMSCRIPTEN_KEEPALIVE void matnes_unload() {
     ++generation;

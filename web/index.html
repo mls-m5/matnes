@@ -48,6 +48,8 @@
     .cell { display: inline-block; min-width: 9rem; text-align: left; }
     .cell.capturing { background: var(--accent); color: #000; }
     .note { color: var(--dim); font-size: 14px; }
+    #program-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    #program-list button[aria-pressed="true"] { background: var(--accent); color: #000; }
   </style>
   <script defer src="matnes.js"></script>
   <script defer src="app.js"></script>
@@ -57,20 +59,26 @@
   <main>
     <h1>matnes <small id="version"></small></h1>
     <canvas id="screen" width="256" height="240" aria-label="NES picture" tabindex="0"></canvas>
-    <p id="screen-status" role="status">Starting the demo…</p>
+    <p id="screen-status" role="status">Starting Rostbit…</p>
     <p id="warning" role="alert" hidden></p>
 
     <p>
       <button id="pause" type="button" disabled>Pause</button>
       <button id="reset" type="button" disabled>Reset</button>
-      <button id="example" type="button" disabled>Restart the demo</button>
     </p>
+    <nav class="panel" id="programs" aria-label="Programs">
+      <h2>Programs</h2>
+      <p id="program-list"></p>
+      <p id="program-about" class="note"></p>
+      <p class="note">Our own programs, assembled right in the browser by the matnes assembler: the game
+        Rostbit (© Mattias Lasersköld, all rights reserved) and the TROM test programs (CC0).</p>
+    </nav>
     <p>Player 1: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys, <kbd>K</kbd> = A,
       <kbd>J</kbd> = B, <kbd>Backspace</kbd>/right <kbd>Shift</kbd> = Select, <kbd>Enter</kbd> = Start.
       Player 2: the keypad <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
       <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
       both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen.
-      The demo shows which buttons are held; B moves the orange square.</p>
+      In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
     <section class="panel" id="settings" aria-label="Settings">
       <h2>Settings</h2>
       <p><button id="fullscreen" type="button">Fullscreen</button>

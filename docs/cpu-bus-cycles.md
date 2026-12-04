@@ -1,51 +1,51 @@
-# A4: CPU-busscykler och avbrott
+# A4: CPU bus cycles and interrupts
 
-## Ett produktionsspår
+## A single production path
 
-`Cpu::tick()` kör nu ett mikrosteg i en instruktion eller reset/avbrottssekvens.
-Opkodhämtningen gör bara en läsning och ökar PC. Adresseringslägena delar
-sekvenser som slutar i läsning, store eller RMW; ALU-funktionerna från A3
-återanvänds. JSR/RTS, BRK/RTI, stack och branch har egna korta sekvenser.
-Det finns ingen alternativ snabb instruktionstolk och ingen nedräknare som
-ersätter riktiga busscykler. Äldre direkta `constexpr`-instruktions- och
-adresshjälpare finns för kompatibilitet med statiska tester/metadata, men är
-inte en andra exekveringsslinga.
+`Cpu::tick()` now runs one micro-step of an instruction or a reset/interrupt sequence.
+The opcode fetch does only one read and increments PC. The addressing modes share
+sequences that end in a read, store or RMW; the ALU functions from A3 are
+reused. JSR/RTS, BRK/RTI, stack and branch have their own short sequences.
+There is no alternative fast instruction interpreter and no countdown that
+replaces real bus cycles. Older direct `constexpr` instruction and
+address helpers remain for compatibility with static tests/metadata, but are
+not a second execution loop.
 
-Varje tick av de 151 officiella opkoderna gör exakt en fysisk läsning eller
-skrivning. Exempel:
+Every tick of the 151 official opcodes performs exactly one physical read or
+write. Examples:
 
-| Instruktion | Busscykler efter opkodhämtningen |
+| Instruction | Bus cycles after the opcode fetch |
 |---|---|
-| STA absolut | operand låg, operand hög, **skriv mål** |
-| INC absolut | operand låg, operand hög, läs mål, skriv gammalt, skriv nytt |
-| LDA absolut,X | operand låg, operand hög, läs preliminär adress; läs korrigerad adress endast vid sidbyte |
-| STA absolut,X | operand låg, operand hög, dummy-läs preliminär adress, skriv korrigerad adress |
-| INC absolut,X | operand låg, operand hög, dummy-läs, läs mål, skriv gammalt, skriv nytt |
-| Branch ej tagen | relativ operand |
-| Branch tagen | relativ operand, dummy-läs PC efter operand, eventuell dummy-läs med korrigerad låg byte men gammal hög byte |
+| STA absolute | operand low, operand high, **write target** |
+| INC absolute | operand low, operand high, read target, write old, write new |
+| LDA absolute,X | operand low, operand high, read preliminary address; read corrected address only on page cross |
+| STA absolute,X | operand low, operand high, dummy read preliminary address, write corrected address |
+| INC absolute,X | operand low, operand high, dummy read, read target, write old, write new |
+| Branch not taken | relative operand |
+| Branch taken | relative operand, dummy read PC after operand, possible dummy read with corrected low byte but old high byte |
 
-Absolut STA läser inte I/O-målet. En indexerad store gör däremot den dummy-read
-som hårdvaran faktiskt gör, även när den preliminära adressen är samma som målet.
-Zero-page-indexering läser oindexerad bas under dummy-cykeln; `(zp,X)` gör detta
-före pekarläsningarna. `(zp),Y` använder samma preliminära/korrigerade sidregel
-som absolut indexering. JMP indirekt behåller NMOS-wrap vid `$xxFF`.
+Absolute STA does not read the I/O target. An indexed store, on the other hand, performs the dummy read
+that the hardware actually does, even when the preliminary address equals the target.
+Zero-page indexing reads the unindexed base during the dummy cycle; `(zp,X)` does this
+before the pointer reads. `(zp),Y` uses the same preliminary/corrected page rule
+as absolute indexing. Indirect JMP keeps the NMOS wrap at `$xxFF`.
 
-`IBusObserver` kan kopplas till CPU:n med `observeBus()` och ser en transaktion
-per fysisk bussåtkomst, även internt RAM och dummy-åtkomster. Den är valfri och
-icke-ägande; debuggerns `peek` och `instructionTrace` rapporterar inga busscykler
-och läser aldrig via en vanlig I/O-läsning.
+`IBusObserver` can be attached to the CPU with `observeBus()` and sees one transaction
+per physical bus access, including internal RAM and dummy accesses. It is optional and
+non-owning; the debugger's `peek` and `instructionTrace` report no bus cycles
+and never read through a normal I/O read.
 
-## Reset och spårets offset
+## Reset and the trace offset
 
-`start()` är **kallstart**: S initieras till `$00`, därefter kör samma ordinarie
-tick-väg sju resetcykler, så S slutar på `$FD`. Reset läser PC två gånger,
-läser tre stackadresser med dekrement och läser `$FFFC/$FFFD`; inga stackbytes
-skrivs. `requestReset()` begär i stället varm reset vid nästa instruktionsgräns,
-bevarar register/RAM och dekrementerar befintligt S tre gånger. Resetlinjens
-analoga/asynkrona förlopp modelleras inte.
+`start()` is a **cold start**: S is initialised to `$00`, then the same regular
+tick path runs seven reset cycles, so S ends at `$FD`. Reset reads PC twice,
+reads three stack addresses with decrement and reads `$FFFC/$FFFD`; no stack bytes
+are written. `requestReset()` instead requests a warm reset at the next instruction boundary,
+preserves registers/RAM and decrements the existing S three times. The reset line's
+analog/asynchronous behaviour is not modelled.
 
-A1:s instruktioner/register och relativa programcykler är oförändrade, men
-reset räknas nu med i den absoluta CPU-klockan:
+A1's instructions/registers and relative program cycles are unchanged, but
+reset is now counted in the absolute CPU clock:
 
 ```text
 CYC:7 PC:$C123:A9 A:00 X:00 Y:00 P:24 SP:FD
@@ -53,89 +53,89 @@ CYC:9 PC:$C125:85 A:42 X:00 Y:00 P:24 SP:FD
 CYC:12 PC:$C127:4C A:42 X:00 Y:00 P:24 SP:FD
 ```
 
-`matnes-check --max-cycles` räknar programcykler efter kallstart; fem betyder
-fortfarande exakt två slutförda instruktioner och `$0010=$42`. Spåret/loggens
-absoluta klocka är då 12. CTest kontrollerar både offset och budget.
+`matnes-check --max-cycles` counts program cycles after the cold start; five still means
+exactly two completed instructions and `$0010=$42`. The trace/log's
+absolute clock is then 12. CTest checks both the offset and the budget.
 
-## IRQ/NMI: insignal, sampling och bussekvens
+## IRQ/NMI: input, sampling and bus sequence
 
-`setIrqLine(true)` och `setNmiLine(true)` betyder **logiskt aktiv** signal;
-inte hög elektrisk nivå på 6502:s aktiva-låga pinnar. IRQ är nivåbaserad, NMI
-flanklatchad (false→true); ett fall efter en NMI-flank raderar inte latchen.
-Inputs sätts mellan tick-anrop. I början av nästa tick sparas insignalernas
-läge från föregående cykel: en ändring i en busscallback under innevarande
-tick kan inte påverka samma ticks avbrottspollning.
+`setIrqLine(true)` and `setNmiLine(true)` mean a **logically active** signal;
+not a high electrical level on the 6502's active-low pins. IRQ is level-triggered, NMI
+edge-latched (false→true); a fall after an NMI edge does not clear the latch.
+Inputs are set between tick calls. At the start of the next tick the inputs'
+state from the previous cycle is saved: a change in a bus callback during the current
+tick cannot affect the same tick's interrupt polling.
 
-Normala instruktioner pollar på sista cykeln, före nästa opkodhämtning. CLI,
-SEI och PLP använder I från före instruktionen; RTI har redan återställt I
-före sin poll. Branch pollar vid operandcykeln och, vid sidbyte, vid sista
-fixup-cykeln, inte under den mellanliggande tagna cykeln. En redan pollad IRQ
-förblir accepterad även om den yttre nivån faller före inträdet. En nivå som
-försvinner **före** pollning lämnar däremot ingen IRQ-latch.
+Normal instructions poll on the last cycle, before the next opcode fetch. CLI,
+SEI and PLP use I from before the instruction; RTI has already restored I
+before its poll. Branch polls at the operand cycle and, on a page cross, at the last
+fixup cycle, not during the intermediate taken cycle. An IRQ that has already been polled
+stays accepted even if the external level falls before entry. A level that
+disappears **before** polling, however, leaves no IRQ latch.
 
-NMI har prioritet över accepterad IRQ. Ingen instruktion avbryts halvvägs:
-först slutförs dess sista busscykel, sedan börjar avbrottets sju cykler:
+NMI has priority over an accepted IRQ. No instruction is interrupted halfway:
+its last bus cycle completes first, then the interrupt's seven cycles begin:
 
-1. Läs PC, utan inkrement.
-2. Läs samma PC igen.
-3. Pusha PCH.
-4. Pusha PCL.
-5. Pusha P med B=0, bit 5=1.
-6. Läs vektorns låga byte och sätt I.
-7. Läs hög byte och sätt PC.
+1. Read PC, without increment.
+2. Read the same PC again.
+3. Push PCH.
+4. Push PCL.
+5. Push P with B=0, bit 5=1.
+6. Read the vector's low byte and set I.
+7. Read the high byte and set PC.
 
-NMI använder `$FFFA/B`, IRQ `$FFFE/F`. BRK använder samma typ av sekvens men
-har sin opkodhämtning på cykel 1, läser/inkrementerar padding-byte på cykel 2
-och pushar B=1 samt PC efter padding-byte. RTI återställer faktiska flaggor
-och retur-PC från stacken. En NMI som väntar före status-push kan hijacka
-BRK/IRQ:s vektor utan att ändra det B som respektive orsak pushar. Vektorvalet
-är låst därefter. Sekvenserna själva pollar inte, så minst en instruktion i
-handlern körs före nästa avbrott.
+NMI uses `$FFFA/B`, IRQ `$FFFE/F`. BRK uses the same kind of sequence but
+has its opcode fetch on cycle 1, reads/increments the padding byte on cycle 2
+and pushes B=1 and the PC after the padding byte. RTI restores the actual flags
+and return PC from the stack. An NMI pending before the status push can hijack
+the BRK/IRQ vector without changing the B pushed by the respective cause. The vector choice
+is locked after that. The sequences themselves do not poll, so at least one instruction in
+the handler runs before the next interrupt.
 
-`atInstructionBoundary()` anger att nästa tick kan hämta en instruktion, inte
-att ett redan accepterat avbrott väntar. `instructionTrace()` lämnar därför
-inte ett falskt instruktionsspår för avbrottets bortkastade opkodläsning.
+`atInstructionBoundary()` indicates that the next tick can fetch an instruction, not
+that an already accepted interrupt is pending. `instructionTrace()` therefore does
+not leave a false instruction trace for the interrupt's discarded opcode read.
 
-Referens: [NESdev CPU interrupts](https://www.nesdev.org/wiki/CPU_interrupts),
-inklusive branchpollning, fördröjt I, hijacking och tick-för-tick-sekvenser,
-samt [6502-adresseringslägen](https://www.nesdev.org/wiki/CPU_addressing_modes)
-(kontrollerade 2026-12-03). Ingen φ1/φ2-analogmodell, RDY/DMA eller periferiklocka
-ingår här; maskinens ordning mellan CPU-buss och periferiklockor hör till B1.
+Reference: [NESdev CPU interrupts](https://www.nesdev.org/wiki/CPU_interrupts),
+including branch polling, delayed I, hijacking and tick-by-tick sequences,
+and [6502 addressing modes](https://www.nesdev.org/wiki/CPU_addressing_modes)
+(checked 2026-12-03). No φ1/φ2 analog model, RDY/DMA or peripheral clock
+is included here; the machine's ordering between the CPU bus and peripheral clocks belongs to B1.
 
-## Verifiering
+## Verification
 
-`test/cpu_bus_test.cpp` använder `mls-unit-test`, en testkomponent för övre
-minnet och en bussobservatör som även ser intern RAM-trafik. 25 testfall
-kontrollerar:
+`test/cpu_bus_test.cpp` uses `mls-unit-test`, a test component for upper
+memory and a bus observer that also sees internal RAM traffic. 25 test cases
+check:
 
-- alla 151 officiella opkoder: exakt en åtkomst varje tick och oberoende
-  referenstabells totala cykelantal;
-- exakta adresser, riktningar och värden för stores, RMW, indexdummy, pekarwrap,
-  branchdummy samt JSR/RTS;
-- sju kalla/varma resetläsningar, IRQ mitt i STA, NMI-latch och prioritet,
-  BRK/RTI, I-maskering och fördröjt I, branchpollningspunkter,
-  IRQ-acceptans samt tidig/sen NMI-hijack;
-- att peek/spår är osynliga för den fysiska bussen.
+- all 151 official opcodes: exactly one access every tick and an independent
+  reference table's total cycle count;
+- exact addresses, directions and values for stores, RMW, index dummy, pointer wrap,
+  branch dummy and JSR/RTS;
+- seven cold/warm reset reads, IRQ in the middle of STA, NMI latch and priority,
+  BRK/RTI, I masking and delayed I, branch polling points,
+  IRQ acceptance and early/late NMI hijack;
+- that peek/trace are invisible to the physical bus.
 
-Alla körningar har fast tick-budget. A1–A3:s tester är kvar.
+All runs have a fixed tick budget. The A1–A3 tests remain.
 
-Resultat: huvudlös CTest **10/10** i Debug, strikt GCC 12.2 och strikt
-SDK-native-Clang, med
+Result: headless CTest **10/10** in Debug, strict GCC 12.2 and strict
+SDK-native Clang, with
 `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`.
-Inga varningar i ändrad produktionskod. Clang rapporterar som tidigare
-mls-testmakrots oanvända `this`-capture; äldre tabell/testvarningar är kvar.
-`clang-tidy` saknas.
+No warnings in changed production code. As before, Clang reports
+the mls test macro's unused `this` capture; older table/test warnings remain.
+`clang-tidy` is not available.
 
-Emscripten bygger hela webbfrontenden. Samtliga **9 C++-sviter** körda gröna som
-WASM i Node. Använd kommandot i [A3-dokumentet](cpu-semantics.md), med
-`test/cpu_bus_test.cpp` tillagt i testfillistan; samma inbäddade RAM-ROM och
-4 MiB teststack. Detta är inte browser- eller extern test-ROM-acceptans.
+Emscripten builds the whole web frontend. All **9 C++ suites** run green as
+WASM in Node. Use the command in the [A3 document](cpu-semantics.md), with
+`test/cpu_bus_test.cpp` added to the test file list; the same embedded RAM ROM and
+4 MiB test stack. This is not browser or external test ROM acceptance.
 
-Bussvitens 25 fall passerar även GCC ASan+UBSan med leak-kontroll avstängd.
-Första sanitizerprocessen gav bara `AddressSanitizer:DEADLYSIGNAL` utan
-användbar rapport; efterföljande körningar, inklusive verbose och slutlig
-25-fallssvit, passerade.
-Den första processkraschen är inte förklarad och räknas inte som verifierad
-stabilitet för sanitizerstart i denna miljö.
+The bus suite's 25 cases also pass GCC ASan+UBSan with leak checking disabled.
+The first sanitizer process gave only `AddressSanitizer:DEADLYSIGNAL` without
+a usable report; subsequent runs, including verbose and the final
+25-case suite, passed.
+The first process crash is not explained and does not count as verified
+stability for sanitizer startup in this environment.
 
-ASM1 och A5 har inte påbörjats; ingen extern ROM-svit antas passerad.
+ASM1 and A5 have not been started; no external ROM suite is assumed passed.

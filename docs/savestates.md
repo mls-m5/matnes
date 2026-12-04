@@ -1,52 +1,52 @@
 # Savestates (ST1)
 
-`saveMachineState(machine)` / `loadMachineState(machine, data)` i
-`src/savestate.h` sparar och återställer hela maskinen mitt i körningen, även
-mitt i en instruktion eller en OAM-DMA.
+`saveMachineState(machine)` / `loadMachineState(machine, data)` in
+`src/savestate.h` save and restore the whole machine mid-run, even
+in the middle of an instruction or an OAM DMA.
 
-## Format (version 4; äldre versioner hade andra DMC/DMA-fält och avvisas)
+## Format (version 4; older versions had different DMC/DMA fields and are rejected)
 
-Allt little endian:
+All little endian:
 
-| Fält | Storlek |
+| Field | Size |
 |---|---|
 | `MNSS` | 4 |
-| formatversion | u16 |
-| ROM:ens CRC32 över PRG följt av CHR | u32 |
+| format version | u16 |
+| the ROM's CRC32 over PRG followed by CHR | u32 |
 | region (0 NTSC, 1 PAL) | u8 |
-| sektioner `CPU `, `MACH`, `PPU `, `APU `, `MAPR`, `CTRL` | tagg (4) + längd (u32) + data |
+| sections `CPU `, `MACH`, `PPU `, `APU `, `MAPR`, `CTRL` | tag (4) + length (u32) + data |
 
-- `CPU `: register, mikrosteg och instruktionslatchar, avbrottslinjer och
-  -latchar, cykelräknare, öppen buss och 2 KiB RAM.
-- `MACH`: maskinens klockor, regional PPU-klockfas, stall och OAM-DMA-tillstånd.
-- `PPU `: register, v/t/x/w, OAM, palett, CIRAM, rasterposition,
-  skiftregister, sprite-pipeline, vblank/NMI-fönster och båda indexbilderna
-  (RGB-bilderna byggs om från dem).
-- `APU `: alla kanaler, frame counter med fördröjd skrivning, IRQ-flaggor och
-  DMC-timern.
-- `MAPR`: NROM PRG-RAM/CHR-RAM, eller FME-7:s kommandon, bankoffset, IRQ-räknare
-  och RAM.
-- `CTRL`: strobe, hållna knappar och skiftregister.
+- `CPU `: registers, microstep and instruction latches, interrupt lines and
+  latches, cycle counters, open bus and 2 KiB RAM.
+- `MACH`: the machine's clocks, regional PPU clock phase, stall and OAM DMA state.
+- `PPU `: registers, v/t/x/w, OAM, palette, CIRAM, raster position,
+  shift registers, sprite pipeline, vblank/NMI window and both index images
+  (the RGB images are rebuilt from them).
+- `APU `: all channels, frame counter with delayed write, IRQ flags and
+  the DMC timer.
+- `MAPR`: NROM PRG-RAM/CHR-RAM, or FME-7's commands, bank offsets, IRQ counter
+  and RAM.
+- `CTRL`: strobe, held buttons and shift registers.
 
-Varje komponent har `saveState(StateWriter&)` och `loadState(StateReader&)`
-(`src/state_io.h`). Inläsningen kontrollerar storlekar och värdeintervall.
-Fel ROM, fel region, fel version eller trasig data ger `StateError` med en
-läsbar orsak och lämnar maskinen exakt som den var: laddningen tar först en
-ögonblicksbild och rullar tillbaka om en senare sektion fallerar.
-`inspectSavestate` läser huvud och sektionslängder, och `machineHash` hashar
-RAM och senaste bild.
+Each component has `saveState(StateWriter&)` and `loadState(StateReader&)`
+(`src/state_io.h`). Loading checks sizes and value ranges.
+A wrong ROM, wrong region, wrong version or corrupt data gives `StateError` with a
+readable reason and leaves the machine exactly as it was: loading first takes a
+snapshot and rolls back if a later section fails.
+`inspectSavestate` reads the header and section lengths, and `machineHash` hashes
+RAM and the latest frame.
 
-## Kontroll
+## Verification
 
 ```sh
-matnes-check state-verify --rom SPEL.nes --frames 300 --more 200
+matnes-check state-verify --rom GAME.nes --frames 300 --more 200
 ```
 
-Kommandot kör N bilder, sparar, kör M bilder och hashar. Sedan laddar det
-tillståndet, kör samma M bilder igen och kräver samma hash och identiskt
-tillstånd. Lokalt OK för Batman (Europa), Mr. Gimmick (Skandinavien) och Rostbit.
-CTest: `test/savestate_test.cpp` testar Rostbit i NTSC och PAL, TROM apu och ett
-syntetiskt FME-7-kort med IRQ och bankbyten. Det testar också laddning mitt i
-en bildruta, i samma och i en ny maskin, fem laddningar i rad samt fel-ROM,
-fel region, fel version, trunkering, extra data och en trasig PPU-sektion
-(med återställning). `rostbit`-testet kör `state-verify` via CLI:t.
+The command runs N frames, saves, runs M frames and hashes. Then it loads
+the state, runs the same M frames again and requires the same hash and an identical
+state. Locally OK for Batman (Europe), Mr. Gimmick (Scandinavia) and Rostbit.
+CTest: `test/savestate_test.cpp` tests Rostbit in NTSC and PAL, TROM apu and a
+synthetic FME-7 board with IRQ and bank switches. It also tests loading in the middle of
+a PPU frame, in the same and in a new machine, five loads in a row, and wrong ROM,
+wrong region, wrong version, truncation, extra data and a corrupt PPU section
+(with restoration). The `rostbit` test runs `state-verify` via the CLI.

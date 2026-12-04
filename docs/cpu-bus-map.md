@@ -2,7 +2,7 @@
 
 ## Address map
 
-`Bus` (`src/bus.h`) still owns 2 KiB of RAM internally. Everything else is decoded by
+`Bus` (`src/bus.h`) still owns the internal 2 KiB of RAM. Everything else is decoded by
 `CpuIoMap` (`src/cpu_io_map.*`), which `Machine` attaches as the bus's only
 component. The owner is chosen per address **and direction** with the `constexpr` functions
 `cpuReadOwner`/`cpuWriteOwner`. The same functions are used by the emulator and tested
@@ -18,10 +18,10 @@ with `static_assert`.
 | `$4016` | controller 1, D0..D4 | controller strobe |
 | `$4017` | controller 2, D0..D4 (**never APU**) | APU (frame counter) |
 | `$4018..401F` | none | none |
-| `$4020..FFFF` | cartridge | cartridge |
+| `$4020..FFFF` | the cartridge | the cartridge |
 
 `$2008` is thus PPUCTRL and `$3FFF` is register 7. The cartridge gets
-`$4020..FFFF`. NROM and upcoming mappers themselves only respond where the board has
+`$4020..FFFF`. NROM and upcoming mappers respond themselves only where the board has
 something; the rest of the range becomes open bus.
 
 ## Open bus
@@ -38,12 +38,12 @@ Partially driven ports get the bus value for the undriven lines via
 - PPU reads return the whole byte. The PPU's own I/O latch belongs to C1.
 
 Simplification: on a real 2A03 the `$4015` read is internal and does not change the external
-data bus. Here it updates the latch too. This only affects a program
+data bus. Here it also updates the latch. This only affects a program
 that reads `$4015` and immediately afterwards an undriven address.
 
 `peek` (debugger) uses `peekWithOpenBus`/`peekRegister`/`peekStatus`. It
 calls no read port, does not change the bus latch and returns `nullopt` for
-addresses nobody owns. `Bus::read` is therefore no longer `const`. Tests that
+addresses that nobody owns. `Bus::read` is therefore no longer `const`. Tests that
 read via a const `cpu()` with a real bus read now use `peek`.
 
 ## Ports (seams), not emulation
@@ -56,10 +56,10 @@ read via a const `cpu()` with a real bus read now use `peek`.
 - `IControllerPorts`: `writeStrobe`, `read(port)`, `peek(port)`. The machine creates
   `ControllerPortsCounter` if none is given.
 - `IOamDmaPort`: `$4014` is only recorded as `Machine::pendingOamDmaPage()`.
-  The copying and the CPU stall belong to C3.
+  The copy and the CPU stall belong to C3.
 
 The default implementations `PpuClockCounter`, `ApuClockCounter` and
-`ControllerPortsCounter` log calls and answer zero. They emulate no registers.
+`ControllerPortsCounter` log calls and respond with zero. They emulate no registers.
 
 ## Tests
 

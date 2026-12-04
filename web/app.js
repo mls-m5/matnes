@@ -6,7 +6,10 @@
 const byId = (id) => document.getElementById(id);
 const screenCanvas = byId("screen");
 const screenStatus = byId("screen-status");
-const example = byId("example");
+const programList = byId("program-list");
+const programAbout = byId("program-about");
+let programButtons = [];
+let currentProgram = -1; // Index in the WEBBDEMO menu, -1 for an own file.
 const fileInput = byId("rom");
 const pauseButton = byId("pause");
 const resetButton = byId("reset");
@@ -192,7 +195,8 @@ const modeLabels = {1: "60 Hz NTSC", 2: "PAL locked", 3: "exact PAL", 4: "profil
 const stateControls = ["save-slot", "load-slot", "download-slot", "upload-slot", "rewind", "record", "play-recording"];
 
 function updateControls() {
-    example.disabled = fileInput.disabled = regionSelect.disabled = !wasm || busy;
+    fileInput.disabled = regionSelect.disabled = !wasm || busy;
+    for (const button of programButtons) button.disabled = !wasm || busy;
     for (const id of stateControls) byId(id).disabled = !running;
     byId("record").textContent = wasm && wasm._matnes_recording() ? "Stop recording and download" : "Record";
     pauseButton.disabled = resetButton.disabled = !running;
@@ -517,12 +521,39 @@ function started(name) {
     screenCanvas.focus();
 }
 
-function startDemo() {
-    currentRom = null;
-    applySpriteLimit("demo");
-    lastPictureTime = 0;
-    wasm._matnes_load_demo(0);
-    started("the demo (own CC0 ROM)");
+// WEBBDEMO menu: own programs assembled in WASM, then started like a ROM file
+// (per-game picture rate and sprite choice, recordings, savestates).
+function buildProgramMenu() {
+    const count = wasm._matnes_program_count();
+    for (let index = 0; index < count; ++index) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = wasm.UTF8ToString(wasm._matnes_program_name(index));
+        button.setAttribute("aria-pressed", "false");
+        button.addEventListener("click", () => startProgram(index));
+        programList.appendChild(button);
+        programButtons.push(button);
+    }
+}
+
+function markProgram(index) {
+    currentProgram = index;
+    programButtons.forEach((button, i) => button.setAttribute("aria-pressed", i === index ? "true" : "false"));
+    programAbout.textContent = index >= 0 ? wasm.UTF8ToString(wasm._matnes_program_about(index)) : "";
+}
+
+function startProgram(index) {
+    if (busy) return;
+    const name = wasm.UTF8ToString(wasm._matnes_program_name(index));
+    const address = wasm._matnes_build_program(index);
+    if (!address) {
+        status.textContent = "Could not build " + name + ": " + wasm.UTF8ToString(wasm._matnes_error());
+        return;
+    }
+    const bytes = wasm.HEAPU8.slice(address, address + wasm._matnes_program_size());
+    wasm._matnes_unload();
+    markProgram(index);
+    startRomBytes(name, bytes, true);
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
 }
 
@@ -536,6 +567,7 @@ async function loadRom(name, readBytes) {
     try {
         const bytes = new Uint8Array(await readBytes());
         if (bytes.length < 16 || bytes.length > maxRomSize) throw new Error("Invalid ROM size (at most 8 MiB).");
+        markProgram(-1);
         startRomBytes(name, bytes, true);
         wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
     } catch (error) {
@@ -575,7 +607,6 @@ regionSelect.addEventListener("change", () => {
     wasm._matnes_set_debugging(debugToggle.checked ? 1 : 0);
 });
 
-example.addEventListener("click", () => startDemo());
 
 fileInput.addEventListener("change", () => {
     const file = fileInput.files[0];
@@ -712,7 +743,8 @@ async function init() {
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     window.addEventListener("resize", resizeScreen);
     resizeScreen();
-    startDemo(); // WEBBDEMO: an own program starts at once.
+    buildProgramMenu();
+    startProgram(0); // WEBBDEMO: Rostbit starts at once.
     requestAnimationFrame(frame);
 }
 
