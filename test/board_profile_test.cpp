@@ -251,4 +251,12 @@ TEST_CASE("Profile names parse for CLI and web selection") {
     EXPECT_EQ(std::string(regionName(Region::Pal)), std::string("pal"));
 }
 
+TEST_CASE("Both European FME-7 games default to a PAL machine locked to the display") {
+    // Batman (Europe) stage 1-2 counts a split chain in PAL cycles; on the
+    // NTSC machine its last IRQ falls after the NMI and the bands alternate.
+    EXPECT_TRUE(knownBoardProfile(0xba327fd9u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0xa713dd30u)->presentation == PresentationHint::PalLocked);
+    EXPECT_TRUE(knownBoardProfile(0x03ec46afu)->presentation == PresentationHint::MachineRate);
+}
+
 TEST_SUIT_END

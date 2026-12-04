@@ -103,16 +103,16 @@ TEST_CASE("PAL locked to the display: one PAL picture per refresh at 50/60 Hz, e
 }
 
 TEST_CASE("Presentation defaults come from the board profile hint; unknown PAL dumps get PAL locked") {
-    BoardProfile batmanEurope;
-    batmanEurope.region = Region::Pal;
-    batmanEurope.presentation = PresentationHint::NtscMachine;
+    BoardProfile palOnNtsc;
+    palOnNtsc.region = Region::Pal;
+    palOnNtsc.presentation = PresentationHint::NtscMachine;
     BoardProfile gimmick;
     gimmick.region = Region::Pal;
     gimmick.presentation = PresentationHint::PalLocked;
     BoardProfile unknownPal;
     unknownPal.region = Region::Pal;
     BoardProfile ntsc;
-    EXPECT_TRUE(resolveMode(RegionMode::Auto, &batmanEurope) == RegionMode::Hz60);
+    EXPECT_TRUE(resolveMode(RegionMode::Auto, &palOnNtsc) == RegionMode::Hz60);
     EXPECT_TRUE(resolveMode(RegionMode::Auto, &gimmick) == RegionMode::PalLocked);
     EXPECT_TRUE(resolveMode(RegionMode::Auto, &unknownPal) == RegionMode::PalLocked);
     EXPECT_TRUE(resolveMode(RegionMode::Auto, &ntsc) == RegionMode::Hz60);
