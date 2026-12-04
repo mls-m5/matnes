@@ -125,14 +125,45 @@ TEST_CASE("Vblank sets on 241:1 and clears on the pre-render line's dot 1 in bot
     }
 }
 
-TEST_CASE("NMI is the AND of PPUCTRL bit 7 and vblank, including enabling it inside vblank") {
+TEST_CASE("NMI is CTRL.7 AND vblank, from the second dot after the flag, including enabling it inside vblank") {
     Bench b(nrom());
-    b.runTo(NesPpu::vblankLine, 2);
-    EXPECT_TRUE(!b.ppu.nmiAsserted());
     b.ppu.writeRegister(0, 0x80);
+    b.runTo(NesPpu::vblankLine, 2); // Flag set by dot 241:1.
+    EXPECT_EQ((b.ppu.status() & 0x80), 0x80);
+    EXPECT_TRUE(!b.ppu.nmiAsserted());
+    b.dot();
+    EXPECT_TRUE(!b.ppu.nmiAsserted());
+    b.dot();                          // Two dots after the flag.
+    EXPECT_TRUE(b.ppu.nmiAsserted());
+    b.ppu.writeRegister(0, 0x00);
+    EXPECT_TRUE(!b.ppu.nmiAsserted());
+    b.ppu.writeRegister(0, 0x80);     // Enabling inside vblank asserts at once.
     EXPECT_TRUE(b.ppu.nmiAsserted());
     b.ppu.readRegister(2);
     EXPECT_TRUE(!b.ppu.nmiAsserted());
+}
+
+TEST_CASE("Reading PPUSTATUS just before 241:1 suppresses that frame's flag and NMI; inside the delay only the NMI") {
+    Bench early(nrom());
+    early.ppu.writeRegister(0, 0x80);
+    early.runTo(NesPpu::vblankLine, 1);
+    EXPECT_EQ((early.ppu.readRegister(2) & 0x80), 0);
+    for (int i = 0; i < 10; ++i) {
+        early.dot();
+        EXPECT_TRUE(!early.ppu.nmiAsserted());
+    }
+    EXPECT_EQ((early.ppu.status() & 0x80), 0);
+    early.runTo(0, 0);
+    early.runTo(NesPpu::vblankLine, 2);
+    EXPECT_EQ((early.ppu.status() & 0x80), 0x80); // The next frame is normal.
+
+    Bench late(nrom());
+    late.ppu.writeRegister(0, 0x80);
+    late.runTo(NesPpu::vblankLine, 3);
+    EXPECT_EQ((late.ppu.readRegister(2) & 0x80), 0x80); // Flag read back as set...
+    late.dot();
+    late.dot();
+    EXPECT_TRUE(!late.ppu.nmiAsserted());               // ...but no NMI.
 }
 
 TEST_CASE("CPU NMI handler counts every frame; frame length in CPU cycles follows the region") {

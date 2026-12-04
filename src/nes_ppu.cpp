@@ -13,6 +13,10 @@ constexpr uint8_t controlBackgroundTable = 0x10;
 constexpr uint8_t maskGrayscale = 0x01;
 constexpr uint8_t maskBackgroundLeft = 0x02;
 constexpr uint8_t maskBackground = 0x08;
+constexpr uint8_t maskSpritesLeft = 0x04;
+constexpr uint8_t maskSprites = 0x10;
+constexpr uint8_t statusSpriteZero = 0x40;
+constexpr uint8_t statusOverflow = 0x20;
 
 // Composite NTSC model (after Bisqwit's palette generator): each colour is a
 // square wave between two voltage levels in 12 phases; decode as YIQ.
@@ -52,6 +56,7 @@ const std::array<ScreenFrames::Pixel, 64> &nesRgbPalette() {
 void NesPpu::setTiming(const TimingProfile &timing) {
     _lines = timing.scanlines;
     _oddFrameSkip = timing.oddFrameSkip;
+    _pal = timing.region == Region::Pal;
     _scanline = _lines - 1;
     _dot = 0;
 }
@@ -119,7 +124,15 @@ void NesPpu::writeRegister(uint8_t index, uint8_t value) {
     case 1: _mask = value; break;
     case 2: break; // PPUSTATUS is read-only; only the latch is driven.
     case 3: _oamAddress = value; break;
-    case 4: _oam[_oamAddress++] = value; break;
+    case 4:
+        if ((renderingEnabled() && renderingLine()) || oamRefreshLine()) {
+            // OAM is busy (rendering, or the 2C07's forced refresh): the write is
+            // lost and only the high six address bits advance.
+            _oamAddress = static_cast<uint8_t>(_oamAddress + 4u);
+        } else {
+            _oam[_oamAddress++] = value;
+        }
+        break;
     case 5: _scroll = writeScroll(_scroll, value); break;
     case 6: _scroll = writeAddress(_scroll, value); break;
     default:
@@ -141,6 +154,9 @@ uint8_t NesPpu::readRegister(uint8_t index) {
     switch (index & 7u) {
     case 2:
         value = statusRead();
+        // Read just before 241:1 (the next dot sets the flag): this frame's
+        // flag and NMI are suppressed.
+        if (_scanline == vblankLine && _dot == 1) _suppressVblank = true;
         _status = static_cast<uint8_t>(_status & ~statusVblank);
         _scroll.w = false;
         break;
@@ -174,6 +190,57 @@ std::optional<uint8_t> NesPpu::peekRegister(uint8_t index) const {
 
 // ---- Raster -----------------------------------------------------------------
 
+bool NesPpu::oamRefreshLine() const {
+    // 2C07: OAM refresh is forced from 24 lines after vblank start (265..310),
+    // whether or not rendering is enabled.
+    return _pal && _scanline >= 265 && _scanline <= 310;
+}
+
+void NesPpu::evaluateSprites() {
+    const unsigned height = (_control & 0x20u) ? 16u : 8u;
+    const auto inRange = [&](uint8_t y) {
+        const int row = _scanline - y;
+        return row >= 0 && row < static_cast<int>(height);
+    };
+    _pendingCount = 0;
+    unsigned n = 0;
+    for (; n < 64 && _pendingCount < 8; ++n) {
+        const auto base = static_cast<std::size_t>(n * 4u);
+        if (!inRange(_oam[base])) continue;
+        _pending[_pendingCount++] = {_oam[base], _oam[base + 1], _oam[base + 2], _oam[base + 3], n == 0};
+    }
+    if (_pendingCount == 8) {
+        // Overflow search with the hardware's diagonal bug: m advances with n.
+        unsigned m = 0;
+        for (; n < 64; ++n) {
+            if (inRange(_oam[n * 4u + m])) {
+                _status = static_cast<uint8_t>(_status | statusOverflow);
+                break;
+            }
+            m = (m + 1u) & 3u;
+        }
+    }
+}
+
+void NesPpu::fetchSprite(unsigned slot) {
+    // Empty slots still fetch (tile $FF), so a mapper sees all eight fetches.
+    if (slot >= _pendingCount) {
+        readVram(spritePatternAddress(_control, 0xff, 0, 0));
+        readVram(static_cast<uint16_t>(spritePatternAddress(_control, 0xff, 0, 0) + 8u));
+        return;
+    }
+    const Pending &p = _pending[slot];
+    const auto row = static_cast<unsigned>(_scanline - p.y);
+    const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
+    uint8_t low = readVram(address);
+    uint8_t high = readVram(static_cast<uint16_t>(address + 8u));
+    if (p.attributes & 0x40u) {
+        low = reverseBits(low);
+        high = reverseBits(high);
+    }
+    _nextSprites[slot] = {p.x, p.attributes, low, high, p.zero};
+}
+
 void NesPpu::clockDot(Cartridge &cartridge) {
     if (!_cartridge) _cartridge = &cartridge;
     renderDot();
@@ -205,8 +272,12 @@ void NesPpu::fetchBackground() {
 
 void NesPpu::renderDot() {
     const bool preRender = _scanline == _lines - 1;
+    if (_status & statusVblank) ++_vblankAge;
     if (_scanline == vblankLine && _dot == 1) startVblank();
-    if (preRender && _dot == 1) _status = static_cast<uint8_t>(_status & 0x1fu); // Vblank, sprite 0, overflow.
+    if (preRender && _dot == 1) {
+        _status = static_cast<uint8_t>(_status & 0x1fu); // Vblank, sprite 0, overflow.
+        _spriteZeroHitDot.reset();
+    }
 
     if (renderingLine() && renderingEnabled()) {
         if ((_dot >= 2 && _dot <= 257) || (_dot >= 322 && _dot <= 337)) {
@@ -225,6 +296,27 @@ void NesPpu::renderDot() {
         }
         if (_dot == 337 || _dot == 339) readVram(static_cast<uint16_t>(0x2000u | (_scroll.v & 0x0fffu))); // Dummy.
         if (preRender && _dot >= 280 && _dot <= 304) _scroll.v = copyVertical(_scroll.v, _scroll.t);
+
+        // Sprites for the next line: evaluate (visible lines only; the
+        // pre-render line selects none, so line 0 never shows sprites), then
+        // one pattern fetch pair per slot on dots 257-320 with OAMADDR held at 0.
+        if (_dot == 257) {
+            if (preRender) {
+                _pendingCount = 0;
+            } else {
+                evaluateSprites();
+            }
+        }
+        if (_dot >= 257 && _dot <= 320) {
+            _oamAddress = 0;
+            if ((_dot - 257) % 8 == 7) fetchSprite(static_cast<unsigned>(_dot - 257) / 8u);
+        }
+        if (_dot == 321) {
+            _lineSprites = _nextSprites;
+            _lineSpriteCount = _pendingCount;
+        }
+    } else if (_dot == 321) {
+        _lineSpriteCount = 0; // Rendering off: nothing carried to the next line.
     }
     if (_scanline < visibleLines && _dot >= 1 && _dot <= 256) outputPixel();
 }
@@ -243,7 +335,35 @@ void NesPpu::outputPixel() {
             pixel = static_cast<uint8_t>(((_patternHigh & bit) ? 2u : 0u) | ((_patternLow & bit) ? 1u : 0u));
             palette = static_cast<uint8_t>(((_attributeHigh & bit) ? 2u : 0u) | ((_attributeLow & bit) ? 1u : 0u));
         }
-        colour = readPalette(pixel == 0 ? 0x3f00 : static_cast<uint16_t>(0x3f00u + palette * 4u + pixel));
+        // First opaque sprite in OAM order wins among sprites.
+        uint8_t spritePixel = 0, spritePalette = 0;
+        bool behind = false, zero = false;
+        if ((_mask & maskSprites) && (x >= 8 || (_mask & maskSpritesLeft))) {
+            for (std::size_t i = 0; i < _lineSpriteCount; ++i) {
+                const LineSprite &sprite = _lineSprites[i];
+                const int column = x - sprite.x;
+                if (column < 0 || column > 7) continue;
+                const unsigned bit = 7u - static_cast<unsigned>(column);
+                const auto value = static_cast<uint8_t>((((sprite.high >> bit) & 1u) << 1) | ((sprite.low >> bit) & 1u));
+                if (value == 0) continue;
+                spritePixel = value;
+                spritePalette = static_cast<uint8_t>(4u + (sprite.attributes & 3u));
+                behind = (sprite.attributes & 0x20u) != 0;
+                zero = sprite.zero;
+                break;
+            }
+        }
+        // Sprite 0 hit: opaque sprite-0 pixel over an opaque background pixel,
+        // never at x = 255; left clipping already removed clipped pixels.
+        if (zero && spritePixel != 0 && pixel != 0 && x != 255 && !(_status & statusSpriteZero)) {
+            _status = static_cast<uint8_t>(_status | statusSpriteZero);
+            _spriteZeroHitDot = static_cast<uint32_t>(_scanline * dotsPerLine + _dot);
+        }
+        if (spritePixel != 0 && (!behind || pixel == 0)) {
+            colour = readPalette(static_cast<uint16_t>(0x3f00u + spritePalette * 4u + spritePixel));
+        } else {
+            colour = readPalette(pixel == 0 ? 0x3f00 : static_cast<uint16_t>(0x3f00u + palette * 4u + pixel));
+        }
     }
     const auto offset = static_cast<std::size_t>(_scanline * ScreenFrames::width + x);
     _working[offset] = colour;
@@ -251,7 +371,11 @@ void NesPpu::outputPixel() {
 }
 
 void NesPpu::startVblank() {
-    _status = static_cast<uint8_t>(_status | statusVblank);
+    if (!_suppressVblank) {
+        _status = static_cast<uint8_t>(_status | statusVblank);
+        _vblankAge = 0;
+    }
+    _suppressVblank = false;
     // Publish exactly once per finished picture, from the PPU's own timing.
     _completed = _working;
     _frames.publish();
@@ -260,7 +384,11 @@ void NesPpu::startVblank() {
 void NesPpu::advance() {
     const bool preRender = _scanline == _lines - 1;
     // NTSC: with rendering on, odd frames skip the pre-render line's last dot.
-    if (preRender && _dot == 339 && _oddFrame && _oddFrameSkip && renderingEnabled()) {
+    // The decision samples PPUMASK one dot earlier, at 338 (ppu_vbl_nmi 10:
+    // 337 skips too soon, 339 too late); the skipped dot is 340.
+    if (preRender && _dot == 338) _skipDot = _oddFrame && _oddFrameSkip && renderingEnabled();
+    if (preRender && _dot == 339 && _skipDot) {
+        _skipDot = false;
         _dot = 340;
     }
     if (++_dot < dotsPerLine) return;

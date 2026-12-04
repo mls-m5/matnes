@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace matnes {
 // Palette RAM index for a PPU address in $3F00..3FFF: 32 bytes, where
@@ -84,8 +85,35 @@ constexpr uint8_t attributeQuadrant(uint8_t attribute, uint16_t v) {
 // Index: 6-bit PPU colour. Emphasis bits are not applied yet.
 const std::array<ScreenFrames::Pixel, 64> &nesRgbPalette();
 
+// One sprite selected for the next scanline (secondary OAM plus fetched row).
+struct LineSprite {
+    uint8_t x = 0;
+    uint8_t attributes = 0;
+    uint8_t low = 0;  // Pattern row, already horizontally flipped if requested.
+    uint8_t high = 0;
+    bool zero = false; // OAM sprite 0.
+};
+
+// Sprite pattern address for `row` (0..height-1, from the top of the sprite as
+// stored, before vertical flip) of an OAM entry.
+constexpr uint16_t spritePatternAddress(uint8_t control, uint8_t tile, uint8_t attributes, unsigned row) {
+    const bool tall = (control & 0x20u) != 0;
+    const unsigned height = tall ? 16u : 8u;
+    if (attributes & 0x80u) row = height - 1u - row; // Vertical flip.
+    if (!tall) return static_cast<uint16_t>(((control & 0x08u) ? 0x1000u : 0u) + tile * 16u + row);
+    const unsigned table = (tile & 1u) ? 0x1000u : 0u;
+    const unsigned top = tile & 0xfeu;
+    return static_cast<uint16_t>(table + (top + (row >= 8u ? 1u : 0u)) * 16u + (row & 7u));
+}
+constexpr uint8_t reverseBits(uint8_t value) {
+    value = static_cast<uint8_t>(((value & 0xf0u) >> 4) | ((value & 0x0fu) << 4));
+    value = static_cast<uint8_t>(((value & 0xccu) >> 2) | ((value & 0x33u) << 2));
+    return static_cast<uint8_t>(((value & 0xaau) >> 1) | ((value & 0x55u) << 1));
+}
+
 // The NES picture processing unit (2C02 NTSC / 2C07 PAL).
 // C1: memory and CPU registers. C2: raster clock, vblank/NMI, background.
+// C3: sprite evaluation, fetches, priority and sprite-0 hit.
 class NesPpu final : public IPpu {
 public:
     static constexpr int visibleLines = 240;
@@ -96,7 +124,13 @@ public:
     void attachCartridge(Cartridge &cartridge) override { _cartridge = &cartridge; }
     void setTiming(const TimingProfile &timing) override;
     void clockDot(Cartridge &cartridge) override;
-    bool nmiAsserted() const override { return (_status & 0x80u) && (_control & 0x80u); }
+    // NMI output = PPUCTRL.7 AND vblank, but only from the second dot after the
+    // flag is set; a $2002 read inside that window clears the flag first, so
+    // no NMI happens (nesdev "NMI" / ppu_vbl_nmi 05 and 06).
+    bool nmiAsserted() const override {
+        return (_status & 0x80u) && (_control & 0x80u) && _vblankAge >= nmiDelayDots;
+    }
+    static constexpr unsigned nmiDelayDots = 2;
     uint64_t frameNumber() const override { return _frames.number(); }
     void writeRegister(uint8_t index, uint8_t value) override;
     uint8_t readRegister(uint8_t index) override;
@@ -130,6 +164,10 @@ public:
     uint8_t ioLatch() const { return _ioLatch; }
 
     void setStatusForTest(uint8_t status) { _status = status; }
+    // Sprites the current scanline is drawing (evaluated on the line before).
+    std::span<const LineSprite> lineSprites() const { return {_lineSprites.data(), _lineSpriteCount}; }
+    // Dot (scanline * 341 + dot) of this frame's sprite-0 hit, if any.
+    std::optional<uint32_t> spriteZeroHitDot() const { return _spriteZeroHitDot; }
 
 private:
     uint8_t readVram(uint16_t address);
@@ -142,6 +180,9 @@ private:
     bool renderingLine() const { return _scanline < visibleLines || _scanline == _lines - 1; }
 
     void renderDot();
+    void evaluateSprites();
+    void fetchSprite(unsigned slot);
+    bool oamRefreshLine() const;
     void fetchBackground();
     void loadShifters();
     void outputPixel();
@@ -176,6 +217,22 @@ private:
     uint16_t _patternHigh = 0;
     uint16_t _attributeLow = 0;
     uint16_t _attributeHigh = 0;
+
+    // Sprite pipeline: evaluated during line N for N+1, fetched on dots 257-320.
+    struct Pending {
+        uint8_t y, tile, attributes, x;
+        bool zero;
+    };
+    std::array<Pending, 8> _pending{};
+    std::size_t _pendingCount = 0;
+    std::array<LineSprite, 8> _nextSprites{};
+    std::array<LineSprite, 8> _lineSprites{};
+    std::size_t _lineSpriteCount = 0;
+    std::optional<uint32_t> _spriteZeroHitDot;
+    bool _pal = false;
+    bool _skipDot = false;
+    unsigned _vblankAge = 0;       // Dots processed since the flag was set.
+    bool _suppressVblank = false;  // $2002 read one dot before the flag would set.
 
     IndexFrame _working{};
     IndexFrame _completed{};

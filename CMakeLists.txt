@@ -109,6 +109,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             timing
             ppu_registers
             ppu_render
+            ppu_sprites
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

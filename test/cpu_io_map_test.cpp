@@ -1,6 +1,7 @@
 #include "machine.h"
 #include "mls-unit-test/unittest.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -104,7 +105,7 @@ struct Rig {
                                             std::move(c));
     }
     bool runToEnd() {
-        for (unsigned cycle = 0; cycle < 400; ++cycle) {
+        for (unsigned cycle = 0; cycle < 1200; ++cycle) { // Includes a 513/514-cycle OAM DMA.
             if (machine->cpu().PC() == endLoop && machine->instructionTrace()) return true;
             machine->tickCpuCycle();
         }
@@ -118,8 +119,18 @@ TEST_SUIT_BEGIN(CpuIoMap)
 TEST_CASE("CPU accesses reach exactly one owner per address and direction") {
     Rig rig;
     ASSERT_TRUE(rig.runToEnd());
-    EXPECT_TRUE((rig.ppu->writes == std::vector<PortWrite>{{0, 0x80}, {7, 0x07}})); // $2008 is PPUCTRL.
-    EXPECT_TRUE((rig.ppu->reads == std::vector<uint8_t>{2}));
+    // $2008 is PPUCTRL, $3FFF register 7; then OAM DMA from page $2A writes $2004 256 times.
+    ASSERT_TRUE(rig.ppu->writes.size() == 258u);
+    EXPECT_TRUE((rig.ppu->writes[0] == PortWrite{0, 0x80}));
+    EXPECT_TRUE((rig.ppu->writes[1] == PortWrite{7, 0x07}));
+    EXPECT_TRUE(std::all_of(rig.ppu->writes.begin() + 2, rig.ppu->writes.end(),
+                            [](const PortWrite &w) { return w.address == 4; }));
+    EXPECT_EQ(rig.machine->oamDmaTransfers(), 1u);
+    // LDA $2002, then the DMA's 256 gets from $2A00..2AFF (PPU registers, mirrored).
+    ASSERT_TRUE(rig.ppu->reads.size() == 257u);
+    EXPECT_EQ(rig.ppu->reads[0], 2);
+    EXPECT_EQ(rig.ppu->reads[1], 0);
+    EXPECT_EQ(rig.ppu->reads[256], 7);
     EXPECT_TRUE((rig.pads->reads == std::vector<unsigned>{1, 0}));
     EXPECT_TRUE((rig.pads->strobes == std::vector<uint8_t>{0x2a}));
     EXPECT_EQ(rig.apu->statusReads, 1u); // Only $4015; the $4017 read never reached the APU.

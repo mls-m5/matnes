@@ -56,12 +56,43 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();
 }
 
+// OAM DMA ($4014): one halt cycle, one more if the first transfer cycle would
+// be a "put" (odd) cycle, then 256 get/put pairs through the real CPU bus
+// into $2004. 513 or 514 CPU cycles; the CPU only holds meanwhile.
+void Machine::oamDmaCycle() {
+    const bool getCycle = (_clocks.cpuCycles & 1u) == 0;
+    switch (_dma.phase) {
+    case DmaPhase::Halt:
+        _dma.phase = getCycle ? DmaPhase::Align : DmaPhase::Get; // Next cycle has the other parity.
+        break;
+    case DmaPhase::Align: _dma.phase = DmaPhase::Get; break;
+    case DmaPhase::Get:
+        _dma.latch = _cpu.ramBig(static_cast<uint16_t>((_dma.page << 8) | _dma.index));
+        _dma.phase = DmaPhase::Put;
+        break;
+    case DmaPhase::Put:
+        _cpu.store(0x2004, _dma.latch);
+        _dma.phase = ++_dma.index == 256 ? DmaPhase::Idle : DmaPhase::Get;
+        if (_dma.phase == DmaPhase::Idle) ++_dma.transfers;
+        break;
+    case DmaPhase::Idle: break;
+    }
+}
+
 void Machine::tickCpuCycle() {
-    if (_stallRemaining != 0) {
+    if (_dma.phase != DmaPhase::Idle) {
+        _cpu.holdCycle();
+        oamDmaCycle();
+    } else if (_stallRemaining != 0) {
         _cpu.holdCycle();
         --_stallRemaining;
     } else {
         _cpu.tick();
+        if (_oamDma.requested) {
+            // The $4014 write was this cycle; the transfer starts on the next.
+            _oamDma.requested = false;
+            _dma = {DmaPhase::Halt, *_oamDma.page, 0, 0, _dma.transfers};
+        }
     }
     ++_clocks.cpuCycles;
     _cartridge->clockCpu();
