@@ -13,6 +13,7 @@ add_library(matnes_core STATIC
     src/mapper69.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
+    src/nes_ppu.cpp
     src/screen_frames.cpp
     src/diagnostics.cpp
     src/assembler.cpp
@@ -104,6 +105,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             board_profile
             nes2_header
             timing
+            ppu_registers
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

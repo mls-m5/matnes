@@ -11,6 +11,8 @@ namespace matnes {
 class IPpu {
 public:
     virtual ~IPpu() = default;
+    // Called once by Machine; register accesses to PPU memory go through it.
+    virtual void attachCartridge(Cartridge &) {}
     virtual void clockDot(Cartridge &cartridge) = 0;
     virtual bool nmiAsserted() const = 0;
     virtual uint64_t frameNumber() const = 0;
