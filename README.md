@@ -20,7 +20,7 @@ ES 3) is built too.
 ## Playing
 
 ```sh
-build/matnes GAME.nes
+build/matnes GAME.nes                 # or GAME.zip; PACK.zip/ENTRY.nes for one of several, see docs/rom-files.md
 build/matnes --console [ROM-DIR...]   # fullscreen ROM list for a TV (Raspberry Pi), see docs/raspberry-pi.md
 ```
 
@@ -53,7 +53,7 @@ but everything the game itself sees (sprite overflow, sprite-0 hit) is as on
 the hardware. Games that hide sprites on purpose with the limit need it on.
 
 The web version has the same keys and controller support (Gamepad API). Drop a
-`.nes` file on the page to play it. Opened ROMs are kept in the browser
+`.nes` or `.zip` file on the page to play it. Opened ROMs are kept in the browser
 (IndexedDB) under "Your ROMs" and are never uploaded. Everything else (our own
 programs, save slots, rewind, recordings, button settings, picture rate,
 run-ahead, the sprite limit and the debugger) is in the menu (`Esc`).

@@ -7,6 +7,8 @@
 #include "emulator_session.h"
 #include "matnes_version.h"
 #include "recording.h"
+#include "rom_file.h"
+#include "zip_reader.h"
 #include "screen_renderer.h"
 #include "web_demo_rom.h" // Generated: the embedded demo program's assembly source.
 
@@ -205,6 +207,40 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
     }
     return 1;
 }
+
+// Zipped ROMs (rom_file.h, shared with the native tools). matnes_zip_entries:
+// the .nes entries of a zip, one per line ("" for a plain .nes), or null with
+// matnes_error() for a damaged or unsupported archive.
+EMSCRIPTEN_KEEPALIVE const char *matnes_zip_entries(const char *data, unsigned size) {
+    static std::string text;
+    text.clear();
+    error.clear();
+    const std::string_view bytes(data, size);
+    if (!matnes::zip::looksLikeZip(bytes)) return text.c_str();
+    try {
+        for (const auto &name : matnes::romfile::nesEntries(bytes)) text += name + "\n";
+        return text.c_str();
+    } catch (const std::exception &e) {
+        error = e.what();
+        return nullptr;
+    }
+}
+
+// The .nes bytes of a file (plain, or the named/only entry of a zip). Returns
+// their address (size: matnes_unpacked_size) or 0 with matnes_error().
+static std::string unpacked; // Kept until the next unpack.
+EMSCRIPTEN_KEEPALIVE const char *matnes_unpack_rom(const char *data, unsigned size, const char *name, const char *entry) {
+    error.clear();
+    try {
+        unpacked = matnes::romfile::unpack(std::string(data, size), name ? name : "the file", entry ? entry : "").bytes;
+        return unpacked.data();
+    } catch (const std::exception &e) {
+        error = e.what();
+        unpacked.clear();
+        return nullptr;
+    }
+}
+EMSCRIPTEN_KEEPALIVE unsigned matnes_unpacked_size() { return static_cast<unsigned>(unpacked.size()); }
 
 // PRG+CHR CRC32 of a .nes file (per-game settings), or -1 if it does not parse.
 EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {

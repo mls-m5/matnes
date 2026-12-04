@@ -1,8 +1,9 @@
 // Web UI check in a real (headless) Chromium: the simple page, the menu
 // drawer, an unsupported-mapper message, a dropped ROM, "Your ROMs" kept over a
-// reload (IndexedDB) and removed again, and the phone layout. Screenshots go to
+// reload (IndexedDB) and removed again, zipped ROMs (single game, and the
+// chooser for several), and the phone layout. Screenshots go to
 // OUT_DIR. No game ROM is needed: SMOKE is the CC0 web/examples/ram-smoke.nes and
-// the mapper-1 file is a generated empty header.
+// the mapper-5 file is a generated empty header.
 //
 //   node tools/web-browser-check.cjs build/wasm/site build/screenshots web/examples/ram-smoke.nes
 //
@@ -18,8 +19,26 @@ if (!root || !out || !smoke) {
 }
 fs.mkdirSync(out, {recursive: true});
 const types = {'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.ttf':'font/ttf'};
-// A valid iNES header with mapper 1 (like Mega Man 2), 128 KiB PRG, CHR-RAM.
-const mmc1 = Buffer.alloc(16 + 131072); Buffer.from('NES\x1a').copy(mmc1); mmc1[4] = 8; mmc1[5] = 0; mmc1[6] = 0x10;
+// A valid iNES header with mapper 5 (MMC5, not implemented), 128 KiB PRG, CHR-RAM.
+const mmc5 = Buffer.alloc(16 + 131072); Buffer.from('NES\x1a').copy(mmc5); mmc5[4] = 8; mmc5[5] = 0; mmc5[6] = 0x50;
+// Zips written here with Node's zlib (real deflate), CRC-32 by table.
+const zlib = require('zlib');
+const crcTable = Array.from({length: 256}, (_, n) => { let c = n; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function makeZip(items) { // [{name, data: Buffer}] -> deflated zip
+  const parts = [], central = []; let offset = 0;
+  for (const {name, data} of items) {
+    const packed = zlib.deflateRawSync(data), fileName = Buffer.from(name), crc = crc32(data);
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(fileName.length, 26);
+    const head = Buffer.alloc(46); head.writeUInt32LE(0x02014b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(20, 6); head.writeUInt16LE(8, 10);
+    head.writeUInt32LE(crc, 16); head.writeUInt32LE(packed.length, 20); head.writeUInt32LE(data.length, 24); head.writeUInt16LE(fileName.length, 28); head.writeUInt32LE(offset, 42);
+    parts.push(local, fileName, packed); central.push(head, fileName); offset += 30 + fileName.length + packed.length;
+  }
+  const dir = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(items.length, 8); end.writeUInt16LE(items.length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, dir, end]);
+}
 const fail = (m) => { console.log('FAIL ' + m); process.exitCode = 1; };
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]); const p = path.join(root, u === '/' ? 'index.html' : u);
@@ -40,11 +59,11 @@ const server = http.createServer((q, r) => {
   await page.screenshot({path: `${out}/desktop-menu.png`});
   await page.click('#menu-close');
   // Unsupported mapper
-  await page.setInputFiles('#rom', {name: 'Mega Man 2.nes', mimeType: 'application/octet-stream', buffer: mmc1});
+  await page.setInputFiles('#rom', {name: 'Mapper Five.nes', mimeType: 'application/octet-stream', buffer: mmc5});
   await page.waitForTimeout(800);
   const errorText = await page.textContent('#load-error-text');
   console.log('error box:', await page.isVisible('#load-error'), errorText);
-  if (!/mapper 1 \(MMC1\)/.test(errorText)) fail('no MMC1 message');
+  if (!/mapper 5 \(MMC5\)/.test(errorText)) fail('no MMC5 message');
   await page.screenshot({path: `${out}/desktop-unsupported.png`});
   await page.click('#load-error-close');
   // Drop a working ROM.
@@ -56,18 +75,41 @@ const server = http.createServer((q, r) => {
   }, bytes);
   await page.waitForTimeout(1000);
   console.log('status after drop:', await page.textContent('#status'), '| error hidden:', await page.isHidden('#load-error'));
+  // A zip with one game starts at once; one with two shows the chooser.
+  const smokeBytes = fs.readFileSync(smoke);
+  const otherRom = Buffer.from(smokeBytes); otherRom[otherRom.length - 1] ^= 0xff; // Same game, other CRC.
+  await page.setInputFiles('#rom', {name: 'Smoke.zip', mimeType: 'application/zip', buffer: makeZip([{name: 'Smoke.nes', data: smokeBytes}])});
+  await page.waitForTimeout(800);
+  console.log('status after single zip:', await page.textContent('#status'));
+  if (!/Playing Smoke\.zip/.test(await page.textContent('#status'))) fail('single-game zip did not start');
+  await page.setInputFiles('#rom', {name: 'Two.zip', mimeType: 'application/zip',
+    buffer: makeZip([{name: 'games/First.nes', data: smokeBytes}, {name: 'games/Second.nes', data: otherRom}])});
+  await page.waitForTimeout(500);
+  const choices = await page.$$eval('#zip-choice-list button', b => b.map(x => x.textContent));
+  console.log('zip chooser:', await page.isVisible('#zip-choice'), choices);
+  if (choices.join() !== 'First,Second') fail('zip chooser lists the wrong games');
+  await page.screenshot({path: `${out}/desktop-zip-choice.png`});
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  if (await page.isVisible('#zip-choice') || !/No game chosen/.test(await page.textContent('#status'))) fail('Esc did not cancel the chooser');
+  await page.setInputFiles('#rom', {name: 'Two.zip', mimeType: 'application/zip',
+    buffer: makeZip([{name: 'games/First.nes', data: smokeBytes}, {name: 'games/Second.nes', data: otherRom}])});
+  await page.waitForTimeout(500);
+  await page.click('#zip-choice-list button:has-text("Second")'); await page.waitForTimeout(800);
+  console.log('status after choice:', await page.textContent('#status'));
+  if (!/Playing Two\.zip: Second\.nes/.test(await page.textContent('#status'))) fail('chosen zip entry did not start');
   // Persistence over a reload
   await page.reload(); await page.waitForTimeout(3000);
   const names = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('stored after reload:', names);
-  if (names.length !== 2) fail('expected 2 stored ROMs');
+  // Smoke (the dropped .nes and Smoke.zip share one CRC: kept once, newest name), Two.zip: Second, Mapper Five.
+  if (names.length !== 3 || !names.includes('Two.zip: Second')) fail('expected 3 stored ROMs');
   await page.screenshot({path: `${out}/desktop-roms.png`, fullPage: true});
-  await page.click('#rom-list li:nth-child(1) .play'); await page.waitForTimeout(800);
+  await page.click('#rom-list li:has-text("Smoke") .play'); await page.waitForTimeout(800);
   console.log('status after stored play:', await page.textContent('#status'));
-  await page.click('#rom-list li:has-text("Mega Man") .remove'); await page.waitForTimeout(500);
+  await page.click('#rom-list li:has-text("Mapper Five") .remove'); await page.waitForTimeout(500);
   const after = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('after remove:', after);
-  if (after.length !== 1) fail('remove did not work');
+  if (after.length !== 2) fail('remove did not work');
   // Phone
   const phone = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
   const p2 = await phone.newPage();

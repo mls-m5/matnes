@@ -90,6 +90,11 @@ fit only a handful). Files whose mapper is not implemented yet are kept too,
 so they work once the mapper exists. Nothing is ever uploaded. If IndexedDB is
 unavailable (some private modes) the list is simply hidden.
 
+**Zipped ROMs.** The drop zone and file chooser take `.nes` and `.zip`. A zip
+with several games shows a chooser over the screen (Esc or Cancel keeps the
+running game); the unpacked `.nes` is stored under its CRC with the zip's
+name. See [ROM files](rom-files.md).
+
 **Load errors.** A ROM that does not start shows a box over the screen with
 the reason, for example "Could not start Mega Man 2.nes: Unsupported mapper 1
 (MMC1); ...", and the machine stays stopped instead of falling back to the
