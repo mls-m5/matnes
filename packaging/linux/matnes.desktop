@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=matnes
+GenericName=NES emulator
+Comment=Play NES games from a ROM list (keyboard or controller)
+Exec=matnes --console
+Icon=applications-games
+Terminal=false
+Categories=Game;Emulator;
+Keywords=NES;Nintendo;emulator;Famicom;

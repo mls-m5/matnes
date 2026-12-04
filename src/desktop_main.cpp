@@ -395,6 +395,7 @@ std::filesystem::path configFile(const char *name) {
     if (const char *dir = std::getenv("MATNES_CONFIG_DIR")) return std::filesystem::path(dir) / name;
     if (const char *xdg = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(xdg) / "matnes" / name;
     if (const char *home = std::getenv("HOME")) return std::filesystem::path(home) / ".config/matnes" / name;
+    if (const char *appData = std::getenv("APPDATA")) return std::filesystem::path(appData) / "matnes" / name; // Windows.
     return name;
 }
 std::filesystem::path choicesPath() { return configFile("region-choices.txt"); }
@@ -603,6 +604,11 @@ int run(const Options &options) {
     };
     if (options.rom) loadGame(*options.rom, true);
 
+#ifdef _WIN32
+    // Windows has no system OpenGL ES: SDL uses ANGLE's EGL, the same
+    // libGLESv2 the renderer is linked against.
+    SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+#endif
     const Sdl sdl;
     // PI2: OpenGL ES 3.0 where available, otherwise ES 2.0 (Pi Zero 2 W, older
     // drivers). MATNES_GLES=2 forces ES 2.0, e.g. to test that path.
@@ -898,7 +904,17 @@ int run(const Options &options) {
     std::string launcherMessage;
     if (options.console) {
         std::vector<std::filesystem::path> directories(options.romDirectories.begin(), options.romDirectories.end());
-        if (directories.empty()) directories = matnes::launcher::defaultDirectories();
+        if (directories.empty()) {
+            // A release package keeps Rostbit and the TROMs in share/matnes/roms next to bin/.
+            std::filesystem::path bundled;
+            if (char *base = SDL_GetBasePath()) {
+                bundled = std::filesystem::path(base) / ".." / "share" / "matnes" / "roms";
+                SDL_free(base);
+                std::error_code error;
+                if (!std::filesystem::is_directory(bundled, error)) bundled.clear();
+            }
+            directories = matnes::launcher::defaultDirectories(bundled.lexically_normal());
+        }
         launcher.emplace(directories, true);
         inLauncher = !session.loaded();
         if (!options.launcherSnapshot && !options.exitAfter) toggleFullscreen();

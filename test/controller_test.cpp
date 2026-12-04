@@ -119,4 +119,11 @@ TEST_CASE("TROM controller: a recorded button sequence gives the same RAM and pi
     }
 }
 
+TEST_CASE("Power-on: reads before any strobe give eight 0s, then 1s (cpu_exec_space_apu runs code from $4016)") {
+    StandardControllers pads;
+    for (int i = 0; i < 8; ++i) EXPECT_EQ(static_cast<int>(pads.read(0)), 0);
+    EXPECT_EQ(static_cast<int>(pads.read(0)), 1);
+    EXPECT_EQ(static_cast<int>(pads.read(1)), 0);
+}
+
 TEST_SUIT_END

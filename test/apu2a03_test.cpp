@@ -391,4 +391,26 @@ TEST_CASE("TROM apu detects an APU without length counters or frame IRQ") {
     EXPECT_TRUE(result.text.find("Failed") != std::string::npos);
 }
 
+TEST_CASE("Reset button: $4015 cleared, frame IRQ cleared, the last $4017 value written again") {
+    Apu2A03 apu(Region::Ntsc);
+    apu.writeRegister(0x4015, 0x0f);
+    apu.writeRegister(0x4003, 0x08); // Pulse 1 length loaded.
+    apu.writeRegister(0x4017, 0x80); // Five-step mode, IRQ allowed.
+    for (int i = 0; i < 10; ++i) apu.clockCpu();
+    EXPECT_TRUE((apu.peekStatus() & 0x01u) != 0);
+    apu.writeRegister(0x4017, 0x00); // Four-step: the frame IRQ comes.
+    for (int i = 0; i < 30000; ++i) apu.clockCpu();
+    EXPECT_TRUE(apu.frameIrqFlag());
+    apu.writeRegister(0x4003, 0x08);
+    apu.reset();
+    EXPECT_TRUE(!apu.frameIrqFlag());
+    EXPECT_EQ((apu.peekStatus() & 0x1fu), 0u);
+    // $00 written again: four-step mode with IRQs, so the flag returns
+    // after a full sequence (not before).
+    for (int i = 0; i < 29000; ++i) apu.clockCpu();
+    EXPECT_TRUE(!apu.frameIrqFlag());
+    for (int i = 0; i < 1000; ++i) apu.clockCpu();
+    EXPECT_TRUE(apu.frameIrqFlag());
+}
+
 TEST_SUIT_END
