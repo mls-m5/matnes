@@ -27,6 +27,8 @@ std::unique_ptr<matnes::ScreenRenderer> renderer;
 const matnes::ScreenFrames *rendererSource = nullptr;
 unsigned generation = 0;         // Bumped on every load/unload.
 unsigned rendererGeneration = ~0u;
+bool integerScale = true;
+bool spriteLimit = false; // Web default: all sprites drawn (drawing only).
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
 int screenWidth = 0;
 int screenHeight = 0;
@@ -66,6 +68,7 @@ const char *draw() {
             rendererSource = source;
             rendererGeneration = generation;
         }
+        renderer->setIntegerScale(integerScale);
         renderer->draw(screenWidth, screenHeight);
         return nullptr;
     } catch (const std::exception &e) {
@@ -148,6 +151,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
         error = "Invalid region choice";
         return 0;
     }
+    session.setSpriteLimit(spriteLimit);
     if (!session.load({reinterpret_cast<const uint8_t *>(data), size}, regionMode(choice))) {
         error = session.error();
         return 0;
@@ -165,6 +169,36 @@ EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
     }
 }
 
+// Explicit board profile (board: 0 NROM, 1 FME-7; region: 0 NTSC, 1 PAL) for
+// dumps the profile table cannot identify, e.g. own FME-7 programs.
+EMSCRIPTEN_KEEPALIVE int matnes_load_explicit(const char *data, unsigned size, unsigned board, unsigned region) {
+    ++generation;
+    error.clear();
+    session.unload();
+    if (!data || size < 16 || size > maxRomSize || board > 1 || region > 1) {
+        error = "Invalid ROM size, board or region";
+        return 0;
+    }
+    try {
+        std::istringstream input(std::string(data, size), std::ios::binary);
+        matnes::ExplicitProfile profile{board == 1 ? matnes::BoardType::Fme7 : matnes::BoardType::Nrom,
+                                        region == 1 ? matnes::Region::Pal : matnes::Region::Ntsc, std::nullopt,
+                                        std::nullopt};
+        if (session.load(matnes::cartrige::loadRom(input), profile)) return 1;
+        error = session.error();
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    return 0;
+}
+
+// Side-effect-free CPU view of any address (-1 where nothing answers).
+EMSCRIPTEN_KEEPALIVE int matnes_peek(unsigned address) {
+    if (!session.loaded() || address > 0xffff) return -1;
+    const auto value = session.machine()->peek(static_cast<uint16_t>(address));
+    return value ? *value : -1;
+}
+
 // WEBBDEMO: the embedded own program (CC0), assembled here at start.
 EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     ++generation;
@@ -172,6 +206,7 @@ EMSCRIPTEN_KEEPALIVE int matnes_load_demo(unsigned choice) {
     session.unload();
     try {
         std::istringstream source(matnes::webDemoSource);
+        session.setSpriteLimit(spriteLimit);
         if (session.load(matnes::assembleNrom(source), regionMode(choice))) return 1;
         error = session.error();
     } catch (const std::exception &e) {
@@ -220,6 +255,17 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
     return sum;
 }
 EMSCRIPTEN_KEEPALIVE const char *matnes_version() { return matnes::version; }
+EMSCRIPTEN_KEEPALIVE const char *matnes_build_type() { return matnes::buildType; }
+EMSCRIPTEN_KEEPALIVE void matnes_set_integer_scale(int integer) { integerScale = integer != 0; }
+// 1 = hardware 8 sprites per line, 0 = all sprites (drawing only; CPU-visible
+// behaviour is always the hardware's). Kept for later loads too.
+EMSCRIPTEN_KEEPALIVE void matnes_set_sprite_limit(int hardware) {
+    spriteLimit = hardware != 0;
+    session.setSpriteLimit(spriteLimit);
+}
+EMSCRIPTEN_KEEPALIVE int matnes_sprite_limit() { return session.spriteLimit() ? 1 : 0; }
+// LAT: run-ahead 0..2 pictures (kept across loads).
+EMSCRIPTEN_KEEPALIVE void matnes_set_run_ahead(int pictures) { session.setRunAhead(pictures); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }

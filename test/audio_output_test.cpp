@@ -70,23 +70,33 @@ TEST_CASE("Ring buffer counts overflow and underflow and pads with the last samp
 
 TEST_CASE("Speed follower nudges the output rate by at most 0.5 percent") {
     PcmGenerator pcm(ntscCpuHz, 48000, 1 << 17);
-    pcm.setBacklog(0, 2400);            // Device starving: produce more.
-    EXPECT_TRUE(near(pcm.rateAdjust(), 1.005, 1e-9));
-    pcm.setBacklog(100000, 2400);       // Far too much queued: produce less.
-    EXPECT_TRUE(near(pcm.rateAdjust(), 0.995, 1e-9));
-    pcm.setBacklog(2400, 2400);
-    EXPECT_TRUE(near(pcm.rateAdjust(), 1.0, 1e-9));
-    pcm.setBacklog(0, 2400);
+    // The follower is low-pass filtered (one call moves it 5 % of the way),
+    // so repeat a report until it settles; it never leaves +-0.5 %.
+    const auto settle = [&pcm](std::size_t queued) {
+        for (int i = 0; i < 400; ++i) {
+            pcm.setBacklog(queued, 2400);
+            EXPECT_TRUE(pcm.rateAdjust() >= 0.995 - 1e-12 && pcm.rateAdjust() <= 1.005 + 1e-12);
+        }
+    };
+    pcm.setBacklog(0, 2400);            // One report moves only part of the way.
+    EXPECT_TRUE(pcm.rateAdjust() > 1.0 && pcm.rateAdjust() < 1.001);
+    settle(0);                          // Device starving: produce more.
+    EXPECT_TRUE(near(pcm.rateAdjust(), 1.005, 1e-6));
+    settle(100000);                     // Far too much queued: produce less.
+    EXPECT_TRUE(near(pcm.rateAdjust(), 0.995, 1e-6));
+    settle(2400);
+    EXPECT_TRUE(near(pcm.rateAdjust(), 1.0, 1e-6));
+    settle(0);
     const auto cycles = static_cast<uint64_t>(ntscCpuHz);
     for (uint64_t i = 0; i < cycles; ++i) pcm.onCpuCycle(0.0f);
     EXPECT_TRUE(near(static_cast<double>(pcm.samplesProduced()), 48240, 1));
 }
 
 TEST_CASE("Session produces audible PCM from the APU TROM and empties the queue on pause") {
-    std::ifstream source(MATNES_TROM_APU);
     EmulatorSession session;
     session.setAudioRate(48000);
-    ASSERT_TRUE(session.load(assembleNrom(source)));
+    // assembleFile: apu.asm includes ../lib/trom.asm and font.chr.
+    ASSERT_TRUE(session.load(buildNromAssembly(assembleFile(MATNES_TROM_APU))));
     std::vector<float> drained(4096);
     std::size_t total = 0;
     float peak = 0;
@@ -108,6 +118,46 @@ TEST_CASE("Session produces audible PCM from the APU TROM and empties the queue 
     EXPECT_TRUE(session.audioAvailable() > 0);
     session.setPaused(true);
     EXPECT_EQ(session.audioAvailable(), 0u);
+}
+
+TEST_CASE("Display frame-time jitter does not reach the pitch (PAL locked and 60 Hz)") {
+    // Regression: the locked audio speed followed the pacer's jittery display
+    // estimate, so +-2 ms frame jitter bent every note by up to a whole tone.
+    for (const auto mode : {RegionMode::PalLocked, RegionMode::Hz60}) {
+        EmulatorSession session;
+        session.setAudioRate(48000);
+        ASSERT_TRUE(session.load(buildNromAssembly(assembleFile(MATNES_TROM_APU)), mode));
+        uint32_t seed = 12345;
+        const auto jitter = [&seed] {
+            seed = seed * 1664525u + 1013904223u;
+            return (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.004; // +-2 ms.
+        };
+        double now = 0.0;
+        double queued = 2400.0;
+        double low = 10.0, high = 0.0, previous = 0.0, largestStep = 0.0;
+        std::vector<float> samples;
+        for (int picture = 0; picture < 900; ++picture) {
+            const double interval = 1.0 / 60.0 + jitter();
+            now += interval;
+            queued = std::max(0.0, queued - interval * 48000.0);
+            session.advance(now);
+            session.setAudioBacklog(static_cast<std::size_t>(queued) + session.audioAvailable(), 2400);
+            samples.resize(session.audioAvailable());
+            session.readAudio(samples);
+            queued += static_cast<double>(samples.size());
+            const double pitch = session.audio()->speed() / session.audio()->rateAdjust();
+            if (picture >= 600) { // After the slow display average has settled.
+                low = std::min(low, pitch);
+                high = std::max(high, pitch);
+                if (previous > 0.0) largestStep = std::max(largestStep, std::abs(pitch / previous - 1.0));
+            }
+            previous = pitch;
+        }
+        const double cents = 1200.0 * std::log2(high / low);
+        EXPECT_LT(cents, 12.0);
+        EXPECT_LT(largestStep, 0.0005); // Under 1 cent between pictures.
+        if (mode == RegionMode::PalLocked) EXPECT_TRUE(near(low, 60.0 / 50.007, 0.01)); // Display / PAL rate.
+    }
 }
 
 TEST_SUIT_END

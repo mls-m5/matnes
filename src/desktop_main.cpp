@@ -1,11 +1,14 @@
 #include "debug_view.h"
 #include "emulator_session.h"
+#include "frontend_menu.h"
+#include "input_config.h"
 #include "matnes_version.h"
 #include "nes_ppu.h"
 #include "screen_renderer.h"
 
 #include <SDL.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -25,8 +28,17 @@
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
 // Without a ROM the window shows the scrolling screen test pattern.
-// Keys: arrows, X = A, Z = B, Right Shift/Backspace = Select, Enter = Start,
-// P = pause, R = reset, Escape = quit. The first SDL game controller also works.
+// Keys (player 1 defaults, rebindable in the menu): W/A/S/D or arrows, K = A,
+// J = B, Backspace/Right Shift = Select, Enter = Start; player 2 on the keypad.
+// Escape opens the pause menu (buttons, mode, slots, fullscreen, scaling,
+// version); on a controller Select+Start or Guide. P = pause, R = reset,
+// F or Alt+Enter = fullscreen (mouse pointer hidden), L = sprite limit
+// (off by default: all sprites drawn; --sprite-limit on|off, per game).
+// Latency (LAT): input is read just before each picture, at most one picture
+// is queued (glFinish after the swap), run-ahead 0-2 (menu, --run-ahead) and a
+// 25 ms audio mode; the menu shows the measured input-to-screen time. Every USB
+// controller works: known ones with SDL's standard layout, others through raw
+// joystick bindings; the first two go to players 1 and 2, with hotplug.
 // Debugger (DBG2): F1 opens/closes the debug window; F2 pause/continue,
 // F3 one instruction, F4 one picture. RAM search: F6 new search, F7 increased,
 // F8 decreased, F10 unchanged, Shift+F10 changed; F11 locks the candidates
@@ -54,25 +66,30 @@ void setAttribute(SDL_GLattr attribute, int value) {
     if (SDL_GL_SetAttribute(attribute, value) != 0) throw std::runtime_error(SDL_GetError());
 }
 
-uint8_t keyButton(SDL_Keycode key) {
-    using namespace matnes::button;
-    switch (key) {
-    case SDLK_x: return a;
-    case SDLK_z: return b;
-    case SDLK_RSHIFT:
-    case SDLK_BACKSPACE: return matnes::button::select;
-    case SDLK_RETURN: return start;
-    case SDLK_UP: return up;
-    case SDLK_DOWN: return down;
-    case SDLK_LEFT: return left;
-    case SDLK_RIGHT: return right;
-    default: return 0;
+// ---- Input: keyboard and controllers -> NES button masks ----------------
+
+uint8_t keyboardButtons(const matnes::input::PlayerBindings &player) {
+    const Uint8 *state = SDL_GetKeyboardState(nullptr);
+    uint8_t mask = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        for (const int32_t key : {player.keys[i], player.altKeys[i]}) {
+            if (key == 0) continue;
+            const SDL_Scancode code = SDL_GetScancodeFromKey(static_cast<SDL_Keycode>(key));
+            if (code != SDL_SCANCODE_UNKNOWN && state[code]) mask = static_cast<uint8_t>(mask | (1u << i));
+        }
     }
+    return mask;
 }
 
-uint8_t padButtons(SDL_GameController *pad) {
+// One connected controller: a known game controller or a raw joystick.
+struct Controller {
+    SDL_GameController *game = nullptr;
+    SDL_Joystick *joystick = nullptr;
+    SDL_JoystickID id = -1;
+};
+
+uint8_t standardButtons(SDL_GameController *pad) {
     using namespace matnes::button;
-    if (!pad) return 0;
     uint8_t mask = 0;
     const auto held = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad, b) != 0; };
     const auto axis = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(pad, a); };
@@ -84,6 +101,35 @@ uint8_t padButtons(SDL_GameController *pad) {
     if (held(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || axis(SDL_CONTROLLER_AXIS_LEFTY) > 16000) mask |= down;
     if (held(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || axis(SDL_CONTROLLER_AXIS_LEFTX) < -16000) mask |= left;
     if (held(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || axis(SDL_CONTROLLER_AXIS_LEFTX) > 16000) mask |= right;
+    return mask;
+}
+
+bool padInputHeld(SDL_Joystick *joystick, const matnes::input::PadInput &input) {
+    using K = matnes::input::PadInput::Kind;
+    switch (input.kind) {
+    case K::Button: return SDL_JoystickGetButton(joystick, input.index) != 0;
+    case K::Hat: return (SDL_JoystickGetHat(joystick, input.index) & input.value) != 0;
+    case K::AxisPlus: return SDL_JoystickGetAxis(joystick, input.index) > 16000;
+    case K::AxisMinus: return SDL_JoystickGetAxis(joystick, input.index) < -16000;
+    default: return false;
+    }
+}
+
+uint8_t controllerButtons(const Controller &controller, const matnes::input::PlayerBindings &player) {
+    if (controller.game && !player.padCustom) return standardButtons(controller.game);
+    uint8_t mask = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        if (padInputHeld(controller.joystick, player.pad[i])) mask = static_cast<uint8_t>(mask | (1u << i));
+    }
+    // Unknown joysticks without a hat: the first stick moves too.
+    if (!controller.game && SDL_JoystickNumHats(controller.joystick) == 0 && !player.padCustom &&
+        SDL_JoystickNumAxes(controller.joystick) >= 2) {
+        const auto x = SDL_JoystickGetAxis(controller.joystick, 0), y = SDL_JoystickGetAxis(controller.joystick, 1);
+        if (y < -16000) mask |= matnes::button::up;
+        if (y > 16000) mask |= matnes::button::down;
+        if (x < -16000) mask |= matnes::button::left;
+        if (x > 16000) mask |= matnes::button::right;
+    }
     return mask;
 }
 
@@ -102,6 +148,9 @@ struct Options {
     std::optional<matnes::RegionMode> region; // Explicit choice; otherwise saved per game, else 60 Hz.
     uint64_t exitAfter = 0;
     std::optional<std::string> debugSnapshot; // PPM of the debugger panels at --exit-after.
+    std::optional<std::string> menuSnapshot;  // PPM of the pause menu at --exit-after.
+    std::optional<bool> spriteLimit;          // --sprite-limit on|off (saved per game).
+    std::optional<int> runAhead;              // --run-ahead 0|1|2 (saved).
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
 };
 
@@ -114,6 +163,16 @@ Options parse(int argc, char **argv) {
             if (!options.region) throw std::invalid_argument("--region must be auto, 60hz, pal-locked, pal or profile");
         } else if (arg == "--play" && i + 1 < argc) {
             options.play = std::string(argv[++i]);
+        } else if (arg == "--run-ahead" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            if (value != "0" && value != "1" && value != "2") throw std::invalid_argument("--run-ahead must be 0, 1 or 2");
+            options.runAhead = value[0] - '0';
+        } else if (arg == "--sprite-limit" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            if (value != "on" && value != "off") throw std::invalid_argument("--sprite-limit must be on or off");
+            options.spriteLimit = value == "on";
+        } else if (arg == "--menu-snapshot" && i + 1 < argc) {
+            options.menuSnapshot = std::string(argv[++i]);
         } else if (arg == "--debug-snapshot" && i + 1 < argc) {
             options.debugSnapshot = std::string(argv[++i]);
         } else if (arg == "--exit-after" && i + 1 < argc) {
@@ -123,7 +182,7 @@ Options parse(int argc, char **argv) {
             options.rom = std::string(arg);
         } else {
             throw std::invalid_argument("usage: matnes [ROM.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--exit-after N] [--debug-snapshot OUT.ppm]");
+                                        "[--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm]");
         }
     }
     return options;
@@ -236,7 +295,8 @@ matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const st
 class AudioOut {
 public:
     static constexpr unsigned rate = 48000;
-    static constexpr std::size_t target = rate / 20; // ~50 ms queued.
+    std::size_t target = rate / 20; // ~50 ms queued; 25 ms in the low-latency mode.
+    void setLowLatency(bool low) { target = low ? rate / 40 : rate / 20; }
     AudioOut() {
         SDL_AudioSpec want{};
         want.freq = rate;
@@ -302,11 +362,47 @@ void reportAudio(const matnes::EmulatorSession &session, const AudioOut &out) {
 
 // Roadmap F: "save the choice per game". One line per PRG+CHR CRC in
 // $MATNES_CONFIG_DIR or $XDG_CONFIG_HOME/matnes or ~/.config/matnes.
-std::filesystem::path choicesPath() {
-    if (const char *dir = std::getenv("MATNES_CONFIG_DIR")) return std::filesystem::path(dir) / "region-choices.txt";
-    if (const char *xdg = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(xdg) / "matnes/region-choices.txt";
-    if (const char *home = std::getenv("HOME")) return std::filesystem::path(home) / ".config/matnes/region-choices.txt";
-    return "region-choices.txt";
+std::filesystem::path configFile(const char *name) {
+    if (const char *dir = std::getenv("MATNES_CONFIG_DIR")) return std::filesystem::path(dir) / name;
+    if (const char *xdg = std::getenv("XDG_CONFIG_HOME")) return std::filesystem::path(xdg) / "matnes" / name;
+    if (const char *home = std::getenv("HOME")) return std::filesystem::path(home) / ".config/matnes" / name;
+    return name;
+}
+std::filesystem::path choicesPath() { return configFile("region-choices.txt"); }
+
+// Button bindings (input.txt) and display settings (display.txt).
+matnes::input::Bindings loadBindings() {
+    std::ifstream in(configFile("input.txt"));
+    return in ? matnes::input::parse(in) : matnes::input::defaults();
+}
+void saveText(const char *name, const std::string &text) {
+    const auto path = configFile(name);
+    std::error_code ignored;
+    std::filesystem::create_directories(path.parent_path(), ignored);
+    std::ofstream out(path, std::ios::trunc);
+    out << text;
+}
+// Global display/latency settings (display.txt: "key value" lines).
+struct DisplaySettings {
+    bool integerScale = true;
+    int runAhead = 0;
+    bool lowLatencyAudio = false;
+};
+DisplaySettings loadDisplaySettings() {
+    DisplaySettings settings;
+    std::ifstream in(configFile("display.txt"));
+    std::string key, value;
+    while (in >> key >> value) {
+        if (key == "scale") settings.integerScale = value != "fill";
+        if (key == "run-ahead") settings.runAhead = std::clamp(std::atoi(value.c_str()), 0, 2);
+        if (key == "audio") settings.lowLatencyAudio = value == "low";
+    }
+    return settings;
+}
+void saveDisplaySettings(const DisplaySettings &settings) {
+    saveText("display.txt", std::string("scale ") + (settings.integerScale ? "integer" : "fill") + "\nrun-ahead " +
+                                std::to_string(settings.runAhead) + "\naudio " +
+                                (settings.lowLatencyAudio ? "low" : "normal") + "\n");
 }
 std::map<std::string, std::string> readChoices() {
     std::map<std::string, std::string> choices;
@@ -324,6 +420,23 @@ void saveChoice(const std::string &crc, matnes::RegionMode mode) {
     std::ofstream out(path, std::ios::trunc);
     for (const auto &[key, value] : choices) out << key << ' ' << value << '\n';
 }
+// Sprite limit per game (sprite-limits.txt: "CRC on|off"); default off.
+std::map<std::string, std::string> readSpriteLimits() {
+    std::map<std::string, std::string> limits;
+    std::ifstream in(configFile("sprite-limits.txt"));
+    std::string crc, value;
+    while (in >> crc >> value) limits[crc] = value;
+    return limits;
+}
+void saveSpriteLimit(const std::string &crc, bool hardware) {
+    if (crc.empty()) return;
+    auto limits = readSpriteLimits();
+    limits[crc] = hardware ? "on" : "off";
+    std::string text;
+    for (const auto &[key, value] : limits) text += key + " " + value + "\n";
+    saveText("sprite-limits.txt", text);
+}
+
 std::string romCrc(const std::vector<uint8_t> &bytes) {
     std::istringstream in(std::string(bytes.begin(), bytes.end()), std::ios::binary);
     char text[9];
@@ -356,6 +469,15 @@ int run(const Options &options) {
         }
         if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
         std::fprintf(stderr, "matnes: mode %s (%s)\n", modeName(session.mode()), source);
+        // Sprite limit: off (all sprites drawn) unless chosen for this game.
+        bool hardwareLimit = false;
+        if (options.spriteLimit) {
+            hardwareLimit = *options.spriteLimit;
+            saveSpriteLimit(crc, hardwareLimit);
+        } else if (const auto saved = readSpriteLimits(); saved.count(crc)) {
+            hardwareLimit = saved.at(crc) == "on";
+        }
+        session.setSpriteLimit(hardwareLimit);
         mode = session.mode();
         if (options.play) {
             std::ifstream in(*options.play);
@@ -385,10 +507,34 @@ int run(const Options &options) {
 
     matnes::ScreenTestPattern pattern;
     auto renderer = std::make_unique<matnes::ScreenRenderer>(session.frames() ? *session.frames() : pattern.frames());
-    SDL_GameController *pad = nullptr;
-    uint8_t keys = 0;
+    matnes::input::Bindings bindings = loadBindings();
+    std::vector<Controller> controllers; // In connection order: [0] player 1, [1] player 2.
+    matnes::menu::PauseMenu menu;
+    matnes::ScreenFrames menuFrames;
+    auto menuRenderer = std::make_unique<matnes::ScreenRenderer>(menuFrames);
+    bool fullscreen = false;
+    DisplaySettings display = loadDisplaySettings();
+    if (options.runAhead) {
+        display.runAhead = *options.runAhead;
+        saveDisplaySettings(display);
+    }
+    bool integerScale = display.integerScale;
+    session.setRunAhead(display.runAhead);
+    renderer->setIntegerScale(integerScale);
+    menuRenderer->setIntegerScale(integerScale);
+    std::string menuMessage;
+    bool menuChord = false;
+    // H: warn when the emulation cannot keep up (e.g. a Debug build).
+    std::string slowWarning;
+    int slowSeconds = 0;
+    double lastSlowReport = -100;
+    double windowEmulateMs = 0;
+    uint64_t windowPictures = 0;
     AudioOut audioOut;
+    audioOut.setLowLatency(display.lowLatencyAudio);
     session.setAudioRate(AudioOut::rate);
+    double inputPolled = 0;    // When this refresh's input was read (LAT).
+    double latencyMs = 0;      // Smoothed input poll -> finished swap.
     std::unique_ptr<DebugWindow> debugWindow;
     if (options.debugSnapshot) session.setDebugging(true);
     std::string searchNote;
@@ -422,6 +568,7 @@ int run(const Options &options) {
     const auto slotPath = [&](int n) { return *options.rom + ".slot" + std::to_string(n) + ".mnss"; };
     const auto setTitle = [&](const std::string &note) {
         std::string text = title + "  [slot " + std::to_string(slot) + "]";
+        if (!slowWarning.empty()) text += "  !! " + slowWarning;
         if (!info.empty()) text += "  " + info;
         if (session.recording()) text += "  REC";
         if (session.playing()) text += "  PLAY";
@@ -432,6 +579,7 @@ int run(const Options &options) {
         if (!session.saveSlot(slot)) return setTitle("save failed: " + session.error());
         std::ofstream out(slotPath(slot), std::ios::binary | std::ios::trunc);
         out << *session.slotState(slot);
+        menuMessage = "SAVED IN SLOT " + std::to_string(slot);
         setTitle(out ? "saved" : "saved (file not written)");
     };
     const auto loadSlot = [&] {
@@ -440,8 +588,8 @@ int run(const Options &options) {
             std::ifstream in(slotPath(slot), std::ios::binary);
             if (in) ok = session.importSlot(slot, std::string{std::istreambuf_iterator<char>(in), {}});
         }
-        keys = 0;
         audioOut.clear();
+        menuMessage = ok ? "LOADED SLOT " + std::to_string(slot) : "SLOT " + std::to_string(slot) + " IS EMPTY";
         setTitle(ok ? "loaded" : "nothing to load in this slot");
     };
     const auto toggleRecording = [&] {
@@ -463,6 +611,135 @@ int run(const Options &options) {
         debugDirty = true;
     };
 
+    const auto cycleMode = [&] {
+        if (!session.loaded() || romBytes.empty()) return;
+        // NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz; restarts, remembered per game.
+        mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
+               : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
+                                                       : matnes::RegionMode::Hz60;
+        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
+        session.setAudioRate(AudioOut::rate);
+        session.setDebugging(debugWindow != nullptr);
+        renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
+        renderer->setIntegerScale(integerScale);
+        audioOut.clear();
+        log.reset();
+        infoPictures = 0;
+        saveChoice(crc, mode);
+        info.clear();
+        menuMessage = std::string("MODE ") + modeName(mode) + ": RESTARTED";
+        setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
+    };
+    const auto toggleFullscreen = [&] {
+        fullscreen = !fullscreen;
+        SDL_SetWindowFullscreen(window.get(), fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+    };
+    const auto toggleSpriteLimit = [&] {
+        session.setSpriteLimit(!session.spriteLimit());
+        saveSpriteLimit(crc, session.spriteLimit());
+        menuMessage = session.spriteLimit() ? "SPRITES: 8 PER LINE" : "SPRITES: ALL";
+        setTitle(session.spriteLimit() ? "sprite limit on (hardware)" : "sprite limit off (all sprites)");
+    };
+    const auto toggleScale = [&] {
+        integerScale = !integerScale;
+        renderer->setIntegerScale(integerScale);
+        menuRenderer->setIntegerScale(integerScale);
+        display.integerScale = integerScale;
+        saveDisplaySettings(display);
+    };
+    const auto openMenu = [&] {
+        menu.show();
+        menuMessage.clear();
+        if (session.loaded() && !session.paused()) session.setPaused(true);
+        audioOut.clear();
+    };
+    const auto closeMenu = [&] {
+        menu.hide();
+        if (session.loaded()) session.setPaused(false);
+    };
+    const auto modeLabel = [&] {
+        switch (mode) {
+        case matnes::RegionMode::Hz60: return std::string("60 Hz NTSC");
+        case matnes::RegionMode::PalLocked: return std::string("PAL locked");
+        case matnes::RegionMode::Pal50: return std::string("PAL 50 Hz");
+        default: return std::string(modeName(mode));
+        }
+    };
+    const auto keyName = [](int32_t key) { return std::string(SDL_GetKeyName(static_cast<SDL_Keycode>(key))); };
+    const auto menuStatus = [&] {
+        matnes::menu::Status status;
+        status.version = matnes::version;
+        status.mode = modeLabel();
+        status.slot = slot;
+        status.slotUsed = session.hasSlot(slot) || (options.rom && std::filesystem::exists(slotPath(slot)));
+        status.fullscreen = fullscreen;
+        status.integerScale = integerScale;
+        status.spriteLimit = session.spriteLimit();
+        status.runAhead = session.runAhead();
+        status.lowLatencyAudio = display.lowLatencyAudio;
+        status.latencyMs = latencyMs;
+        status.message = menuMessage;
+        status.buildType = matnes::buildType;
+        status.warning = slowWarning;
+        return status;
+    };
+    const auto runCommand = [&](const matnes::menu::Command &command) -> bool { // false = quit
+        using K = matnes::menu::CommandKind;
+        switch (command.kind) {
+        case K::Resume: closeMenu(); break;
+        case K::Quit: return false;
+        case K::CycleMode: cycleMode(); session.setPaused(true); break;
+        case K::ToggleFullscreen: toggleFullscreen(); break;
+        case K::ToggleScale: toggleScale(); break;
+        case K::ToggleSpriteLimit: toggleSpriteLimit(); break;
+        case K::CycleRunAhead:
+            display.runAhead = (display.runAhead + 1) % 3;
+            session.setRunAhead(display.runAhead);
+            saveDisplaySettings(display);
+            menuMessage = display.runAhead == 0 ? "RUN-AHEAD OFF" : "RUN-AHEAD " + std::to_string(display.runAhead);
+            break;
+        case K::ToggleAudioLatency:
+            display.lowLatencyAudio = !display.lowLatencyAudio;
+            audioOut.setLowLatency(display.lowLatencyAudio);
+            audioOut.clear();
+            saveDisplaySettings(display);
+            break;
+        case K::SaveSlot: if (session.loaded() && options.rom) saveSlot(); break;
+        case K::LoadSlot: if (session.loaded() && options.rom) { loadSlot(); session.setPaused(true); } break;
+        case K::ResetGame: session.reset(); closeMenu(); break;
+        case K::BindingsChanged: {
+            const auto standard = matnes::input::defaults().players[command.player];
+            auto &player = bindings.players[command.player];
+            if (command.keyboard) {
+                player.keys = standard.keys;
+                player.altKeys = standard.altKeys;
+            } else {
+                player.pad = standard.pad;
+                player.padCustom = false;
+            }
+            saveText("input.txt", matnes::input::format(bindings));
+            menuMessage = "DEFAULTS RESTORED";
+            break;
+        }
+        default: break;
+        }
+        return true;
+    };
+    const auto menuInput = [&](matnes::menu::MenuInput input) -> bool {
+        return runCommand(menu.handle(input, slot));
+    };
+    // The menu is drawn over the dimmed newest game picture (or the test pattern).
+    const auto composeMenu = [&] {
+        matnes::debugview::Image picture(matnes::ScreenFrames::width, matnes::ScreenFrames::height);
+        const auto &source = session.frames() ? session.frames()->completed() : pattern.frames().completed();
+        for (std::size_t i = 0; i < source.size(); ++i) {
+            for (std::size_t c = 0; c < 4; ++c) picture.rgba[i * 4 + c] = source[i][c];
+        }
+        menu.draw(picture, menuStatus(), bindings, keyName);
+        return picture;
+    };
+
     for (;;) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -471,8 +748,47 @@ int run(const Options &options) {
                 reportAudio(session, audioOut);
                 reportTiming();
                 return 0;
-            case SDL_KEYDOWN:
-                if (event.key.keysym.sym == SDLK_ESCAPE) return 0;
+            case SDL_KEYDOWN: {
+                const SDL_Keycode pressed = event.key.keysym.sym;
+                if (menu.capturing()) {
+                    if (event.key.repeat) break;
+                    if (pressed == SDLK_ESCAPE) {
+                        menu.cancelCapture();
+                    } else if (menu.captureKeyboard()) {
+                        if (menu.acceptKey(bindings, pressed)) {
+                            saveText("input.txt", matnes::input::format(bindings));
+                            menuMessage = "BUTTON SET";
+                        } else {
+                            menuMessage = "THAT KEY IS RESERVED";
+                        }
+                    }
+                    break;
+                }
+                if ((pressed == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT)) ||
+                    (pressed == SDLK_f && !event.key.repeat)) {
+                    toggleFullscreen();
+                    break;
+                }
+                if (menu.open()) {
+                    using MI = matnes::menu::MenuInput;
+                    std::optional<MI> input;
+                    if (pressed == SDLK_UP || pressed == SDLK_w) input = MI::Up;
+                    if (pressed == SDLK_DOWN || pressed == SDLK_s) input = MI::Down;
+                    if (pressed == SDLK_LEFT || pressed == SDLK_a) input = MI::Left;
+                    if (pressed == SDLK_RIGHT || pressed == SDLK_d) input = MI::Right;
+                    if (pressed == SDLK_RETURN || pressed == SDLK_SPACE || pressed == SDLK_k) input = MI::Select;
+                    if (pressed == SDLK_ESCAPE || pressed == SDLK_BACKSPACE || pressed == SDLK_j) input = MI::Back;
+                    if (input && !menuInput(*input)) {
+                        reportAudio(session, audioOut);
+                        reportTiming();
+                        return 0;
+                    }
+                    break;
+                }
+                if (pressed == SDLK_ESCAPE) {
+                    openMenu();
+                    break;
+                }
                 if (event.key.repeat) break;
                 if (event.key.keysym.sym == SDLK_p || event.key.keysym.sym == SDLK_F2) {
                     session.setPaused(!session.paused());
@@ -539,28 +855,12 @@ int run(const Options &options) {
                     if (key == SDLK_F9) loadSlot();
                     if (key == SDLK_F12) toggleRecording();
                     if (key == SDLK_TAB) rewinding = true;
-                    if (key == SDLK_m) {
-                        // Cycle 60 Hz -> PAL -> profile; restarts the game, remembered per game.
-                        // Cycle NTSC machine 60 Hz -> PAL locked -> exact PAL 50 Hz.
-                        mode = mode == matnes::RegionMode::Hz60        ? matnes::RegionMode::PalLocked
-                               : mode == matnes::RegionMode::PalLocked ? matnes::RegionMode::Pal50
-                                                                       : matnes::RegionMode::Hz60;
-                        if (!session.load(romBytes, mode)) throw std::runtime_error(session.error());
-                        session.setAudioRate(AudioOut::rate);
-                        session.setDebugging(debugWindow != nullptr);
-                        renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
-                        audioOut.clear();
-                        log.reset();
-                        infoPictures = 0;
-                        saveChoice(crc, mode);
-                        info.clear();
-                        setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
-                    }
+                    if (key == SDLK_m) cycleMode();
+                    if (key == SDLK_l) toggleSpriteLimit();
                 }
-                keys |= keyButton(event.key.keysym.sym);
                 break;
+            }
             case SDL_KEYUP:
-                keys &= static_cast<uint8_t>(~keyButton(event.key.keysym.sym));
                 if (event.key.keysym.sym == SDLK_TAB) rewinding = false;
                 break;
             case SDL_WINDOWEVENT:
@@ -572,26 +872,104 @@ int run(const Options &options) {
                     break;
                 }
                 if (event.window.event == SDL_WINDOWEVENT_CLOSE) return 0;
-                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    keys = 0; // No stuck buttons.
-                    rewinding = false;
+                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) rewinding = false; // Keys: polled with focus.
+                break;
+            // Hotplug: every joystick is opened; known ones as game controllers.
+            case SDL_JOYDEVICEADDED: {
+                Controller controller;
+                if (SDL_IsGameController(event.jdevice.which)) {
+                    controller.game = SDL_GameControllerOpen(event.jdevice.which);
+                    controller.joystick = controller.game ? SDL_GameControllerGetJoystick(controller.game) : nullptr;
+                } else {
+                    controller.joystick = SDL_JoystickOpen(event.jdevice.which);
+                }
+                if (!controller.joystick) break;
+                controller.id = SDL_JoystickInstanceID(controller.joystick);
+                const bool known = std::any_of(controllers.begin(), controllers.end(),
+                                               [&](const Controller &c) { return c.id == controller.id; });
+                if (known) break;
+                controllers.push_back(controller);
+                std::fprintf(stderr, "matnes: controller %zu: %s (%s)\n", controllers.size(),
+                             SDL_JoystickName(controller.joystick), controller.game ? "standard layout" : "raw joystick");
+                break;
+            }
+            case SDL_JOYDEVICEREMOVED:
+                for (auto it = controllers.begin(); it != controllers.end(); ++it) {
+                    if (it->id != event.jdevice.which) continue;
+                    if (it->game) SDL_GameControllerClose(it->game); else SDL_JoystickClose(it->joystick);
+                    controllers.erase(it);
+                    break;
                 }
                 break;
-            case SDL_CONTROLLERDEVICEADDED:
-                if (!pad) pad = SDL_GameControllerOpen(event.cdevice.which);
+            // Controller input for the menu and for capturing a binding.
+            case SDL_JOYBUTTONDOWN:
+            case SDL_JOYHATMOTION:
+            case SDL_JOYAXISMOTION: {
+                using PI = matnes::input::PadInput;
+                std::optional<PI> pad;
+                if (event.type == SDL_JOYBUTTONDOWN) pad = PI{PI::Kind::Button, event.jbutton.button, 0};
+                if (event.type == SDL_JOYHATMOTION && event.jhat.value != SDL_HAT_CENTERED &&
+                    (event.jhat.value & (event.jhat.value - 1)) == 0) {
+                    pad = PI{PI::Kind::Hat, event.jhat.hat, event.jhat.value};
+                }
+                if (event.type == SDL_JOYAXISMOTION && std::abs(event.jaxis.value) > 24000) {
+                    pad = PI{event.jaxis.value > 0 ? PI::Kind::AxisPlus : PI::Kind::AxisMinus, event.jaxis.axis, 0};
+                }
+                if (!pad) break;
+                if (menu.capturing()) {
+                    if (!menu.captureKeyboard()) {
+                        menu.acceptPad(bindings, *pad);
+                        saveText("input.txt", matnes::input::format(bindings));
+                        menuMessage = "BUTTON SET";
+                    }
+                    break;
+                }
+                if (!menu.open()) break; // In the game the controller is polled below.
+                using MI = matnes::menu::MenuInput;
+                std::optional<MI> input;
+                if (pad->kind == PI::Kind::Hat) {
+                    input = pad->value == SDL_HAT_UP ? MI::Up : pad->value == SDL_HAT_DOWN ? MI::Down
+                          : pad->value == SDL_HAT_LEFT ? MI::Left : MI::Right;
+                } else if (pad->kind == PI::Kind::AxisMinus || pad->kind == PI::Kind::AxisPlus) {
+                    const bool vertical = pad->index % 2 == 1;
+                    input = vertical ? (pad->kind == PI::Kind::AxisMinus ? MI::Up : MI::Down)
+                                     : (pad->kind == PI::Kind::AxisMinus ? MI::Left : MI::Right);
+                } else {
+                    input = pad->index == 0 ? MI::Select : MI::Back; // Bottom face = select, others back.
+                }
+                if (!menuInput(*input)) {
+                    reportAudio(session, audioOut);
+                    reportTiming();
+                    return 0;
+                }
                 break;
-            case SDL_CONTROLLERDEVICEREMOVED:
-                if (pad && SDL_GameControllerGetJoystick(pad) &&
-                    SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == event.cdevice.which) {
-                    SDL_GameControllerClose(pad);
-                    pad = nullptr;
+            }
+            case SDL_CONTROLLERBUTTONDOWN:
+                // Guide on a known controller toggles the menu (Select+Start works on all).
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE && !menu.capturing()) {
+                    if (menu.open()) closeMenu(); else openMenu();
                 }
                 break;
             default: break;
             }
         }
-        if (session.loaded()) {
-            session.setButtons(0, static_cast<uint8_t>(keys | padButtons(pad)));
+        // Select+Start on any controller opens the menu (on the press, not while held).
+        bool chord = false;
+        for (std::size_t i = 0; i < controllers.size() && i < 2; ++i) {
+            const uint8_t mask = controllerButtons(controllers[i], bindings.players[i]);
+            chord = chord || ((mask & matnes::button::select) && (mask & matnes::button::start));
+        }
+        if (chord && !menuChord && !menu.open() && !menu.capturing()) openMenu();
+        menuChord = chord;
+        if (session.loaded() && !menu.open()) {
+            // LAT: input is read here, as late as possible before emulating.
+            inputPolled = seconds();
+            const bool focused = SDL_GetKeyboardFocus() == window.get();
+            for (unsigned player = 0; player < 2; ++player) {
+                uint8_t mask = focused ? keyboardButtons(bindings.players[player]) : 0;
+                if (player < controllers.size()) mask |= controllerButtons(controllers[player], bindings.players[player]);
+                session.setButtons(player, mask);
+            }
             const double emulateStart = seconds();
             if (rewinding) {
                 // Hold Tab: step back one saved state about six times a second.
@@ -611,6 +989,7 @@ int run(const Options &options) {
                 session.advance(seconds(), limit);
             }
             timing.emulate.add((seconds() - emulateStart) * 1000);
+            windowEmulateMs += (seconds() - emulateStart) * 1000;
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());
             audioOut.feed(session);
             if (options.exitAfter != 0 && session.pictureNumber() >= options.exitAfter) {
@@ -620,6 +999,15 @@ int run(const Options &options) {
                             byte(0x12), byte(0x13), byte(0x6000));
                 reportAudio(session, audioOut);
                 reportTiming();
+                if (options.menuSnapshot) {
+                    menu.show();
+                    const auto image = composeMenu();
+                    std::ofstream out(*options.menuSnapshot, std::ios::binary);
+                    out << "P6\n" << image.width << ' ' << image.height << "\n255\n";
+                    for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+                        out.write(reinterpret_cast<const char *>(&image.rgba[i]), 3);
+                    }
+                }
                 if (options.debugSnapshot) {
                     const auto image = composeDebug(session, "");
                     std::ofstream out(*options.debugSnapshot, std::ios::binary);
@@ -642,11 +1030,42 @@ int run(const Options &options) {
         int width = 0, height = 0;
         SDL_GL_GetDrawableSize(window.get(), &width, &height);
         const double drawStart = seconds();
-        renderer->draw(width, height); // Uploads the texture only for a new picture.
+        if (menu.open() || !slowWarning.empty()) {
+            // The menu, or the game picture with the slowness warning on top.
+            matnes::debugview::Image picture = menu.open() ? composeMenu() : [&] {
+                matnes::debugview::Image game(matnes::ScreenFrames::width, matnes::ScreenFrames::height);
+                const auto &source = session.frames() ? session.frames()->completed() : pattern.frames().completed();
+                for (std::size_t i = 0; i < source.size(); ++i) {
+                    for (std::size_t c = 0; c < 4; ++c) game.rgba[i * 4 + c] = source[i][c];
+                }
+                game.fill(0, 0, 256, 20, {80, 0, 0, 255});
+                std::string upperText;
+                for (char c : slowWarning) upperText += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                matnes::debugview::drawText(game, 3, 2, upperText.substr(0, 42), {255, 220, 220, 255});
+                matnes::debugview::drawText(game, 3, 11, upperText.substr(42, 42), {255, 220, 220, 255});
+                return game;
+            }();
+            for (std::size_t y = 0; y < matnes::ScreenFrames::height; ++y) {
+                auto line = menuFrames.scanline(y);
+                for (std::size_t x = 0; x < matnes::ScreenFrames::width; ++x) {
+                    const std::size_t o = (y * matnes::ScreenFrames::width + x) * 4;
+                    line[x] = {picture.rgba[o], picture.rgba[o + 1], picture.rgba[o + 2], 255};
+                }
+            }
+            menuFrames.publish();
+            menuRenderer->draw(width, height);
+        } else {
+            renderer->draw(width, height); // Uploads the texture only for a new picture.
+        }
         const double swapStart = seconds();
         timing.draw.add((swapStart - drawStart) * 1000);
         SDL_GL_SwapWindow(window.get()); // Present; blocks until the next refresh with vsync.
+        matnes::ScreenRenderer::finish();  // LAT: at most one picture queued in the driver.
         const double swapEnd = seconds();
+        if (inputPolled > 0 && !menu.open()) {
+            const double ms = (swapEnd - inputPolled) * 1000;
+            latencyMs = latencyMs == 0 ? ms : latencyMs + 0.05 * (ms - latencyMs);
+        }
         timing.swap.add((swapEnd - swapStart) * 1000);
         if (lastSwap > 0) {
             const double interval = swapEnd - lastSwap;
@@ -657,6 +1076,38 @@ int run(const Options &options) {
         if (swapEnd - lastInfo >= 1.0 && session.loaded()) {
             // Speed factor: new pictures per second against the machine's own rate.
             const double rate = static_cast<double>(log.stats().newPictures - infoPictures) / (swapEnd - lastInfo);
+            const uint64_t pictures = log.stats().newPictures - infoPictures;
+            const bool running = !session.paused() && !menu.open() && !rewinding && pictures > 0;
+            const double msPerPicture = pictures > 0 ? windowEmulateMs / static_cast<double>(pictures) : 0;
+            // Target: the machine's own rate, or for PAL locked the display's
+            // nominal refresh (the measured interval would follow the slowness).
+            double target = matnes::picturesPerSecond(session.machine()->timing());
+            if (session.mode() == matnes::RegionMode::PalLocked) {
+                SDL_DisplayMode display{};
+                const int index = SDL_GetWindowDisplayIndex(window.get());
+                const double refresh = index >= 0 && SDL_GetCurrentDisplayMode(index, &display) == 0 &&
+                                               display.refresh_rate > 0
+                                           ? display.refresh_rate
+                                           : 60.0;
+                target = refresh > 75.0 ? refresh / 2 : refresh;
+            }
+            const bool slowNow = rate / target < 0.98 || msPerPicture > 0.98 * 1000.0 / target;
+            slowSeconds = running && slowNow ? slowSeconds + 1 : (running ? 0 : slowSeconds);
+            if (slowSeconds >= 2) {
+                char text[96];
+                std::snprintf(text, sizeof text, "Emuleringen hinner inte med (Debug-bygge?) %.1f ms per bild",
+                              msPerPicture);
+                slowWarning = text;
+                if (swapEnd - lastSlowReport > 10) {
+                    std::fprintf(stderr, "matnes: %s, fart %.3f, bygge %s\n", slowWarning.c_str(), rate / target,
+                                 matnes::buildType);
+                    lastSlowReport = swapEnd;
+                }
+            } else if (slowSeconds == 0) {
+                slowWarning.clear();
+            }
+            windowEmulateMs = 0;
+            windowPictures = pictures;
             info = std::string(session.region() == matnes::Region::Pal ? "PAL" : "NTSC") + " machine " +
                    modeName(mode) + " | display " + std::to_string(1.0 / displayInterval).substr(0, 5) +
                    " Hz | speed " + std::to_string(rate / session.picturesPerSecond()).substr(0, 5);
@@ -672,7 +1123,7 @@ int run(const Options &options) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
-        std::printf("matnes %s\n", matnes::version);
+        std::printf("matnes %s (%s)\n", matnes::version, matnes::buildType);
         return 0;
     }
     try {

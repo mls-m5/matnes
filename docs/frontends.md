@@ -239,3 +239,67 @@ Fallen med 120/144/100 Hz, sen callback och dold flik körs 2 s (Debug-byggen
 Återstår (G): kontrollera på en riktig skärm att europeiska spel i 60 Hz-läge
 inte får felplacerade FME-7-delningar eller VRAM-skrivningar som spiller ut
 i bild.
+
+## UX: handkontroller, knappinställningar, helskärm, tema och spritegräns
+
+All logik finns i frontendkoden. Kärnan, replays och golden-filer påverkas inte.
+
+**Knappar** (`src/input_config.*`, plattformsneutral och testad):
+- Spelare 1: W/A/S/D med piltangenterna som alternativ, K = A, J = B,
+  Backsteg eller höger Shift = Select, Enter = Start.
+- Spelare 2: numeriska tangentbordet (8/2/4/6, 3 = A, 1 = B, − = Select,
+  Enter = Start).
+- Ingen standardknapp krockar med snabbtangenterna (Esc, P, R, M, F, L, Tab,
+  0–9, F1–F12), och `isReservedKey` hindrar att de binds.
+- Native sparar i `input.txt` i konfigurationskatalogen, webben i
+  `localStorage`.
+
+**Handkontroller (native):**
+- Alla joystickar öppnas vid hotplug, och de två första blir spelare 1 och 2.
+- Kontroller i SDL:s databas får standardlayouten (nedre knappen = B, högra = A).
+  Okända kontroller läses som rå `SDL_Joystick` med knapp-, hatt- och
+  axelbindningar. Utan hatt styr den första spaken.
+- Pausmenyn öppnas med Esc, Select+Start (alla kontroller) eller Guide.
+
+**Webb:** Gamepad API för två spelare, med standardmappning eller egen layout.
+
+**Pausmeny (native, `src/frontend_menu.*`):** ritas i 256×240 med den egna
+pixelfonten över den dämpade spelbilden. Den innehåller:
+- fortsätt, läge, sparplats, spara och ladda
+- knappar för spelare 1 och 2 (tangentbord eller handkontroll, "tryck en
+  knapp", återställ standard)
+- helskärm, skalning, sprites, återställ spel och avsluta
+- version och byggtyp
+
+`matnes --menu-snapshot UT.ppm` skriver menyn som bild.
+
+**Helskärm:** F eller Alt+Enter i native och på webben. Muspekaren göms.
+Heltalsskalning med svarta kanter är standard, och "fyll" är ett val (sparas i
+`display.txt` respektive `localStorage`).
+
+**Webbtema:** mörk sida, paneler och knappar i retrostil, och typsnittet
+`web/matnes-pixel.ttf`. Typsnittet är eget (CC0) och byggs av
+`tools/make_pixel_font.py` från samma 5×7-glyfer som native, plus ÅÄÖ med
+flera. Inga externa CDN används. Inställningspanelen har helskärm, skalning,
+spritegräns och knapptabell.
+
+**Spritegräns:** av som standard i frontenderna, så att alla sprites ritas utan
+flimmer. Sprite-utvärderingen, overflow-flaggan med diagonalbuggen,
+sprite-0-hit och all CPU-synlig timing är alltid som på hårdvaran: bara
+ritningen ändras, och extra sprites läses via sidoeffektsfri `peekVram`.
+Inställningen finns i pausmenyn, på webben, som `--sprite-limit on|off` och med
+tangenten L. Den sparas per spel (`sprite-limits.txt` / `localStorage`).
+Kärnan, testerna, TROM, kontrollpunkter och G-replays kör med gränsen på
+(hårdvaruläge). `ppu_sprites_test` visar att alla 12 sprites på en rad syns med
+gränsen av medan `$2002`-overflow och sprite-0-hit är oförändrade.
+
+**Byggtyp och hastighetsvarning:** utan byggtyp blir bygget Release. `--version`
+och menyn visar byggtypen. Om farten ligger under 0,98 i minst 2 s visas
+"Emuleringen hinner inte med (Debug-bygge?) X ms per bild" överst i
+spelbilden, i titeln, i pausmenyn och på stderr. På webben visas den i
+statusraden.
+
+**Inte provat:** native-fönstret och webbsidan med riktig skärm, tangentbord
+och handkontroll, eftersom miljön saknar skärm och webbläsare. Webbtypsnittet
+är kontrollerat strukturellt (checksummor, cmap, glyfer) men inte renderat i
+en webbläsare.

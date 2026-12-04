@@ -53,7 +53,7 @@ void saveAtomically(const matnes::cartrige::RomData &rom, const fs::path &destin
 
 int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
-        std::printf("matnes-asm %s\n", matnes::version);
+        std::printf("matnes-asm %s (%s)\n", matnes::version, matnes::buildType);
         return 0;
     }
     try {

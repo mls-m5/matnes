@@ -102,10 +102,30 @@ bool EmulatorSession::load(std::span<const uint8_t> nesFile, RegionMode mode) {
     }
 }
 
+bool EmulatorSession::load(cartrige::RomData rom, const ExplicitProfile &profile) {
+    unload();
+    try {
+        return start(std::make_unique<Cartridge>(std::move(rom), profile), RegionMode::Profile);
+    } catch (const std::exception &e) {
+        _error = e.what();
+        return false;
+    }
+}
+
 bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
     unload();
     try {
-        auto cartridge = std::make_unique<Cartridge>(std::move(rom));
+        return start(std::make_unique<Cartridge>(std::move(rom)), mode);
+    } catch (const std::exception &e) {
+        _audio.reset();
+        _machine.reset();
+        _error = e.what();
+        return false;
+    }
+}
+
+bool EmulatorSession::start(std::unique_ptr<Cartridge> cartridge, RegionMode mode) {
+    try {
         const Region profileRegion = cartridge->profile() ? cartridge->profile()->region : Region::Ntsc;
         mode = resolveMode(mode, cartridge->profile() ? &*cartridge->profile() : nullptr);
         Region region = profileRegion;
@@ -119,6 +139,7 @@ bool EmulatorSession::load(cartrige::RomData rom, RegionMode mode) {
                                              std::make_unique<Apu2A03>(region), nullptr, region);
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
         _pacer.setLocked(mode == RegionMode::PalLocked);
+        setSpriteLimit(_spriteLimit);
         _ramSearch = {};
         startAudio();
         _debugPort = DebugPort{};
@@ -143,6 +164,7 @@ void EmulatorSession::unload() {
     _audio.reset();
     _machine.reset();
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     _error.clear();
     _description.clear();
     _paused = false;
@@ -157,6 +179,22 @@ bool EmulatorSession::stepPicture() {
             _ramSearch.apply(*_machine); // Value locks hold between pictures.
             afterPicture();
             if (_betweenPictures) _betweenPictures(*this);
+            if (_runAhead == 0) {
+                present();
+                return true;
+            }
+            // Run-ahead: look N pictures into the future with the same input,
+            // show that picture, then go back. Nothing of it is kept.
+            const std::string state = saveMachineState(*_machine);
+            _machine->setCycleListener(nullptr); // No audio from the future.
+            _machine->observeBus(nullptr);       // No debug port output twice.
+            for (int i = 0; i < _runAhead; ++i) {
+                if (!_machine->runUntilFrame(2 * 33248)) throw std::runtime_error("run-ahead: no picture");
+            }
+            present();
+            loadMachineState(*_machine, state);
+            if (_audio) _machine->setCycleListener(&_audioTap);
+            if (_debugging) _machine->observeBus(&_debugPort);
             return true;
         }
         _error = "no picture within the cycle budget";
@@ -245,6 +283,7 @@ bool EmulatorSession::loadSlot(int slot) {
     }
     releaseButtons();
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -277,6 +316,7 @@ bool EmulatorSession::rewindStep() {
     if (_rewind.size() > 1) _rewind.pop_back(); // Keep the oldest point to land on.
     _picturesSinceLoad = 0;
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -317,6 +357,7 @@ bool EmulatorSession::play(const Recording &recording) {
     _playback = recording;
     _playbackFrame = 0;
     _pacer.reset();
+    _audioDisplayHz = 0.0;
     if (_audio) _audio->reset();
     return true;
 }
@@ -346,15 +387,42 @@ void EmulatorSession::setDebugging(bool enabled) {
     }
 }
 
+// The pacer's display-rate estimate follows frame-time jitter (it must, to
+// pace pictures); used directly as the audio speed it wobbled the pitch by up
+// to a whole tone. Audio takes a slow average instead, snapped to a standard
+// refresh rate when within 1 %; the +-0.5 % backlog follower absorbs the rest.
+double EmulatorSession::lockedAudioSpeed() {
+    const double measured = _pacer.displayHz();
+    // Running mean for the first 500 pictures, then a slow average.
+    if (_audioDisplayHz == 0.0) _audioSamples = 0;
+    _audioSamples = std::min<uint32_t>(_audioSamples + 1, 500);
+    _audioDisplayHz += (measured - _audioDisplayHz) / _audioSamples;
+    double hz = _audioDisplayHz;
+    static constexpr double standard[] = {50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
+    double best = 0.0;
+    for (const double rate : standard) {
+        if (std::abs(hz / rate - 1.0) < 0.01 && (best == 0.0 || std::abs(hz - rate) < std::abs(hz - best))) best = rate;
+    }
+    if (best != 0.0) hz = best;
+    const unsigned divider = hz > 75.0 ? 2u : 1u;
+    return hz / divider / matnes::picturesPerSecond(_machine->timing());
+}
+
 int EmulatorSession::advance(double nowSeconds, int limit) {
     if (!_machine || _paused) return 0;
     const int due = _pacer.picturesFor(nowSeconds);
     // Locked mode runs emulated time at the display's pace: resample audio
     // to that speed so it neither starves nor piles up.
-    if (_audio) _audio->setSpeed(_pacer.locked() ? _pacer.rate() / matnes::picturesPerSecond(_machine->timing()) : 1.0);
+    if (_audio) _audio->setSpeed(_pacer.locked() ? lockedAudioSpeed() : 1.0);
     int done = 0;
     while (done < due && done < limit && stepPicture()) ++done;
     return done;
+}
+
+void EmulatorSession::setSpriteLimit(bool hardware) {
+    _spriteLimit = hardware;
+    if (!_machine) return;
+    if (auto *ppu = dynamic_cast<NesPpu *>(const_cast<IPpu *>(&_machine->ppuClock()))) ppu->setSpriteLimit(hardware);
 }
 
 void EmulatorSession::setPaused(bool paused) {
@@ -381,10 +449,21 @@ void EmulatorSession::reset() {
     _machine->requestReset();
 }
 
-const ScreenFrames *EmulatorSession::frames() const {
-    if (!_machine) return nullptr;
+const ScreenFrames *EmulatorSession::frames() const { return _machine ? &_presented : nullptr; }
+
+void EmulatorSession::setRunAhead(int pictures) { _runAhead = std::clamp(pictures, 0, 2); }
+
+// Copies the PPU's newest picture into the presented frames (one publish).
+void EmulatorSession::present() {
     const auto *ppu = dynamic_cast<const NesPpu *>(&_machine->ppuClock());
-    return ppu ? &ppu->frames() : nullptr;
+    if (!ppu) return;
+    const auto &picture = ppu->frames().completed();
+    for (std::size_t y = 0; y < ScreenFrames::height; ++y) {
+        auto line = _presented.scanline(y);
+        std::copy_n(picture.begin() + static_cast<std::ptrdiff_t>(y * ScreenFrames::width), ScreenFrames::width,
+                    line.begin());
+    }
+    _presented.publish();
 }
 
 uint64_t EmulatorSession::pictureNumber() const { return _machine ? _machine->ppuClock().frameNumber() : 0; }

@@ -214,6 +214,15 @@ void NesPpu::evaluateSprites() {
         if (!inRange(_oam[base])) continue;
         _pending[_pendingCount++] = {_oam[base], _oam[base + 1], _oam[base + 2], _oam[base + 3], n == 0};
     }
+    _extraPendingCount = 0;
+    if (!_spriteLimit && _pendingCount == 8) {
+        // Drawing only: every further in-range sprite, in OAM order.
+        for (unsigned k = n; k < 64; ++k) {
+            const auto base = static_cast<std::size_t>(k * 4u);
+            if (!inRange(_oam[base])) continue;
+            _extraPending[_extraPendingCount++] = {_oam[base], _oam[base + 1], _oam[base + 2], _oam[base + 3], false};
+        }
+    }
     if (_pendingCount == 8) {
         // Overflow search with the hardware's diagonal bug: m advances with n.
         unsigned m = 0;
@@ -320,9 +329,22 @@ void NesPpu::renderDot() {
         if (_dot == 321) {
             _lineSprites = _nextSprites;
             _lineSpriteCount = _pendingCount;
+            _extraLineCount = 0;
+            for (std::size_t i = 0; i < _extraPendingCount; ++i) {
+                const Pending &p = _extraPending[i];
+                const auto row = static_cast<unsigned>(_scanline - p.y);
+                const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
+                uint8_t low = peekVram(address), high = peekVram(static_cast<uint16_t>(address + 8u));
+                if (p.attributes & 0x40u) {
+                    low = reverseBits(low);
+                    high = reverseBits(high);
+                }
+                _extraLine[_extraLineCount++] = {p.x, p.attributes, low, high, false};
+            }
         }
     } else if (_dot == 321) {
         _lineSpriteCount = 0; // Rendering off: nothing carried to the next line.
+        _extraLineCount = 0;
     }
     if (_scanline < visibleLines && _dot >= 1 && _dot <= 256) outputPixel();
 }
@@ -358,6 +380,18 @@ void NesPpu::outputPixel() {
                 zero = sprite.zero;
                 break;
             }
+            // Limit off: sprites after the eighth, lower priority, never sprite 0.
+            for (std::size_t i = 0; spritePixel == 0 && i < _extraLineCount; ++i) {
+                const LineSprite &sprite = _extraLine[i];
+                const int column = x - sprite.x;
+                if (column < 0 || column > 7) continue;
+                const unsigned bit = 7u - static_cast<unsigned>(column);
+                const auto value = static_cast<uint8_t>((((sprite.high >> bit) & 1u) << 1) | ((sprite.low >> bit) & 1u));
+                if (value == 0) continue;
+                spritePixel = value;
+                spritePalette = static_cast<uint8_t>(4u + (sprite.attributes & 3u));
+                behind = (sprite.attributes & 0x20u) != 0;
+            }
         }
         // Sprite 0 hit: opaque sprite-0 pixel over an opaque background pixel,
         // never at x = 255; left clipping already removed clipped pixels.
@@ -372,8 +406,7 @@ void NesPpu::outputPixel() {
         }
     }
     const auto offset = static_cast<std::size_t>(_scanline * ScreenFrames::width + x);
-    _working[offset] = colour;
-    _frames.scanline(static_cast<std::size_t>(_scanline))[static_cast<std::size_t>(x)] = nesRgbPalette()[colour];
+    _working[offset] = colour; // RGB is produced once per picture in startVblank().
 }
 
 void NesPpu::startVblank() {
@@ -383,7 +416,14 @@ void NesPpu::startVblank() {
     }
     _suppressVblank = false;
     // Publish exactly once per finished picture, from the PPU's own timing.
+    // Palette indices become RGB here, once per picture (H: cheaper than per dot).
     _completed = _working;
+    const auto &rgb = nesRgbPalette();
+    for (std::size_t y = 0; y < ScreenFrames::height; ++y) {
+        auto line = _frames.scanline(y);
+        const uint8_t *indices = _working.data() + y * ScreenFrames::width;
+        for (std::size_t x = 0; x < ScreenFrames::width; ++x) line[x] = rgb[indices[x] & 0x3fu];
+    }
     _frames.publish();
 }
 
@@ -522,6 +562,8 @@ void NesPpu::loadState(StateReader &in) {
     next->_vblankAge = in.u32();
     next->_suppressVblank = in.boolean();
     next->_dataReadCooldown = StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown");
+    next->_extraPendingCount = 0; // Drawing-only extras are not state; rebuilt next line.
+    next->_extraLineCount = 0;
     next->_lastDataValue = in.u8();
     in.bytes(next->_working);
     in.bytes(next->_completed);

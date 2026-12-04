@@ -13,6 +13,11 @@ public:
     ScreenRenderer &operator=(const ScreenRenderer &) = delete;
 
     void draw(int drawableWidth, int drawableHeight);
+    // Integer scaling with black borders (default) or the largest 16:15 fit.
+    void setIntegerScale(bool integer) { _integerScale = integer; }
+    // LAT: wait until the GPU has finished, so the driver never queues more
+    // than the one picture being shown (no triple buffering behind our back).
+    static void finish();
     std::uint64_t uploadCount() const { return _uploadCount; }
 
 private:
@@ -22,6 +27,7 @@ private:
     unsigned _program = 0;
     unsigned _vao = 0;
     unsigned _texture = 0;
+    bool _integerScale = true;
 };
 
 } // namespace matnes
