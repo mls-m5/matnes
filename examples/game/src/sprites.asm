@@ -33,7 +33,8 @@ draw_all:
     JSR draw_shots
     JSR draw_actors
     JSR draw_bullets
-    ; Hide the remaining sprites.
+; Hides the shadow-OAM sprites after oam_ptr.
+oam_finish:
     LDA oam_full
     BNE @done
     LDY oam_ptr
