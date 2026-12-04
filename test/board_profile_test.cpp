@@ -179,9 +179,9 @@ TEST_CASE("NROM keeps its header profile and mismatched or unsupported mappers f
     EXPECT_THROW(selectBoardProfile(nrom, ExplicitProfile{BoardType::Fme7, Region::Ntsc}), std::runtime_error);
     auto mapper69 = syntheticDump(128, 128, 0x1u);
     EXPECT_THROW(selectBoardProfile(mapper69, ExplicitProfile{BoardType::Nrom, Region::Ntsc}), std::runtime_error);
-    auto mapper5 = nrom;
-    mapper5.header.flags6 = 0x50; // MMC5: not implemented.
-    EXPECT_THROW(selectBoardProfile(mapper5), std::runtime_error);
+    auto mapper6 = nrom;
+    mapper6.header.flags6 = 0x60; // Mapper 6: not implemented.
+    EXPECT_THROW(selectBoardProfile(mapper6), std::runtime_error);
 }
 
 TEST_CASE("NES 2.0 header supplies region and RAM for an explicit board but never the board type") {

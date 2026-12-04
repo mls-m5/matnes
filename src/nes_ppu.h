@@ -212,6 +212,8 @@ private:
     // its mapGeneration() stays the same (null: no cache, ask the mapper).
     const uint32_t *_mapGeneration = nullptr;
     bool _watchAddress = false; // The mapper wants every PPU bus address.
+    bool _mapperNametables = false; // The mapper may supply nametables (MMC5).
+    void fetchSpritePattern(unsigned slot);
     uint32_t _windowGeneration = 0;
     std::array<const uint8_t *, 8> _chrWindows{};
     std::array<uint16_t, 4> _nametableOffsets{};

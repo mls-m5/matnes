@@ -6,20 +6,20 @@
 
 namespace matnes {
 namespace {
-constexpr std::size_t chrRamSize = 8 * 1024;
 }
 
 Mmc3Mapper::Mmc3Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _rom(rom) {
     const auto prgSize = _rom.progRomData.size();
     if (prgSize < 2 * prgBankSize || prgSize % prgBankSize != 0) throw std::runtime_error("MMC3 requires PRG data in whole 8 KiB banks, at least 16 KiB");
-    if (prgSize > 64 * prgBankSize) throw std::runtime_error("MMC3 addresses at most 512 KiB PRG");
+    // Real TxROM boards stop at 512 KiB; the full 8-bit registers reach 2 MiB (homebrew "oversize").
+    if (prgSize > 256 * prgBankSize) throw std::runtime_error("MMC3 addresses at most 2 MiB PRG");
     if (_rom.charRomData.size() % chrBankSize != 0) throw std::runtime_error("MMC3 requires CHR data in whole 1 KiB banks");
     if (_rom.charRomData.size() > 256 * chrBankSize) throw std::runtime_error("MMC3 addresses at most 256 KiB CHR");
     if (!_rom.trainerData.empty()) throw std::runtime_error("MMC3 trainers are not supported");
     if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error("MMC3 four-screen boards are not supported yet");
     _prgRam.assign(prgRamSize < 8 * 1024 ? prgRamSize : 8 * 1024, 0);
     _prgBanks = prgSize / prgBankSize;
-    if (_rom.charRomData.empty()) _chrRam.assign(chrRamSize, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
     _chrBanks = (_chrRam.empty() ? _rom.charRomData.size() : _chrRam.size()) / chrBankSize;
     _horizontal = (_rom.header.flags6 & 0x01u) == 0;
     updateBanks();

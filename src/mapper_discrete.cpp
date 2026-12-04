@@ -54,7 +54,7 @@ DiscreteMapper::DiscreteMapper(const cartrige::RomData &rom, Kind kind) : _rom(r
     if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error(name + " four-screen boards are not supported");
     _busConflicts = _rom.header.isNes2() && _rom.header.submapper() == 2 && kind != Kind::Bnrom && kind != Kind::Nina001;
     _vertical = (_rom.header.flags6 & 0x01u) != 0;
-    if (_rom.charRomData.empty()) _chrRam.assign(bank8, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
     if (kind == Kind::Nina001) _prgRam.assign(bank8, 0);
     apply();
 }

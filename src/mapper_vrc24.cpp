@@ -11,7 +11,7 @@ Vrc24Mapper::Vrc24Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) :
     if (!_rom.trainerData.empty()) throw std::runtime_error("VRC2/4 trainers are not supported");
     if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error("VRC2/4 has no four-screen mode");
     if (_mapper != 21 && _mapper != 22 && _mapper != 23 && _mapper != 25) _mapper = 21;
-    if (_rom.charRomData.empty()) _chrRam.assign(8 * 1024, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
     _prgRam.assign(prgRamSize < 8 * 1024 ? prgRamSize : 8 * 1024, 0);
 }
 

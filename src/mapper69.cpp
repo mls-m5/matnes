@@ -7,7 +7,6 @@
 
 namespace matnes {
 namespace {
-constexpr std::size_t chrRamSize = 8 * 1024;
 // Physical CIRAM page for each logical nametable 0..3, per command C mode.
 constexpr std::array<std::array<uint8_t, 4>, 4> ciramPages = {{
     {0, 1, 0, 1}, // 0: vertical
@@ -37,8 +36,8 @@ Fme7Mapper::Fme7Mapper(const cartrige::RomData &rom, std::size_t prgRamSize, boo
 
     _prgBanks = prgSize / prgBankSize;
     _chrIsRam = _rom.charRomData.empty();
-    if (_chrIsRam) _chrRam.assign(chrRamSize, 0);
-    _chrBanks = (_chrIsRam ? chrRamSize : _rom.charRomData.size()) / chrBankSize;
+    if (_chrIsRam) _chrRam.assign(chrRamBytes(_rom), 0);
+    _chrBanks = (_chrIsRam ? _chrRam.size() : _rom.charRomData.size()) / chrBankSize;
 
     // Power-on registers are undefined; choose bank 0 everywhere. $E000 is
     // hard-wired to the last bank, so the reset vector is valid before any write.

@@ -77,6 +77,7 @@ std::optional<BoardType> headerBoard(unsigned mapper) {
     case 2: return BoardType::Uxrom;
     case 3: return BoardType::Cnrom;
     case 4: return BoardType::Mmc3;
+    case 5: return BoardType::Mmc5;
     case 7: return BoardType::Axrom;
     case 9: return BoardType::Mmc2;
     case 10: return BoardType::Mmc4;
@@ -107,6 +108,7 @@ std::size_t headerPrgRam(BoardType type, const cartrige::RomData &rom) {
     switch (type) {
     case BoardType::Nrom: case BoardType::Mmc1: case BoardType::Mmc3: case BoardType::Mmc4: case BoardType::Vrc24:
         return 8 * 1024;
+    case BoardType::Mmc5: return 64 * 1024; // iNES 1.0 cannot say; 64 KiB covers every board.
     default: return 0; // NINA-001's 8 KiB is part of the board itself.
     }
 }
@@ -128,6 +130,7 @@ unsigned boardMapperNumber(BoardType type) {
     case BoardType::Gxrom: return 66;
     case BoardType::Camerica: return 71;
     case BoardType::Vrc24: return 21;
+    case BoardType::Mmc5: return 5;
     }
     return 0;
 }
@@ -159,7 +162,7 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
     const unsigned mapper = rom.header.mapper();
     if (mapper != 69 && !headerBoard(mapper)) {
         throw std::runtime_error("Unsupported mapper " + std::to_string(mapper) +
-                                 "; implemented: 0, 1, 2, 3, 4, 7, 9, 10, 11, 21, 22, 23, 25, 34, 66, 69 and 71 "
+                                 "; implemented: 0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 21, 22, 23, 25, 34, 66, 69 and 71 "
                                  "(see docs/mappers.md)");
     }
     if (chosen) {
@@ -232,6 +235,7 @@ std::optional<BoardType> parseBoardType(std::string_view text) {
     if (text == "gxrom") return BoardType::Gxrom;
     if (text == "camerica") return BoardType::Camerica;
     if (text == "vrc") return BoardType::Vrc24;
+    if (text == "mmc5") return BoardType::Mmc5;
     return std::nullopt;
 }
 
@@ -258,6 +262,7 @@ const char *boardTypeName(BoardType type) {
     case BoardType::Gxrom: return "gxrom";
     case BoardType::Camerica: return "camerica";
     case BoardType::Vrc24: return "vrc";
+    case BoardType::Mmc5: return "mmc5";
     }
     return "?";
 }

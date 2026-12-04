@@ -8,7 +8,10 @@ constexpr uint8_t apuStatusOpenBit = 0x20;
 
 bool CpuIoMap::write(uint16_t address, uint8_t value) {
     switch (cpuWriteOwner(address)) {
-    case CpuPort::PpuRegister: _ppu.writeRegister(ppuRegisterIndex(address), value); return true;
+    case CpuPort::PpuRegister:
+        _cartridge.ppuRegisterWrite(ppuRegisterIndex(address), value); // MMC5 snoops $2000/$2001.
+        _ppu.writeRegister(ppuRegisterIndex(address), value);
+        return true;
     case CpuPort::ApuRegister: _apu.writeRegister(address, value); return true;
     case CpuPort::OamDma: _dma.requestOamDma(value); return true;
     case CpuPort::ControllerStrobe: _controllers.writeStrobe(value); return true;
