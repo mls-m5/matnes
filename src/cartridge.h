@@ -5,6 +5,7 @@
 #include "state_io.h"
 #include "loadnes.h"
 #include <memory>
+#include <span>
 #include <string>
 
 namespace matnes {
@@ -33,6 +34,9 @@ public:
     // reports every address it drives, dot by dot, to ppuAddress().
     virtual bool watchesPpuAddress() const { return false; }
     virtual void ppuAddress(uint16_t) {}
+    // The board's work RAM at $6000 (all of it, banked or not), for battery
+    // saves; empty when there is none.
+    virtual std::span<uint8_t> workRam() { return {}; }
     // Expansion audio (Sunsoft 5B), on the APU mix scale; read once per CPU
     // cycle after clockCpu(). Boards without it return false / 0.
     virtual bool hasExpansionAudio() const { return false; }
@@ -85,13 +89,28 @@ public:
     void loadState(StateReader &in) {
         ++_mapGeneration;
         _mapper->loadState(in);
+        ++_ramWrites; // The state may hold other RAM contents than the .sav.
     }
     std::string describeMapper() const { return _mapper->describeState(); }
+
+    // Battery-backed work RAM (profile.battery and RAM present), for .sav
+    // files. Dirty after any CPU write to $6000-$7FFF since markSaved().
+    bool hasBatteryRam() const { return _profile && _profile->battery && !_mapper->workRam().empty(); }
+    std::span<const uint8_t> batteryRam() const {
+        return hasBatteryRam() ? std::span<const uint8_t>(_mapper->workRam()) : std::span<const uint8_t>{};
+    }
+    std::span<uint8_t> mutableWorkRam() { return _mapper->workRam(); }
+    bool batteryRamDirty() const { return hasBatteryRam() && _ramWrites != _ramWritesSaved; }
+    void markBatteryRamSaved() { _ramWritesSaved = _ramWrites; }
+    // Copies a save file into the RAM; false (nothing changed) if the size differs.
+    bool loadBatteryRam(std::span<const uint8_t> bytes);
 private:
     Cartridge(cartrige::RomData rom, const std::optional<ExplicitProfile> &profile);
     cartrige::RomData _rom; // PRG and CHR stay here for the mapper's whole lifetime.
     std::optional<BoardProfile> _profile;
     std::unique_ptr<IMapper> _mapper;
     uint32_t _mapGeneration = 1;
+    uint64_t _ramWrites = 0;      // CPU writes to $6000-$7FFF.
+    uint64_t _ramWritesSaved = 0;
 };
 } // namespace matnes

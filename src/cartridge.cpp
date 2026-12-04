@@ -4,6 +4,7 @@
 #include "mapper_mmc1.h"
 #include "mapper_mmc3.h"
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -36,6 +37,7 @@ public:
         return static_cast<uint8_t>(_rom.progRomData[(address - 0x8000) % _rom.progRomData.size()]);
     }
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
+    std::span<uint8_t> workRam() override { return _prgRam; }
     bool mappingFollowsWrites() const override { return true; }
     const uint8_t *chrWindow(uint16_t address) const override {
         const auto offset = static_cast<std::size_t>(address & 0x1c00u);
@@ -72,7 +74,7 @@ public:
     }
 private:
     const cartrige::RomData &_rom;
-    // Preserve the existing diagnostic board's 8 KiB work RAM. No battery I/O.
+    // Preserve the existing diagnostic board's 8 KiB work RAM (never battery-backed).
     std::array<uint8_t, 8192> _prgRam{};
     std::array<uint8_t, 8192> _chrRam{};
 };
@@ -98,8 +100,18 @@ Cartridge::Cartridge(cartrige::RomData rom, std::unique_ptr<IMapper> mapper)
     : _rom(std::move(rom)), _mapper(std::move(mapper)) {
     if (!_mapper) throw std::invalid_argument("Cartridge requires a mapper");
 }
+bool Cartridge::loadBatteryRam(std::span<const uint8_t> bytes) {
+    if (!hasBatteryRam()) return false;
+    const auto ram = _mapper->workRam();
+    if (bytes.size() != ram.size()) return false;
+    std::copy(bytes.begin(), bytes.end(), ram.begin());
+    _ramWritesSaved = _ramWrites;
+    return true;
+}
+
 bool Cartridge::write(uint16_t address, uint8_t value) {
     ++_mapGeneration;
+    if (address >= 0x6000 && address < 0x8000) ++_ramWrites;
     return _mapper->write(address, value);
 }
 std::optional<uint8_t> Cartridge::read(uint16_t address) { return _mapper->read(address); }
