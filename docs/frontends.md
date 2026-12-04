@@ -76,7 +76,10 @@ limit), Buttons, Help, and Info and debugger (performance line, ROM
 description, debug panel switch). Choosing a program closes the drawer. A
 `.nes` file can be dropped anywhere on the page. On phone widths (< 600 px)
 the buttons form a 2×2 grid, the drawer covers the screen, and scaling
-defaults to "fill" (integer steps would leave a small picture).
+defaults to "fill" (integer steps would leave a small picture). With integer
+scaling the framed canvas is sized to exactly the largest whole multiple of
+256×240 device pixels that fits (2× on a 1280×900 window, 3× on 1920×1200),
+so there is no black margin inside the frame; the stage may grow to 1100 px.
 
 **Your ROMs.** Every opened file that parses as iNES is kept in the browser's
 **IndexedDB** (database `matnes`, store `roms`, keyed by the PRG+CHR CRC, so a

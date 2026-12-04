@@ -824,7 +824,7 @@ function toggleFullscreen() {
     }
 }
 byId("fullscreen").addEventListener("click", toggleFullscreen);
-document.addEventListener("fullscreenchange", () => resizeScreen());
+document.addEventListener("fullscreenchange", () => fitScreen());
 // Phones: fill the width (integer steps would leave a small picture there).
 const defaultScale = () => (Math.min(window.innerWidth, window.innerHeight) < 600 ? "fill" : "integer");
 function loadScale() {
@@ -837,6 +837,7 @@ function loadScale() {
 byId("scale").value = loadScale();
 byId("scale").addEventListener("change", () => {
     if (wasm) wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
+    fitScreen();
     try {
         localStorage.setItem("matnes-scale", byId("scale").value);
     } catch (error) {
@@ -886,10 +887,33 @@ byId("bindings-reset").addEventListener("click", () => {
     finishCapture("Defaults restored for player " + (player + 1) + ".");
 });
 
-function resizeScreen() {
-    const bounds = screenCanvas.getBoundingClientRect();
+// Integer scaling on the page: the framed canvas is exactly the largest whole
+// multiple of 256x240 device pixels that fits the stage, so there is no black
+// margin inside the frame. Fill and fullscreen use the CSS size.
+const screenBorder = 4;
+function fitScreen() {
+    const wrap = byId("screen-wrap");
+    if (document.fullscreenElement || byId("scale").value !== "integer") {
+        screenCanvas.style.width = screenCanvas.style.height = wrap.style.width = "";
+        return;
+    }
     const ratio = window.devicePixelRatio || 1;
-    const error = wasm._matnes_draw_screen(Math.round(bounds.width * ratio), Math.round(bounds.height * ratio));
+    const room = document.querySelector(".stage").clientWidth - 2 * screenBorder;
+    const factor = Math.max(1, Math.floor((room * ratio) / 256));
+    const width = (256 * factor) / ratio + 2 * screenBorder, height = (240 * factor) / ratio + 2 * screenBorder;
+    screenCanvas.style.width = width + "px";
+    screenCanvas.style.height = height + "px";
+    wrap.style.width = width + "px";
+}
+
+function resizeScreen() {
+    // The drawing buffer covers the content box (inside the border), so whole
+    // scale steps stay whole on screen.
+    const bounds = screenCanvas.getBoundingClientRect();
+    const borders = screenCanvas.offsetWidth - screenCanvas.clientWidth;
+    const ratio = window.devicePixelRatio || 1;
+    const error = wasm._matnes_draw_screen(Math.round((bounds.width - borders) * ratio),
+                                           Math.round((bounds.height - borders) * ratio));
     if (error) screenStatus.textContent = "The picture could not be shown: " + wasm.UTF8ToString(error);
 }
 
@@ -909,7 +933,12 @@ async function init() {
     wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
     renderBindings();
     new ResizeObserver(resizeScreen).observe(screenCanvas);
-    window.addEventListener("resize", resizeScreen);
+    new ResizeObserver(fitScreen).observe(document.querySelector(".stage"));
+    window.addEventListener("resize", () => {
+        fitScreen();
+        resizeScreen();
+    });
+    fitScreen();
     resizeScreen();
     buildProgramMenu();
     renderRomList();
