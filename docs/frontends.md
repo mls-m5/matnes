@@ -84,7 +84,7 @@ headless with `SDL_VIDEODRIVER=offscreen`:
   `matnes_load_demo` (controller from `web_demo_rom.h`) stays for the replay
   API and the tests.
   `tools/web-smoke.cjs` builds and runs every program and replays
-  `test/rostbit-level1.mnr` in WASM to the won boss fight (score 007630).
+  `test/rostbit-game.mnr` in WASM to the won boss fight (score 007630).
 - `requestAnimationFrame` calls `matnes_frame(t)`, which emulates according to
   the regulator and draws the latest complete game picture with the same GL renderer as
   native. The renderer is rebuilt on every load, so an old picture is never

@@ -9,6 +9,7 @@ PAL_GREY = 1          ; Charge blink, hit flash, unlit lamp.
 PAL_WARM = 2          ; Shots, items, HUD, explosions, lit lamp.
 PAL_ENEMY = 3
 FLIP_H = $40
+FLIP_V = $80
 
 HUD_X = 16
 HUD_ENERGY_Y = 19     ; OAM y (sprite top - 1), below the ceiling row.

@@ -36,18 +36,26 @@ hide_sprites:
     BNE @loop
     RTS
 
+; Background palettes of the current level, then the sprite palettes.
 load_palette:
     LDA #$3F
     STA PPUADDR
     LDA #$00
     STA PPUADDR
+    LDY #0
+@background:
+    LDA (lvl_palette),Y
+    STA PPUDATA
+    INY
+    CPY #16
+    BNE @background
     LDX #0
-@loop:
-    LDA palette,X
+@sprites:
+    LDA sprite_palette,X
     STA PPUDATA
     INX
-    CPX #32
-    BNE @loop
+    CPX #16
+    BNE @sprites
     RTS
 
 ; Both nametables and their attribute tables, rendering off.
@@ -92,11 +100,17 @@ draw_text:
 @done:
     RTS
 
-palette:
+palette_shaft:          ; Level 1: rust and moss.
     .byte $0F, $07, $17, $27 ; 0 rock
     .byte $0F, $07, $1A, $2A ; 1 moss
-    .byte $0F, $01, $11, $21 ; 2 metal
+    .byte $0F, $01, $11, $21 ; 2 metal, magnet plates
     .byte $0F, $06, $27, $30 ; 3 lamps and text
+palette_halls:          ; Level 2: violet rock, cold moss.
+    .byte $0F, $03, $13, $23
+    .byte $0F, $03, $1B, $2B
+    .byte $0F, $01, $11, $21
+    .byte $0F, $06, $27, $30
+sprite_palette:
     .byte $0F, $00, $27, $38 ; Bitt
     .byte $0F, $00, $10, $30 ; Grey: charge blink, hit flash, unlit lamp
     .byte $0F, $16, $27, $38 ; Warm: shots, items, HUD, explosions

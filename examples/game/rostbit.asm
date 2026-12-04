@@ -99,6 +99,20 @@ mus_vol = $85
 snd_pal = $86         ; 1 on PAL (period table), from detect_region.
 snd_t0 = $87
 
+lvl_data = $88        ; The current level (load_level copies its level_table
+lvl_cols = $8A        ; entry here, LEVEL_ENTRY bytes): map, width in columns,
+lvl_max_cam = $8B     ; camera limit (2 bytes), spawn list (2 bytes) and count,
+lvl_spawns = $8D      ; boss room flag, exit x (2 bytes, 0 = none) and the
+lvl_spawn_count = $8F ; background palette (2 bytes).
+lvl_boss = $90
+lvl_exit = $91
+lvl_palette = $93
+level = $95           ; 0-based level number.
+boots = $96           ; Magnet boots collected.
+magnet = $97          ; Bitt hangs from a magnet plate.
+spawn_off = $98       ; Byte offset of the spawn entry being handled.
+next_pending = $99    ; End screen leads to the next level (1) or the title (0).
+
 cam_lo = $30
 cam_hi = $31
 right_col = $32       ; Next metatile column to stream on the right.
@@ -219,6 +233,8 @@ reset:
     BNE @clear
     JSR hide_sprites
     JSR sound_init
+    LDA #0
+    JSR load_level    ; Title palette and level 1.
 @vblank2:
     BIT PPUSTATUS
     BPL @vblank2
@@ -306,7 +322,7 @@ irq:
 .include "src/sound.asm"
 .include "sound.inc"
 .include "../lib/debug.asm"
-.include "level1.inc"
+.include "levels.inc"
 
 .org $FFFA
 .word nmi, reset, irq

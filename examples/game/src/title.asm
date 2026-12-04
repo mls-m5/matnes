@@ -6,6 +6,8 @@ TITLE_DEMO_DELAY = 150 ; Frames before the attract demo starts.
 enter_title:
     JSR music_stop
     LDA #0
+    JSR load_level    ; Level 1's palette for the title.
+    LDA #0
     STA state
     STA demo_mode
     STA demo_done
@@ -84,17 +86,34 @@ text_owner:
     .byte >($2000 + 24 * 32 + 5), <($2000 + 24 * 32 + 5)
     .byte "(C) MATTIAS LASERSK[LD", 0 ; '[' is drawn as an O with dots.
 
-; End screens (state 2): the victory after The Drill and the game over. Text
-; and the final score; Start or a few seconds lead back to the title.
+; End screens (state 2): level clear, the won game and the game over. Text
+; and the score; Start or a few seconds lead on.
 END_SCREEN_FRAMES = 240 ; Counted every second frame.
-enter_victory:
+; After the boss (level clear, Start leads to the next level) or at the last
+; level's exit (the game is won, Start leads to the title).
+enter_level_end:
+    LDA level
+    CLC
+    ADC #1
+    CMP #LEVEL_COUNT
+    BCS @won
+    STA next_pending
+    LDA #<clear_texts
+    LDX #>clear_texts
+    JMP @show
+@won:
+    LDA #0
+    STA next_pending
     LDA #<victory_texts
     LDX #>victory_texts
+@show:
     JSR enter_end_screen
     LDA #SONG_WIN
     JMP music_play
 
 enter_game_over:
+    LDA #0
+    STA next_pending
     LDA #<game_over_texts
     LDX #>game_over_texts
     JMP enter_end_screen
@@ -170,17 +189,29 @@ victory_update:
     CMP #END_SCREEN_FRAMES
     BNE @done
 @title:
+    LDA next_pending
+    BEQ @to_title
+    JMP next_level
+@to_title:
     JMP enter_title
 @done:
     RTS
 
+clear_texts:
+    .word text_drill, text_clear, text_score, 0
 victory_texts:
-    .word text_won, text_quiet, text_score, 0
+    .word text_core, text_quiet, text_score, 0
 game_over_texts:
     .word text_game_over, text_score, 0
-text_won:
+text_drill:
     .byte >($2000 + 10 * 32 + 5), <($2000 + 10 * 32 + 5)
     .byte "YOU STOPPED THE DRILL!", 0
+text_clear:
+    .byte >($2000 + 13 * 32 + 9), <($2000 + 13 * 32 + 9)
+    .byte "LEVEL 1 CLEAR", 0
+text_core:
+    .byte >($2000 + 10 * 32 + 3), <($2000 + 10 * 32 + 3)
+    .byte "YOU SWITCHED OFF THE CORE!", 0
 text_quiet:
     .byte >($2000 + 13 * 32 + 5), <($2000 + 13 * 32 + 5)
     .byte "THE MINE SLEEPS AGAIN", 0

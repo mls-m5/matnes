@@ -38,9 +38,10 @@ light, rust and green patches of moss.
   time" (a few frames after the edge) and a buffered jump just before
   landing.
 - **The spark gun**: short, fast shots; charging shows as a blinking palette.
-- **Magnet boots** (our own twist, unlocked in level 2): on blue metal plates
-  in the ceiling Bitt can hold A to flip gravity and walk on the ceiling until
-  the plate ends. This makes levels with puzzles and alternative routes.
+- **Magnet boots** (our own twist, picked up in level 2): under blue magnet
+  plates in the ceiling Bitt can jump up and hold A to stick to the plate and
+  walk on the ceiling until the plate ends or A is released. This makes
+  levels with puzzles and alternative routes.
 - **Energy**: 8 health steps in the HUD. Batteries refill, bolts give points
   and 100 bolts give an extra life.
 - **Checkpoints**: lamps on the wall that light up when you pass them.
@@ -63,6 +64,14 @@ moving platforms, a checkpoint in the middle. It ends with a boss room.
 **Boss: The Drill** – a large drilling machine that moves between the walls of
 its room, drills loose rocks that fall from the ceiling and becomes
 vulnerable when its drill is stuck in the wall.
+
+## Level 2: The Magnet Halls
+
+Deeper down the rock turns violet. The magnet boots lie at the start; blue
+magnet plates line the ceiling over pits and over a wall too high to jump.
+Bitt hangs upside down from a plate while A is held and walks along it; a gap
+between plates is crossed by dropping onto a pillar and jumping up again. The
+level ends at the gate of the Core (a boss for it is a later addition).
 
 ## Technical frame
 
