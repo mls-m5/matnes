@@ -12,11 +12,13 @@ ACT_KRYP = 1          ; Crawler: walks its platform, turns at walls and edges.
 ACT_STUD = 2          ; Hopper: jumps towards Bitt at intervals.
 ACT_FLAD = 3          ; Flyer: sways in a wave, dives when Bitt is below.
 ACT_TORN = 4          ; Turret: fires slow bullets in four directions.
-ACT_BOLT = 5
-ACT_BATTERY = 6
-ACT_LAMP = 7          ; Checkpoint.
-ACT_PUFF = 8          ; Explosion.
-FIRST_ITEM = ACT_BOLT ; Types below this are enemies.
+ACT_ROCK = 5          ; Falling rock (the boss shakes them loose).
+ACT_BOLT = 6
+ACT_BATTERY = 7
+ACT_LAMP = 8          ; Checkpoint.
+ACT_PUFF = 9          ; Explosion.
+ACT_PLAT = 10         ; Moving platform, 32x8, Bitt can ride it.
+FIRST_ITEM = ACT_BOLT ; Types below this are enemies (shootable, harmful).
 
 STUD_WAIT = 70        ; Frames on the ground between jumps.
 STUD_JUMP = 256 - 56  ; 3.5 px/frame up, in 1/16 px.
@@ -26,24 +28,24 @@ FLAD_DIVE = 2
 TORN_PERIOD = 110
 PUFF_FRAMES = 20
 
-; Per type 0..8: hit points, contact damage, score (digit, amount), letter.
+; Per type 0..10: hit points, contact damage, score (digit, amount).
 type_hp:
-    .byte 0, 2, 3, 2, 4, 0, 0, 0, 0
+    .byte 0, 2, 3, 2, 4, 1, 0, 0, 0, 0, 0
 type_damage:
-    .byte 0, 1, 2, 2, 2, 0, 0, 0, 0
+    .byte 0, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0
 type_score_digit:
-    .byte 0, 3, 3, 3, 3, 0, 0, 0, 0
+    .byte 0, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0
 type_score_amount:
-    .byte 0, 1, 2, 3, 5, 0, 0, 0, 0   ; Hundreds.
+    .byte 0, 1, 2, 3, 5, 1, 0, 0, 0, 0, 0   ; Hundreds; the rock 10.
 ; Hit boxes relative to the actor's top-left corner.
 type_box_x:
-    .byte 0, 2, 2, 2, 2, 4, 4, 4, 0
+    .byte 0, 2, 2, 2, 2, 2, 4, 4, 4, 0, 0
 type_box_y:
-    .byte 0, 4, 4, 1, 1, 4, 4, 0, 0
+    .byte 0, 4, 4, 1, 1, 2, 4, 4, 0, 0, 0
 type_box_w:
-    .byte 0, 12, 12, 12, 12, 8, 8, 8, 0
+    .byte 0, 12, 12, 12, 12, 12, 8, 8, 8, 0, 32
 type_box_h:
-    .byte 0, 9, 11, 9, 13, 8, 8, 16, 0
+    .byte 0, 9, 11, 9, 13, 12, 8, 8, 16, 0, 8
 
 spawn_update:
     JSR camera_column
@@ -175,8 +177,8 @@ actors_update:
 
 actor_handlers:
     .word actor_idle - 1, kryp_update - 1, stud_update - 1, flad_update - 1
-    .word torn_update - 1, actor_idle - 1, actor_idle - 1, lamp_update - 1
-    .word puff_update - 1
+    .word torn_update - 1, rock_update - 1, actor_idle - 1, actor_idle - 1
+    .word lamp_update - 1, puff_update - 1, plat_update - 1
 
 actor_idle:
     RTS
@@ -504,11 +506,15 @@ flad_update:
 @done:
     RTS
 @dive:
+    LDA py_lo         ; Dive to 8 pixels below Bitt's top: level with the gun.
+    CLC
+    ADC #8
+    STA tmp4
     LDA ACT_Y,X
     CLC
     ADC #FLAD_DIVE
     STA ACT_Y,X
-    CMP py_lo
+    CMP tmp4
     BCS @climb
     CMP #200
     BCS @climb
@@ -625,6 +631,148 @@ fire_bullet:
     STA BUL_DX,Y
     LDA torn_dy,X
     STA BUL_DY,Y
+    RTS
+
+; Falling rock: gravity until it hits the ground, then it crumbles.
+rock_update:
+    JSR actor_fall
+    LDA ACT_Y,X
+    CMP #224
+    BCS @gone
+    CLC
+    ADC #16
+    STA tmp4
+    JSR actor_floor
+    LDX act_i
+    BCC @done
+    LDA tmp4          ; Rest on the ground for the explosion.
+    AND #$F0
+    SEC
+    SBC #16
+    STA ACT_Y,X
+    JMP make_puff
+@gone:
+    JMP actor_remove
+@done:
+    RTS
+
+; Moving platform: 1 pixel per frame, PLAT_RANGE pixels right, then back.
+; Carries Bitt when he stands on it.
+PLAT_RANGE = 64
+plat_update:
+    LDA ACT_STATE,X
+    BNE @moving
+    LDA #1            ; First frame: start towards the right.
+    STA ACT_STATE,X
+    LDA #0
+    STA ACT_DIR,X
+@moving:
+    JSR plat_carries
+    PHP
+    LDX act_i
+    JSR actor_walk
+    INC ACT_TIMER,X
+    LDA ACT_TIMER,X
+    CMP #PLAT_RANGE
+    BNE @carry
+    LDA #0
+    STA ACT_TIMER,X
+    LDA ACT_DIR,X
+    EOR #1
+    STA ACT_DIR,X
+    PLP               ; The step already taken still carries Bitt.
+    BCC @done
+    LDA ACT_DIR,X
+    EOR #1
+    JMP plat_push
+@carry:
+    PLP
+    BCC @done
+    LDA ACT_DIR,X
+    JMP plat_push
+@done:
+    RTS
+
+; Carry set if Bitt stands on platform X (feet on its top, inside its width).
+plat_carries:
+    LDA on_ground
+    BEQ @no
+    LDA dead_timer
+    BNE @no
+    LDA py_lo
+    CLC
+    ADC #24
+    CMP ACT_Y,X
+    BNE @no
+    JMP plat_overlaps
+@no:
+    CLC
+    RTS
+
+; Carry set if Bitt's feet (x+3..x+12) are over platform X's 32 pixels.
+plat_overlaps:
+    CLC               ; d = px + 3 + 10 - plat x must be in 0..41.
+    LDA px_lo
+    ADC #13
+    STA tmp4
+    LDA px_hi
+    ADC #0
+    STA tmp5
+    SEC
+    LDA tmp4
+    SBC ACT_XL,X
+    STA tmp4
+    LDA tmp5
+    SBC ACT_XH,X
+    BNE @no
+    LDA tmp4
+    CMP #42
+    BCS @no
+    SEC
+    RTS
+@no:
+    CLC
+    RTS
+
+; Moves Bitt one pixel: A = 0 right, 1 left.
+plat_push:
+    BNE @left
+    INC px_lo
+    BNE @done
+    INC px_hi
+@done:
+    RTS
+@left:
+    LDA px_lo
+    BNE @low
+    DEC px_hi
+@low:
+    DEC px_lo
+    RTS
+
+; For landing: carry set and A = top y if a platform is under Bitt's feet at
+; y = tmp2 (falling or standing). Keeps tmp2.
+probe_platforms:
+    LDX #0
+@loop:
+    LDA ACT_TYPE,X
+    CMP #ACT_PLAT
+    BNE @next
+    LDA tmp2
+    SEC
+    SBC ACT_Y,X
+    CMP #6            ; Feet 0..5 pixels into its top.
+    BCS @next
+    JSR plat_overlaps
+    BCC @next
+    LDA ACT_Y,X
+    SEC
+    RTS
+@next:
+    INX
+    CPX #NUM_ACTORS
+    BNE @loop
+    CLC
     RTS
 
 ; Checkpoint lamp: lights when Bitt reaches it and moves the restart point.
@@ -798,8 +946,8 @@ draw_actors:
 
 draw_handlers:
     .word actor_idle - 1, draw_kryp - 1, draw_stud - 1, draw_flad - 1
-    .word draw_torn - 1, draw_bolt - 1, draw_battery - 1, draw_lamp - 1
-    .word draw_puff - 1
+    .word draw_torn - 1, draw_rock - 1, draw_bolt - 1, draw_battery - 1
+    .word draw_lamp - 1, draw_puff - 1, draw_plat - 1
 
 draw_kryp:
     LDA frame
@@ -834,6 +982,30 @@ draw_torn:
     LDA #$30
     STA spr_tile
     JMP put_block16
+
+draw_rock:
+    LDA #PAL_GREY
+    STA spr_attr
+    LDA #$44
+    STA spr_tile
+    JMP put_block16
+
+; Platform: tiles $14, $15, $15, $16 in a row.
+draw_plat:
+    LDA #PAL_GREY
+    STA spr_attr
+    LDA #$14
+    STA spr_tile
+    JSR put_pair      ; $14 $15
+    CLC
+    LDA sx_lo
+    ADC #16
+    STA sx_lo
+    LDA sx_hi
+    ADC #0
+    STA sx_hi
+    INC spr_tile      ; $15 $16
+    JMP put_pair
 
 draw_puff:
     LDA #PAL_WARM
