@@ -12,7 +12,7 @@ using namespace matnes;
 int main(int argc, char **argv) {
     Application app(argc, argv);
 
-    Window window("Lasersköld nes emulator");
+    Window window("Lasersköld NES emulator");
 
     window.style.fill.color(.4, 0, 0);
     window.updateStyle();

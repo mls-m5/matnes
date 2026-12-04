@@ -1,305 +1,320 @@
-# D1 och WEBBDEMO: frontenderna kör den gemensamma maskinen
+# D1 and WEBDEMO: the frontends run the shared machine
 
-## EmulatorSession (C++, gemensam)
+## EmulatorSession (C++, shared)
 
-`src/emulator_session.*` är den enda emuleringsvägen för native och webb.
-Den innehåller ingen GL, ljudenhet, väggklocka eller fil-I/O; frontenden ger
-tid, knappar och ROM-bytes.
+`src/emulator_session.*` is the only emulation path for native and web.
+It contains no GL, audio device, wall clock or file I/O; the frontend provides
+time, buttons and ROM bytes.
 
-- `load(bytes|RomData, RegionMode)` ersätter den gamla maskinen. Vid fel finns
-  ingen maskin kvar, och `error()` förklarar varför. Ett misslyckat försök kan
-  alltså inte lämna en tick-loop mot en förstörd maskin.
-- `RegionMode::Hz60` är **standard** (ägarens beslut i F): NTSC-maskin för alla
-  ROM:ar, även de europeiska. `Pal50` ger PAL-maskinen, och `Profile` ger
-  kortprofilens region.
-- `advance(nu)` emulerar de bilder som är på tur enligt `FramePacer` och
-  returnerar antalet. `stepPicture()` kör exakt en bild. Varje bild har en hård
-  cykelbudget; om den överskrids laddas maskinen ur.
-- `setPaused`, `reset` och `unload` släpper alla knappar. Paus och omladdning
-  nollställer regulatorn, så ingen ikappkörning sker.
-- `setBetweenPictures(hook)` är den enda platsen där frontenden får spara eller
-  ladda tillstånd, spela in input eller fylla en rewind-buffert (ST3). Den
-  anropas efter varje hel bild, aldrig mitt i en.
-- Ljudkön kommer med E4; den ska nollställas på samma ställen.
+- `load(bytes|RomData, RegionMode)` replaces the old machine. On error no
+  machine remains, and `error()` explains why. A failed attempt can
+  therefore not leave a tick loop running against a destroyed machine.
+- `RegionMode::Hz60` is the **default** (the owner's decision in F): NTSC machine for all
+  ROMs, including the European ones. `Pal50` gives the PAL machine, and `Profile` gives
+  the board profile's region.
+- `advance(now)` emulates the pictures that are due according to `FramePacer` and
+  returns their count. `stepPicture()` runs exactly one picture. Every picture has a hard
+  cycle budget; if it is exceeded the machine is unloaded.
+- `setPaused`, `reset` and `unload` release all buttons. Pause and reload
+  reset the regulator, so no catch-up running happens.
+- `setBetweenPictures(hook)` is the only place where the frontend may save or
+  load state, record input or fill a rewind buffer (ST3). It is
+  called after every complete picture, never in the middle of one.
+- The audio queue comes with E4; it should be reset in the same places.
 
-### FramePacer: låst till skärmen
+### FramePacer: locked to the display
 
-Varje skärmuppdatering lägger `förfluten tid × bilder/s` till en skuld och kör
-det avrundade antalet bilder (0–2). Resten kläms till ±0,45. Effekten:
+Every display refresh adds `elapsed time × pictures/s` to a debt and runs
+the rounded number of pictures (0–2). The remainder is clamped to ±0.45. The effect:
 
-- **60 Hz-läget på 60 Hz (eller 59,94 Hz):** exakt en ny bild per uppdatering,
-  utan luckor eller dubbletter. Maskinen går 0,17 % långsammare än 60,0988 Hz,
-  och ljudet resamplas efter faktisk fart när det finns (E4/F).
-- **120/144 Hz:** varje bild visas mer än en gång och ingen hoppas över.
-- **PAL på 60 Hz:** cirka 500 bilder på 600 uppdateringar. På 50 Hz blir det
-  exakt en per uppdatering.
-- **Sen callback eller dold flik:** högst 2 bilder och ingen storm.
+- **60 Hz mode on 60 Hz (or 59.94 Hz):** exactly one new picture per refresh,
+  without gaps or duplicates. The machine runs 0.17 % slower than 60.0988 Hz,
+  and audio is resampled to the actual speed when it exists (E4/F).
+- **120/144 Hz:** each picture is shown more than once and none is skipped.
+- **PAL on 60 Hz:** about 500 pictures in 600 refreshes. On 50 Hz it is
+  exactly one per refresh.
+- **Late callback or hidden tab:** at most 2 pictures and no storm.
 
-Bildfrekvensen beräknas som `master / ppuDivider / dots per bild`: NTSC
-60,0988 och PAL 50,0070 bilder/s. Fullständig mätning av presentation
-(steg F) återstår; detta är D1:s grund.
+The picture rate is computed as `master / ppuDivider / dots per picture`: NTSC
+60.0988 and PAL 50.0070 pictures/s. Full measurement of presentation
+(step F) remains; this is D1's foundation.
 
 ## Native: `matnes`
 
 ```sh
-matnes                      # testmönstret som tidigare
+matnes                      # the test pattern as before
 matnes ROM.nes [--region 60hz|pal|profile] [--exit-after N]
 ```
 
-- Tangentbord: piltangenter, `X` = A, `Z` = B, höger Shift/Backsteg = Select,
-  Enter = Start, `P` paus, `R` reset, Esc avslutar. Knapparna släpps när
-  fönstret tappar fokus.
-- Den första SDL-handkontrollen fungerar också: D-pad eller vänster spak. Den
-  nedre ansiktsknappen är B och den högra A.
-- Loopen läser input, kör `advance(nu)`, ritar den senaste hela bilden och
-  anropar `SDL_GL_SwapWindow` med vsync. Utan vsync (t.ex. offscreen) väntar
-  loopen 1 ms i stället för att spinna.
-- `--exit-after N` avslutar efter N bilder och skriver bildnummer, RAM
-  `$0010..0013` och `$6000`.
+- Keyboard: arrow keys, `X` = A, `Z` = B, right Shift/Backspace = Select,
+  Enter = Start, `P` pause, `R` reset, Esc quits. The buttons are released when
+  the window loses focus.
+- The first SDL controller also works: D-pad or left stick. The
+  bottom face button is B and the right one A.
+- The loop reads input, runs `advance(now)`, draws the latest complete picture and
+  calls `SDL_GL_SwapWindow` with vsync. Without vsync (e.g. offscreen) the
+  loop waits 1 ms instead of spinning.
+- `--exit-after N` quits after N pictures and prints the picture number, RAM
+  `$0010..0013` and `$6000`.
 
-CTest `native_cli` (när `MATNES_BUILD_GUI=ON`) kör den riktiga frontendloopen
-huvudlöst med `SDL_VIDEODRIVER=offscreen`:
-- A1-röktestet ger `pictures=5 $0010=42`.
-- TROM-programmet `controller` passerar självtestet (`$6000=00`) i både
-  60 Hz- och PAL-läge.
-- En saknad ROM ger fel.
+CTest `native_cli` (when `MATNES_BUILD_GUI=ON`) runs the real frontend loop
+headless with `SDL_VIDEODRIVER=offscreen`:
+- The A1 smoke test gives `pictures=5 $0010=42`.
+- The TROM program `controller` passes the self-test (`$6000=00`) in both
+  60 Hz and PAL mode.
+- A missing ROM gives an error.
 
-## Webb
+## Web
 
-- Sidan laddar WASM och startar direkt **demon** (WEBBDEMO): det egna
-  CC0-programmet `examples/tests/controller.asm`. CMake bäddar in källtexten
-  (`web_demo_rom.h`), och den assembleras i WASM vid start, så inget
-  värdverktyg behövs i Emscripten-bygget och ingen ROM-fil publiceras.
-- `requestAnimationFrame` anropar `matnes_frame(t)`, som emulerar enligt
-  regulatorn och ritar den senaste hela spelbilden med samma GL-renderare som
-  native. Renderaren byggs om vid varje laddning, så att en gammal bild aldrig
-  visas för en ny maskin.
-- Tangentbordet är detsamma som native. `blur` och dold flik släpper alla
-  knappar. Paus/Fortsätt och Återställ finns som knappar.
-- Bildtakt: 60 Hz (standard), 50 Hz PAL eller kortprofilens region. Valet
-  gäller nästa ROM.
-- Filväljaren finns kvar, och ROM-filer lämnar aldrig webbläsaren.
-- API: `matnes_load(data, size, choice)` (0 = 60 Hz, 1 = PAL, 2 = profil),
+- WEBBDEMO program menu: the page loads WASM and starts **Rostbit** at once.
+  A row of buttons (`#program-list`) chooses between Rostbit and the TROM
+  programs (controller, palette, background, scroll, sprites, sprite0, apu,
+  latency, pal-ntsc), each with a one-line description. CMake embeds the
+  sources of `examples/game`, `examples/lib` and `examples/tests` in the WASM
+  file system (`--embed-file`, Python tools excluded), and
+  `matnes_build_program(i)` assembles them with the same assembler and
+  PNG-to-CHR code as `matnes-asm`/`matnes-png2chr` (Rostbit is byte-identical
+  to the native build). No host tool is needed in the Emscripten build and no
+  ROM file is published. The page then starts the bytes like an opened ROM, so
+  the per-game picture rate, sprite limit, recordings and savestates work.
+  API: `matnes_program_count()`, `matnes_program_name(i)`,
+  `matnes_program_about(i)`, `matnes_build_program(i)` (address of the iNES
+  bytes, 0 on error) and `matnes_program_size()`. TROM fme7 is not in the menu
+  because mapper 69 needs an explicit board profile. The older
+  `matnes_load_demo` (controller from `web_demo_rom.h`) stays for the replay
+  API and the tests.
+  `tools/web-smoke.cjs` builds and runs every program and replays
+  `test/rostbit-level1.mnr` in WASM to the won boss fight (score 007630).
+- `requestAnimationFrame` calls `matnes_frame(t)`, which emulates according to
+  the regulator and draws the latest complete game picture with the same GL renderer as
+  native. The renderer is rebuilt on every load, so an old picture is never
+  shown for a new machine.
+- The keyboard is the same as native. `blur` and a hidden tab release all
+  buttons. Pause/Resume and Reset are available as buttons.
+- Picture rate: 60 Hz (default), 50 Hz PAL or the board profile's region. The choice
+  applies to the next ROM.
+- The file picker remains, and ROM files never leave the browser.
+- API: `matnes_load(data, size, choice)` (0 = 60 Hz, 1 = PAL, 2 = profile),
   `matnes_load_demo`, `matnes_frame`, `matnes_step_pictures`,
   `matnes_set_buttons`, `matnes_set_paused`, `matnes_reset`, `matnes_region`,
   `matnes_pictures_per_second`, `matnes_picture_number`,
-  `matnes_picture_checksum`, `matnes_read_ram`, `matnes_description` och
+  `matnes_picture_checksum`, `matnes_read_ram`, `matnes_description` and
   `matnes_error`.
 
-Pages-rökskriptet (Node, utan WebGL):
-- A1 via webb-API:t med alla tre val. Ett okänt val ger fel.
-- Demon i 60 Hz och PAL: en icke-tom bild efter 20 bilder. När B hålls i 30
-  bilder flyttas spriten från 120 till 148–151 (C4 genom webbens API).
+The Pages smoke script (Node, without WebGL):
+- A1 via the web API with all three choices. An unknown choice gives an error.
+- The demo in 60 Hz and PAL: a non-empty picture after 20 pictures. When B is held for 30
+  pictures the sprite moves from 120 to 148–151 (C4 through the web API).
 
-Inte verifierat i en riktig webbläsare här: den lokala Playwright-Chromium
-saknar systembibliotek (`libnspr4` m.fl.). WebGL-delen är densamma som före D1.
+Not verified in a real browser here: the local Playwright Chromium
+lacks system libraries (`libnspr4` etc.). The WebGL part is the same as before D1.
 
-## Tester
+## Tests
 
 `test/emulator_session_test.cpp`:
-- Bildfrekvenser per region.
-- 600 av 600 vid 60 och 59,94 Hz, 120/144 Hz utan överhopp, PAL på 60 och
-  50 Hz, samt sen callback och paus.
-- Sessionens laddning, regionval, paus som släpper knappar och felaktig ROM.
+- Picture rates per region.
+- 600 of 600 at 60 and 59.94 Hz, 120/144 Hz without skips, PAL on 60 and
+  50 Hz, plus late callback and pause.
+- Session loading, region choice, pause that releases buttons and an invalid ROM.
 
-## ST3 i frontenderna: snabbspar, spola tillbaka och inspelning
+## ST3 in the frontends: quick save, rewind and recording
 
-Logiken finns i `EmulatorSession`, så att native och webb delar den. Allt sker
-**mellan bilder** via agent3:s `saveMachineState`/`loadMachineState` (ST1) och
-`Recording`/`InputRecorder` (ST2). Det finns inga specialfall i kärnan.
+The logic lives in `EmulatorSession`, so native and web share it. Everything happens
+**between pictures** via agent3's `saveMachineState`/`loadMachineState` (ST1) and
+`Recording`/`InputRecorder` (ST2). There are no special cases in the core.
 
-- **Platser:** tio platser i minnet (`saveSlot`, `loadSlot`, `importSlot`).
-  Ett felaktigt tillstånd, fel ROM eller fel region ger fel och lämnar både
-  maskinen och platsen orörda. Laddning släpper knapparna och tömmer
-  ljudkön.
-- **Spola tillbaka:** ett tillstånd var 120:e bild (2 s vid 60 Hz) i en ring
-  om 60 (cirka 2 minuter, ~130 KB per tillstånd). Varje `rewindStep()` går ett
-  tillstånd bakåt; den äldsta punkten ligger kvar.
-- **Inspelning:** `startRecording()` sparar ett starttillstånd, ROM-CRC och
-  region, och därefter de knappar frontenden faktiskt satt per bild.
-  `stopRecording()` ger `.mnr`-text. `play(recording)` kontrollerar ROM och
-  region, laddar starttillståndet och styr knapparna tills inspelningen är
-  slut; under tiden ignoreras live-input.
+- **Slots:** ten slots in memory (`saveSlot`, `loadSlot`, `importSlot`).
+  An invalid state, wrong ROM or wrong region gives an error and leaves both
+  the machine and the slot untouched. Loading releases the buttons and empties
+  the audio queue.
+- **Rewind:** one state every 120th picture (2 s at 60 Hz) in a ring
+  of 60 (about 2 minutes, ~130 KB per state). Each `rewindStep()` goes one
+  state back; the oldest point remains.
+- **Recording:** `startRecording()` saves a start state, ROM CRC and
+  region, and then the buttons the frontend actually set per picture.
+  `stopRecording()` gives `.mnr` text. `play(recording)` checks ROM and
+  region, loads the start state and drives the buttons until the recording has
+  ended; meanwhile live input is ignored.
 
 ### Native
 
-| Tangent | Funktion |
+| Key | Function |
 |---|---|
-| 0–9 | välj plats (visas i fönstertiteln) |
-| F5 / F9 | spara / ladda plats; sparas även som `ROM.slotN.mnss` bredvid ROM:en och läses därifrån om platsen är tom |
-| Tab (håll) | spola tillbaka, cirka 6 tillstånd per sekund |
-| F12 | starta/stoppa inspelning, som skrivs till `ROM.N.mnr` |
-| F11 / Shift+F11 | lås RAM-sökningens kandidater (högst 16) på nuvarande värde / lås upp alla |
+| 0–9 | choose slot (shown in the window title) |
+| F5 / F9 | save / load slot; also saved as `ROM.slotN.mnss` next to the ROM and read from there if the slot is empty |
+| Tab (hold) | rewind, about 6 states per second |
+| F12 | start/stop recording, which is written to `ROM.N.mnr` |
+| F11 / Shift+F11 | lock the RAM search candidates (at most 16) at their current value / unlock all |
 
-`matnes ROM --play REC.mnr` spelar upp en inspelning. RAM-sökningens filter
-är F7 ökat, F8 minskat, F10 oförändrad och Shift+F10 ändrats; F9 laddar en
-plats.
+`matnes ROM --play REC.mnr` plays back a recording. The RAM search filters
+are F7 increased, F8 decreased, F10 unchanged and Shift+F10 changed; F9 loads a
+slot.
 
-### Webb
+### Web
 
-Webbläsaren använder själv F5 och F9, så webben har knappar i stället:
-- Plats, Spara, Ladda och Ladda ned (`.mnss`), samt uppladdning av ett
-  tillstånd.
-- *Håll för att spola tillbaka*.
-- *Spela in*: vid stopp laddas `.mnr`-filen ned.
-- Uppladdning av en `.mnr` spelar upp den.
+The browser itself uses F5 and F9, so the web has buttons instead:
+- Slot, Save, Load and Download (`.mnss`), plus uploading a
+  state.
+- *Hold to rewind*.
+- *Record*: on stop the `.mnr` file is downloaded.
+- Uploading an `.mnr` plays it back.
 
-Allt stannar i webbläsaren tills användaren laddar ned det.
+Everything stays in the browser until the user downloads it.
 
-### Tester
+### Tests
 
 `test/session_state_test.cpp`:
-- En plats återställer RAM och maskinhash. Tom plats och index utanför
-  intervallet ger fel.
-- En trasig uppladdning avvisas utan att något ändras.
-- Rewind-djup och återgång till bild 240 och 120.
-- Inspelning från satta knappar spelas upp i en annan session till identisk
-  maskinhash. Live-input ignoreras under uppspelningen, och fel ROM-CRC avvisas.
+- A slot restores RAM and the machine hash. An empty slot and an out-of-range
+  index give errors.
+- A broken upload is rejected without anything changing.
+- Rewind depth and return to pictures 240 and 120.
+- A recording made from set buttons plays back in another session to an identical
+  machine hash. Live input is ignored during playback, and a wrong ROM CRC is rejected.
 
-`native_cli` spelar upp en inspelning från `matnes-check frames --record`
-genom den riktiga native-loopen. Pages-rökskriptet testar platser,
-nedladdningens bytes som uppladdning, en trasig uppladdning, rewind, samt
-inspelning och uppspelning i WASM.
+`native_cli` plays back a recording from `matnes-check frames --record`
+through the real native loop. The Pages smoke script tests slots,
+the downloaded bytes as an upload, a broken upload, rewind, and
+recording and playback in WASM.
 
-Återstår i ST3, utanför frontenderna: `matnes-check state save|load|info|diff`
-och dumpar per minnesområde.
+Remaining in ST3, outside the frontends: `matnes-check state save|load|info|diff`
+and dumps per memory region.
 
-## F: jämn bildrytm, mätning och val per spel
+## F: smooth picture pacing, measurement and choice per game
 
-**Planerare:** `FramePacer` i `EmulatorSession` är den gemensamma C++-planeraren
-för native och webb. Den ändrar bara förhållandet mellan emulerad och verklig
-tid, aldrig antal CPU-/PPU-cykler eller mapper-IRQ per bild. Ljudet följer
-den faktiska farten via E4:s hastighetsföljare (±0,5 %).
+**Pacer:** `FramePacer` in `EmulatorSession` is the shared C++ pacer
+for native and web. It only changes the ratio between emulated and real
+time, never the number of CPU/PPU cycles or mapper IRQs per picture. Audio follows
+the actual speed via E4's rate follower (±0.5 %).
 
-**Lägen** (`RegionMode`):
+**Modes** (`RegionMode`):
 
-| Läge | Maskin | Bildtakt |
+| Mode | Machine | Picture rate |
 |---|---|---|
-| `auto` (standard) | enligt kortprofilens presentationshint | |
-| `60hz` | NTSC | 60,10 bilder/s, en per uppdatering på 60 Hz (±0,5 %) |
-| `pal-locked` | PAL | **en PAL-bild per skärmuppdatering** vid 50/60 Hz och varannan vid 100/120 Hz. Inget ryck; på 60 Hz går spelet cirka 20 % snabbare |
-| `pal` | PAL | exakt 50,007 bilder/s (original). På 60 Hz upprepas var femte presentation |
-| `profile` | kortprofilens region | egen takt |
+| `auto` (default) | per the board profile's presentation hint | |
+| `60hz` | NTSC | 60.10 pictures/s, one per refresh on 60 Hz (±0.5 %) |
+| `pal-locked` | PAL | **one PAL picture per display refresh** at 50/60 Hz and every other at 100/120 Hz. No judder; on 60 Hz the game runs about 20 % faster |
+| `pal` | PAL | exactly 50.007 pictures/s (original). On 60 Hz every fifth presentation is repeated |
+| `profile` | the board profile's region | its own rate |
 
-Standarden kommer från en **presentationshint i kortprofilen** (B5), inte
-från spelspecifik emuleringskod:
-- Batman (Europa) → `60hz`, eftersom HUD:en är sprites.
-- Mr. Gimmick (Skandinavien) → `pal-locked`, eftersom FME-7-IRQ:n för
-  statusraden är räknad i PAL-cykler: delningen hamnar på rad 190 i PAL men på
-  rad 224 på en NTSC-maskin (agent3:s D3-pass).
-- Okända PAL-dumpar → `pal-locked`, som alltid är säkert.
-- NTSC-dumpar → `60hz`.
+The default comes from a **presentation hint in the board profile** (B5), not
+from game-specific emulation code:
+- Batman (Europe) → `60hz`, because the HUD is sprites.
+- Mr. Gimmick (Scandinavia) → `pal-locked`, because the FME-7 IRQ for
+  the status bar is counted in PAL cycles: the split lands on line 190 in PAL but on
+  line 224 on an NTSC machine (agent3's D3 pass).
+- Unknown PAL dumps → `pal-locked`, which is always safe.
+- NTSC dumps → `60hz`.
 
-I `pal-locked` mäter `FramePacer` skärmens uppdateringsintervall (första
-mätningen direkt, sedan glidande medel; pauser ignoreras) och kör en bild per
-uppdatering upp till cirka 75 Hz, annars en bild varannan. Ljudgeneratorn får
-fartfaktorn (`setSpeed`, t.ex. 60/50,007 ≈ 1,2), så att PCM resamplas till
-realtid: 3 s ger 144 000 samples vid 48 kHz, inte 172 800.
+In `pal-locked`, `FramePacer` measures the display's refresh interval (first
+measurement immediately, then a moving average; pauses are ignored) and runs one picture per
+refresh up to about 75 Hz, otherwise one picture every other refresh. The audio generator gets
+the speed factor (`setSpeed`, e.g. 60/50.007 ≈ 1.2), so that PCM is resampled to
+real time: 3 s gives 144 000 samples at 48 kHz, not 172 800.
 
-Läget byts med `M` i native (60 Hz → PAL låst → exakt PAL) och med väljaren
-på webben. Bytet startar om spelet, eftersom regionen ingår i varje
-tillstånd, och valet **sparas per spel** (PRG+CHR-CRC):
-- native: `region-choices.txt` i `$MATNES_CONFIG_DIR`,
-  `$XDG_CONFIG_HOME/matnes` eller `~/.config/matnes`. `--region` sparar och en
-  senare start utan flagga använder valet.
-- webb: `localStorage`.
+The mode is switched with `M` in native (60 Hz → PAL locked → exact PAL) and with the selector
+on the web. Switching restarts the game, since the region is part of every
+state, and the choice is **saved per game** (PRG+CHR CRC):
+- native: `region-choices.txt` in `$MATNES_CONFIG_DIR`,
+  `$XDG_CONFIG_HOME/matnes` or `~/.config/matnes`. `--region` saves, and a
+  later start without the flag uses the choice.
+- web: `localStorage`.
 
-**Visning:**
-- native: fönstertiteln visar maskinens region och läge, uppmätt skärmfrekvens
-  (glidande medel av swap-intervallen) och fartfaktor (nya bilder per sekund ÷
-  maskinens bildfrekvens).
-- webb: statusraden visar samma uppgifter plus emuleringstid.
+**Display:**
+- native: the window title shows the machine's region and mode, the measured display rate
+  (moving average of the swap intervals) and the speed factor (new pictures per second ÷
+  the machine's picture rate).
+- web: the status bar shows the same information plus emulation time.
 
-**Mätning (native):** separata `StageTiming` för emulering (`advance`), ritning
-med eventuell texturuppladdning, och swap. Medel, p95 och max skrivs ut vid
-avslut, liksom presentationsloggen (presentationer, nya bilder, upprepningar
-och överhoppade bilder). Med blockerande vsync går presentation och väntan
-inte att skilja åt i swap-tiden. En browser-callback är inte bevis på fysisk
-scanout. `ScreenFrames` har kvar två buffertar och renderaren en textur, som
-bara laddas upp för en ny bild.
+**Measurement (native):** separate `StageTiming` for emulation (`advance`), drawing
+including any texture upload, and swap. Mean, p95 and max are printed on
+exit, as is the presentation log (presentations, new pictures, repeats
+and skipped pictures). With blocking vsync, presentation and waiting
+cannot be told apart in the swap time. A browser callback is not proof of physical
+scanout. `ScreenFrames` keeps two buffers and the renderer one texture, which
+is only uploaded for a new picture.
 
-**Tester** (`test/presentation_test.cpp`, injicerade tidsstämplar genom den
-riktiga sessionen och maskinen):
+**Tests** (`test/presentation_test.cpp`, injected timestamps through the
+real session and machine):
 
-| Läge | Skärm | Resultat |
+| Mode | Display | Result |
 |---|---|---|
-| 60 Hz | 60 Hz | 600 presentationer = 600 nya bilder, 0 upprepade, 0 överhoppade |
-| 60 Hz | 120 / 144 Hz | 600–602 nya, presentationer ≈ 2× / 2,4×, 0 överhoppade, högst 1 bild per uppdatering |
-| PAL | 50 Hz | 500 nya, 0 upprepade |
-| PAL | 60 / 100 Hz | 499–501 nya, 0 överhoppade |
-| 60 Hz | en callback 100 ms sen | högst 2 bilder i den uppdateringen, högst 1 överhoppad |
-| 60 Hz | 30 s dold flik | ingen ikappkörning (högst 2 bilder i en uppdatering) |
-| PAL låst | 60 Hz | 600 nya = 600 presentationer, 0 upprepade, 0 överhoppade |
-| PAL låst | 50 / 100 / 120 Hz | en bild per uppdatering / varannan, 0 överhoppade |
+| 60 Hz | 60 Hz | 600 presentations = 600 new pictures, 0 repeated, 0 skipped |
+| 60 Hz | 120 / 144 Hz | 600–602 new, presentations ≈ 2× / 2.4×, 0 skipped, at most 1 picture per refresh |
+| PAL | 50 Hz | 500 new, 0 repeated |
+| PAL | 60 / 100 Hz | 499–501 new, 0 skipped |
+| 60 Hz | one callback 100 ms late | at most 2 pictures in that refresh, at most 1 skipped |
+| 60 Hz | 30 s hidden tab | no catch-up (at most 2 pictures in one refresh) |
+| PAL locked | 60 Hz | 600 new = 600 presentations, 0 repeated, 0 skipped |
+| PAL locked | 50 / 100 / 120 Hz | one picture per refresh / every other, 0 skipped |
 
-Fallen med 120/144/100 Hz, sen callback och dold flik körs 2 s (Debug-byggen
-är långsamma); 60 Hz, PAL vid 60 Hz och PAL låst vid 60 Hz körs hela 10 s.
+The cases with 120/144/100 Hz, late callback and hidden tab run for 2 s (Debug builds
+are slow); 60 Hz, PAL at 60 Hz and PAL locked at 60 Hz run the full 10 s.
 
-`native_cli` kontrollerar att valet minns och att rapporten finns.
-Återstår (G): kontrollera på en riktig skärm att europeiska spel i 60 Hz-läge
-inte får felplacerade FME-7-delningar eller VRAM-skrivningar som spiller ut
-i bild.
+`native_cli` checks that the choice is remembered and that the report exists.
+Remaining (G): check on a real display that European games in 60 Hz mode
+do not get misplaced FME-7 splits or VRAM writes that spill into
+the picture.
 
-## UX: handkontroller, knappinställningar, helskärm, tema och spritegräns
+## UX: controllers, button settings, fullscreen, theme and sprite limit
 
-All logik finns i frontendkoden. Kärnan, replays och golden-filer påverkas inte.
+All logic lives in the frontend code. The core, replays and golden files are not affected.
 
-**Knappar** (`src/input_config.*`, plattformsneutral och testad):
-- Spelare 1: W/A/S/D med piltangenterna som alternativ, K = A, J = B,
-  Backsteg eller höger Shift = Select, Enter = Start.
-- Spelare 2: numeriska tangentbordet (8/2/4/6, 3 = A, 1 = B, − = Select,
+**Buttons** (`src/input_config.*`, platform-neutral and tested):
+- Player 1: W/A/S/D with the arrow keys as an alternative, K = A, J = B,
+  Backspace or right Shift = Select, Enter = Start.
+- Player 2: the numeric keypad (8/2/4/6, 3 = A, 1 = B, − = Select,
   Enter = Start).
-- Ingen standardknapp krockar med snabbtangenterna (Esc, P, R, M, F, L, Tab,
-  0–9, F1–F12), och `isReservedKey` hindrar att de binds.
-- Native sparar i `input.txt` i konfigurationskatalogen, webben i
+- No default button collides with the hotkeys (Esc, P, R, M, F, L, Tab,
+  0–9, F1–F12), and `isReservedKey` prevents them from being bound.
+- Native saves in `input.txt` in the configuration directory, the web in
   `localStorage`.
 
-**Handkontroller (native):**
-- Alla joystickar öppnas vid hotplug, och de två första blir spelare 1 och 2.
-- Kontroller i SDL:s databas får standardlayouten (nedre knappen = B, högra = A).
-  Okända kontroller läses som rå `SDL_Joystick` med knapp-, hatt- och
-  axelbindningar. Utan hatt styr den första spaken.
-- Pausmenyn öppnas med Esc, Select+Start (alla kontroller) eller Guide.
+**Controllers (native):**
+- All joysticks are opened on hotplug, and the first two become players 1 and 2.
+- Controllers in SDL's database get the standard layout (bottom button = B, right = A).
+  Unknown controllers are read as a raw `SDL_Joystick` with button, hat and
+  axis bindings. Without a hat the first stick steers.
+- The pause menu opens with Esc, Select+Start (all controllers) or Guide.
 
-**Webb:** Gamepad API för två spelare, med standardmappning eller egen layout.
+**Web:** Gamepad API for two players, with standard mapping or a custom layout.
 
-**Pausmeny (native, `src/frontend_menu.*`):** ritas i 256×240 med den egna
-pixelfonten över den dämpade spelbilden. Den innehåller:
-- fortsätt, läge, sparplats, spara och ladda
-- knappar för spelare 1 och 2 (tangentbord eller handkontroll, "tryck en
-  knapp", återställ standard)
-- helskärm, skalning, sprites, återställ spel och avsluta
-- version och byggtyp
+**Pause menu (native, `src/frontend_menu.*`):** drawn in 256×240 with the project's own
+pixel font over the dimmed game picture. It contains:
+- resume, mode, save slot, save and load
+- buttons for players 1 and 2 (keyboard or controller, "press a
+  button", restore defaults)
+- fullscreen, scaling, sprites, reset game and quit
+- version and build type
 
-`matnes --menu-snapshot UT.ppm` skriver menyn som bild.
+`matnes --menu-snapshot OUT.ppm` writes the menu as a picture.
 
-**Helskärm:** F eller Alt+Enter i native och på webben. Muspekaren göms.
-Heltalsskalning med svarta kanter är standard, och "fyll" är ett val (sparas i
-`display.txt` respektive `localStorage`).
+**Fullscreen:** F or Alt+Enter in native and on the web. The mouse pointer is hidden.
+Integer scaling with black borders is the default, and "fill" is an option (saved in
+`display.txt` and `localStorage` respectively).
 
-**Webbtema:** mörk sida, paneler och knappar i retrostil, och typsnittet
-`web/matnes-pixel.ttf`. Typsnittet är eget (CC0) och byggs av
-`tools/make_pixel_font.py` från samma 5×7-glyfer som native, plus ÅÄÖ med
-flera. Inga externa CDN används. Inställningspanelen har helskärm, skalning,
-spritegräns och knapptabell.
+**Web theme:** dark page, retro-style panels and buttons, and the font
+`web/matnes-pixel.ttf`. The font is the project's own (CC0) and is built by
+`tools/make_pixel_font.py` from the same 5×7 glyphs as native, plus ÅÄÖ and
+others. No external CDNs are used. The settings panel has fullscreen, scaling,
+sprite limit and the button table.
 
-**Spritegräns:** av som standard i frontenderna, så att alla sprites ritas utan
-flimmer. Sprite-utvärderingen, overflow-flaggan med diagonalbuggen,
-sprite-0-hit och all CPU-synlig timing är alltid som på hårdvaran: bara
-ritningen ändras, och extra sprites läses via sidoeffektsfri `peekVram`.
-Inställningen finns i pausmenyn, på webben, som `--sprite-limit on|off` och med
-tangenten L. Den sparas per spel (`sprite-limits.txt` / `localStorage`).
-Kärnan, testerna, TROM, kontrollpunkter och G-replays kör med gränsen på
-(hårdvaruläge). `ppu_sprites_test` visar att alla 12 sprites på en rad syns med
-gränsen av medan `$2002`-overflow och sprite-0-hit är oförändrade.
+**Sprite limit:** off by default in the frontends, so all sprites are drawn without
+flicker. Sprite evaluation, the overflow flag with the diagonal bug,
+sprite-0 hit and all CPU-visible timing are always as on the hardware: only
+drawing changes, and the extra sprites are read via the side-effect-free `peekVram`.
+The setting is in the pause menu, on the web, as `--sprite-limit on|off` and on
+the L key. It is saved per game (`sprite-limits.txt` / `localStorage`).
+The core, the tests, TROM, checkpoints and G replays run with the limit on
+(hardware mode). `ppu_sprites_test` shows that all 12 sprites on a line are visible with
+the limit off while `$2002` overflow and sprite-0 hit are unchanged.
 
-**Byggtyp och hastighetsvarning:** utan byggtyp blir bygget Release. `--version`
-och menyn visar byggtypen. Om farten ligger under 0,98 i minst 2 s visas
-"Emuleringen hinner inte med (Debug-bygge?) X ms per bild" överst i
-spelbilden, i titeln, i pausmenyn och på stderr. På webben visas den i
-statusraden.
+**Build type and speed warning:** without a build type the build is Release. `--version`
+and the menu show the build type. If the speed is below 0.98 for at least 2 s,
+"Emulation cannot keep up (Debug build?) X ms per picture" is shown at the top of
+the game picture, in the title, in the pause menu and on stderr. On the web it is shown in
+the status bar.
 
-**Inte provat:** native-fönstret och webbsidan med riktig skärm, tangentbord
-och handkontroll, eftersom miljön saknar skärm och webbläsare. Webbtypsnittet
-är kontrollerat strukturellt (checksummor, cmap, glyfer) men inte renderat i
-en webbläsare.
+**Not tried:** the native window and the web page with a real display, keyboard
+and controller, since the environment lacks a display and a browser. The web font
+has been checked structurally (checksums, cmap, glyphs) but not rendered in
+a browser.

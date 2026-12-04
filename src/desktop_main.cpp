@@ -1197,11 +1197,11 @@ int run(const Options &options) {
             slowSeconds = running && slowNow ? slowSeconds + 1 : (running ? 0 : slowSeconds);
             if (slowSeconds >= 2) {
                 char text[96];
-                std::snprintf(text, sizeof text, "Emuleringen hinner inte med (Debug-bygge?) %.1f ms per bild",
+                std::snprintf(text, sizeof text, "Emulation cannot keep up (Debug build?) %.1f ms per picture",
                               msPerPicture);
                 slowWarning = text;
                 if (swapEnd - lastSlowReport > 10) {
-                    std::fprintf(stderr, "matnes: %s, fart %.3f, bygge %s\n", slowWarning.c_str(), rate / target,
+                    std::fprintf(stderr, "matnes: %s, speed %.3f, build %s\n", slowWarning.c_str(), rate / target,
                                  matnes::buildType);
                     lastSlowReport = swapEnd;
                 }
