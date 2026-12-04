@@ -54,7 +54,7 @@ oam_ptr = $0F         ; Next free byte in shadow OAM.
 
 frame = $10
 nmi_ready = $11
-state = $12           ; 0 title, 1 playing
+state = $12           ; 0 title, 1 playing, 2 victory
 buttons = $13
 prev_buttons = $14
 pressed = $15
@@ -121,6 +121,7 @@ oam_full = $5F
 sx_lo = $60           ; Screen x of the object being drawn (signed 16-bit).
 sx_hi = $61
 lag_frames = $62      ; NMIs that found the frame unfinished during play.
+paused = $64
 tick = $63            ; Play frames since the last (re)start: drives enemies,
                       ; so NTSC and PAL agree (frame differs from power-on).
 
@@ -161,6 +162,13 @@ BUL_Y = $058C
 BUL_DX = $0590        ; Signed pixels per frame.
 BUL_DY = $0594
 SPAWNF = $0600        ; Flags per spawn-list entry (SPAWN_ACTIVE/WAIT/GONE).
+BOSS_STATE = $0700    ; Borren (boss.asm).
+BOSS_XL = $0701
+BOSS_XH = $0702
+BOSS_DIR = $0703
+BOSS_HEALTH = $0704
+BOSS_TIMER = $0705
+BOSS_FLASH = $0706
 
 .org $8000
 
@@ -206,6 +214,11 @@ main_loop:
     JSR title_update
     JMP @frame_done
 @play:
+    CMP #2
+    BNE @game
+    JSR victory_update
+    JMP @frame_done
+@game:
     JSR game_update
 @frame_done:
     LDA #1
@@ -267,6 +280,7 @@ irq:
 .include "src/sprites.asm"
 .include "src/gun.asm"
 .include "src/actors.asm"
+.include "src/boss.asm"
 .include "../lib/debug.asm"
 .include "level1.inc"
 

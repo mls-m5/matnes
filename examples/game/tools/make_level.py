@@ -6,7 +6,8 @@
 #   python3 -I examples/game/tools/make_level.py examples/game/level1.inc
 import sys
 
-COLS, ROWS = 128, 15
+COLS, ROWS = 176, 15
+BOSS_COL = 160                          # Boss room: columns 160-173 (one screen).
 grid = [['.'] * COLS for _ in range(ROWS)]
 
 
@@ -27,11 +28,17 @@ fill(56, 60, 12, 14, '#')               # Step down: coyote-time test.
 fill(64, 90, 12, 14, '#')
 fill(70, 70, 10, 11, 'B')               # Crate obstacle, 32 px.
 fill(82, 86, 8, 8, 'M')                 # Metal platforms.
-fill(94, COLS - 3, 12, 14, '#')
+fill(94, 121, 12, 14, '#')
 for i, c in enumerate(range(100, 105)):  # Staircase.
     fill(c, c, 11 - i, 11, '#')
 fill(105, 108, 7, 11, '#')
-for c, r in ((5, 6), (24, 5), (45, 5), (66, 6), (88, 5), (112, 6)):
+# 122-137: a wide pit crossed on two moving platforms.
+fill(138, 143, 12, 14, '#')
+fill(144, 145, 10, 14, '#')             # Step up to the last ledge.
+fill(146, BOSS_COL - 1, 8, 14, '#')     # Ledge; its face is the boss room's wall.
+fill(BOSS_COL, COLS - 3, 12, 14, '#')   # Boss room floor, 64 px below the ledge.
+for c, r in ((5, 6), (24, 5), (45, 5), (66, 6), (88, 5), (112, 6), (135, 4),
+             (150, 3), (164, 4), (170, 4)):
     grid[r][c] = 'L'                     # Wall lamps (decor).
 for r in range(2, 11):                   # Sparse wall texture.
     for c in range(COLS):
@@ -41,7 +48,8 @@ for r in range(2, 11):                   # Sparse wall texture.
 # Actors, placed on the map as (column, row, kind). Enemies and items stand in
 # the cell above the floor; flyers and floating items anywhere in the air.
 #   k Krypare  s Studsare  f Fladdrare  t Tornet  o bolt  e battery
-#   c checkpoint lamp (stands on the floor; Bitt restarts on it)
+#   c checkpoint lamp (stands on the floor; Bitt restarts beside it)
+#   p moving platform (32x8, top at the row's top, moves 64 px right and back)
 SPAWNS = [
     (8, 10, 'o'), (10, 10, 'o'), (12, 10, 'o'),
     (16, 11, 'k'),
@@ -53,9 +61,12 @@ SPAWNS = [
     (75, 11, 's'), (84, 7, 't'), (88, 11, 'k'), (92, 8, 'o'),
     (97, 6, 'f'),
     (106, 6, 't'), (110, 11, 'e'), (114, 11, 'c'),
-    (118, 11, 'k'), (122, 7, 'f'),
+    (116, 5, 'f'), (118, 11, 'k'),
+    (123, 10, 'p'), (126, 8, 'o'), (130, 10, 'p'), (133, 8, 'o'),
+    (141, 11, 's'), (145, 9, 't'),
+    (149, 7, 'c'), (152, 6, 'o'), (154, 6, 'o'), (156, 7, 'e'),
 ]
-KINDS = {'k': 1, 's': 2, 'f': 3, 't': 4, 'o': 5, 'e': 6, 'c': 7}
+KINDS = {'k': 1, 's': 2, 'f': 3, 't': 4, 'o': 6, 'e': 7, 'c': 8, 'p': 10}
 SPAWNS.sort()
 for c, r, kind in SPAWNS:
     assert grid[r][c] in '.,L', 'spawn %s at %d,%d is inside a wall' % (kind, c, r)
@@ -81,6 +92,7 @@ for c, r, kind in SPAWNS:
 for row in overlay:
     lines.append(';   ' + ''.join(row))
 lines.append('LEVEL_COLUMNS = %d' % COLS)
+lines.append('BOSS_COLUMN = %d' % BOSS_COL)
 lines.append('level_data:')
 for c in range(COLS):
     values = [metatile(r, c) for r in range(ROWS)] + [0]

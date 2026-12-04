@@ -59,6 +59,8 @@ respawn:
     STA energy
     LDA #0
     STA tick
+    STA paused
+    STA BOSS_STATE
     STA invuln
     STA charge
     STA dead_timer
@@ -95,6 +97,20 @@ game_update:
     JSR event_end
     JMP enter_title
 @run:
+    LDA demo_mode
+    BNE @live
+    LDA pressed       ; Start pauses and resumes.
+    AND #BTN_START
+    BEQ @pause_state
+    LDA paused
+    EOR #1
+    STA paused
+    JSR event_pause
+@pause_state:
+    LDA paused
+    BEQ @live
+    JMP draw_all
+@live:
     INC tick
     LDA dead_timer
     BEQ @alive
@@ -118,8 +134,14 @@ game_update:
     JSR shots_update
     JSR spawn_update
     JSR actors_update
+    JSR boss_update
+    LDA state
+    CMP #1
+    BNE @left_play    ; Won: the victory screen has taken over.
     JSR bullets_update
     JMP draw_all
+@left_play:
+    RTS
 
 after_death:
     LDA lives

@@ -257,6 +257,65 @@ sprite16(0x3b, PUFF)
 put_tile(1, 0x40, ['........', '.cc.cc..', '.cc.cc..', '.cc.cc..', '.cc.cc..', '.cc.cc..', '........', '........'])  # 2 pips.
 put_tile(1, 0x41, ['........', '.cc.aa..', '.cc.aa..', '.cc.aa..', '.cc.aa..', '.cc.aa..', '........', '........'])  # 1 pip.
 put_tile(1, 0x42, ['........', '.aa.aa..', '.aa.aa..', '.aa.aa..', '.aa.aa..', '.aa.aa..', '........', '........'])  # 0 pips.
+# Moving platform: left end, middle, right end ($14-$16).
+put_tile(1, 0x14, ['aaaaaaaa', 'abbbbbbb', 'abcbbcbb', 'abbbbbbb', 'aaaaaaaa', '.a......', '.a......', '........'])
+put_tile(1, 0x15, ['aaaaaaaa', 'bbbbbbbb', 'bcbbcbbc', 'bbbbbbbb', 'aaaaaaaa', '........', '........', '........'])
+put_tile(1, 0x16, ['aaaaaaaa', 'bbbbbbba', 'bbcbbcba', 'bbbbbbba', 'aaaaaaaa', '......a.', '......a.', '........'])
+# Falling rock, 16x16 ($44-$47).
+ROCK = []
+for y in range(16):
+    row = ''
+    for x in range(16):
+        dx, dy = (x - 7.5) / 7.2, (y - 8.5) / 6.6
+        d = dx * dx + dy * dy
+        if d > 1:
+            row += '.'
+        elif d > 0.72:
+            row += 'a'
+        else:
+            row += 'c' if noise(x // 2, y // 2, 11) % 5 == 0 else 'b'
+    ROCK.append(row)
+sprite16(0x44, ROCK)
+
+
+# Borren, the boss: 32x32 drilling machine facing left, two frames for the
+# turning drill ($60-$6F and $70-$7F, 4x4 tiles row by row).
+def borren(phase):
+    rows = []
+    for y in range(32):
+        row = ''
+        for x in range(32):
+            ch = '.'
+            if 26 <= x <= 28 and 1 <= y <= 5:             # Exhaust pipe.
+                ch = 'a' if x in (26, 28) or y == 1 else 'b'
+            if 12 <= x <= 30 and 5 <= y <= 23:            # Body.
+                edge = x in (12, 30) or y in (5, 23)
+                ch = 'a' if edge else 'b'
+                if 20 <= x <= 27 and 8 <= y <= 12:        # Cab window.
+                    ch = 'a' if x in (20, 27) or y in (8, 12) else 'c'
+                if y in (15, 19) and 14 <= x <= 28 and x % 3 == 0:
+                    ch = 'a'                              # Rivets.
+            half = x * 7 / 11                             # Drill cone, tip left.
+            if x <= 11 and abs(y - 14.5) <= half + 0.5:
+                stripe = (x - abs(int(y - 14.5)) + phase * 2) // 2 % 2
+                ch = 'a' if abs(y - 14.5) > half - 0.6 else ('c' if stripe else 'b')
+            if 11 <= x <= 12 and 9 <= y <= 20:            # Collar.
+                ch = 'a' 
+            if 8 <= x <= 31 and 24 <= y <= 31:            # Treads.
+                ch = 'a' if y in (24, 31) or x in (8, 31) else 'b'
+                for cx in (12, 19, 26):
+                    if (x - cx) ** 2 + (y - 27.5) ** 2 < 6:
+                        ch = 'c' if (x - cx) ** 2 + (y - 27.5) ** 2 < 2 else 'a'
+            row += ch
+        rows.append(row)
+    return rows
+
+
+put_block(1, 0x60, borren(0), 4)
+put_block(1, 0x70, borren(1), 4)
+
+for i, ch in enumerate('PAUS'):  # Pause text as sprites ($5A-$5D).
+    put_tile(1, 0x5a + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])
 for digit in range(10):
     rows = GLYPHS[str(digit)]
     put_tile(1, 0x50 + digit, ['.' + r + '..' for r in rows] + ['........'])

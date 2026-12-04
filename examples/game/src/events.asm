@@ -257,6 +257,52 @@ event_status:
     JSR print_position
     JMP dbg_newline
 
+; "BOSS STUCK X=xxxx": Borren drilled itself into a wall.
+event_boss_stuck:
+    LDA #<event_boss_stuck_text
+    LDX #>event_boss_stuck_text
+    JSR dbg_print
+    LDA BOSS_XH
+    JSR dbg_hex
+    LDA BOSS_XL
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "BOSS HIT HP=hh"
+event_boss_hit:
+    LDA #<event_boss_hit_text
+    LDX #>event_boss_hit_text
+    JSR dbg_print
+    LDA BOSS_HEALTH
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "BOSS DOWN SCORE=dddddd" and "WIN SCORE=dddddd"
+event_boss_down:
+    LDA #<event_boss_down_text
+    LDX #>event_boss_down_text
+    JSR dbg_print
+    JSR print_score
+    JMP dbg_newline
+
+event_win:
+    LDA #<event_win_text
+    LDX #>event_win_text
+    JSR dbg_print
+    JSR print_score
+    JMP dbg_newline
+
+; "PAUSE" / "RESUME"
+event_pause:
+    LDA #<event_pause_text
+    LDX #>event_pause_text
+    LDY paused
+    BNE @print
+    LDA #<event_resume_text
+    LDX #>event_resume_text
+@print:
+    JMP dbg_print
+
 ; " X=xxxx Y=yy" for the player.
 print_position:
     LDA #<event_x_text
@@ -310,6 +356,20 @@ event_respawn_text:
     .byte "RESPAWN", 0
 event_game_over_text:
     .byte "GAMEOVER", 0
+event_boss_start_text:
+    .byte "BOSS START\n", 0
+event_boss_stuck_text:
+    .byte "BOSS STUCK X=", 0
+event_boss_hit_text:
+    .byte "BOSS HIT HP=", 0
+event_boss_down_text:
+    .byte "BOSS DOWN", 0
+event_win_text:
+    .byte "WIN", 0
+event_pause_text:
+    .byte "PAUSE\n", 0
+event_resume_text:
+    .byte "RESUME\n", 0
 event_status_text:
     .byte "STATUS", 0
 event_bolts_text:
@@ -327,7 +387,7 @@ event_lives_text:
 shot_letters:
     .byte "-SC"
 actor_letters:
-    .byte "-KSFTBELP"
+    .byte "-KSFTRBELPM"
 event_x_text:
     .byte " X=", 0
 event_y_text:

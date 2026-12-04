@@ -354,10 +354,15 @@ player_move_y:
     ADC #24
     STA tmp2
     JSR probe_feet
-    BCC @air
+    BCC @platform
     LDA tmp2
-    AND #$F0
-    SEC
+    AND #$F0          ; Top of the tile.
+    JMP @land
+@platform:
+    JSR probe_platforms
+    BCC @air
+@land:
+    SEC               ; A = top of the surface.
     SBC #24
     STA py_lo
     LDA #0
