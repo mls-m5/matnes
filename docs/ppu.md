@@ -156,3 +156,89 @@ handkontrollen i C4. DBG1:s `run` kan senare ta över kommandot.
 Lokalt med ägarens egna dumpar (ingen bilddata i Git): efter 300 PAL-bilder,
 med bara bakgrund, visar Batman (Europa) sin titelskärm och Mr. Gimmick
 (Skandinavien) introtexten.
+
+## C3: sprites, OAM-DMA och vblank/NMI-timing
+
+### Sprites
+
+- **Utvärdering** på dot 257 av synlig rad N väljer sprites för rad N+1:
+  `0 ≤ N − Y < höjd`, vilket ger Y+1-regeln. Högst 8 sprites väljs i
+  OAM-ordning. Overflow-flaggan sätts med hårdvarans diagonala bugg (`m`
+  ökar tillsammans med `n`). Pre-render-raden väljer inga sprites, så rad 0
+  visar aldrig sprites.
+- **Hämtning** på dot 257–320: ett par (lågplan/högplan) per plats via
+  mappern. Tomma platser hämtar tile `$FF`, så att en mapper ser alla åtta.
+  `spritePatternAddress` (`constexpr`) räknar 8×8 med PPUCTRL bit 3, 8×16 med
+  tile bit 0, och vertikal spegling. Horisontell spegling vänder bitarna
+  (`reverseBits`). OAMADDR hålls på 0 under dot 257–320.
+- **Pixel:** den första opaka spriten i OAM-ordning vinner bland sprites. Om
+  den ligger bakom bakgrunden och bakgrunden är opak, visas bakgrunden, även
+  när en senare sprite ligger framför. PPUMASK bit 2 klipper de vänstra 8
+  pixlarna.
+- **Sprite-0-hit:** en opak sprite-0-pixel över en opak bakgrundspixel, aldrig
+  på x = 255. Klippta pixlar räknas inte. Flaggan sätts på dot x+1;
+  `spriteZeroHitDot()` visar den för tester och felsökning. Hit och overflow
+  rensas på pre-render:1.
+- **OAMDATA:** skrivningar under rendering, och på PAL under 2C07:s tvingade
+  OAM-refresh (rad 265–310) även med rendering av, skrivs inte. Bara de sex
+  höga adressbitarna ökar.
+- Inte modellerat: `$2004`-läsning under rendering (sekundär OAM) och
+  utvärderingens exakta dot-för-dot-läsningar.
+
+### OAM-DMA (`$4014`)
+
+`Machine` startar DMA cykeln efter skrivningen:
+
+- En halt-cykel, och en justeringscykel om den första överföringen annars
+  skulle hamna på en udda ("put") CPU-cykel.
+- Därefter 256 par: läsning via den riktiga CPU-bussen (med sidoeffekter och
+  observer) och skrivning till `$2004`.
+- Totalt 513 eller 514 cykler. Överföringen startar på aktuell OAMADDR och
+  wrappar vid 256.
+- CPU:n hålls, medan mapper, APU och PPU fortsätter klockas.
+
+`oamDmaActive()` och `oamDmaTransfers()` är diagnostik. DMC-DMA och
+konflikter med den hör till E2.
+
+### Vblank/NMI-timing
+
+- En `$2002`-läsning när nästa dot är 241:1 returnerar 0 och undertrycker
+  flaggan och NMI för den bilden.
+- NMI-utgången går hög först två dots efter att flaggan satts. En läsning
+  inom det fönstret returnerar flaggan satt men ger ingen NMI.
+- Beslutet om att hoppa över den udda bildens dot fattas från PPUMASK på
+  dot 338 av pre-render-raden. Dot 337 är för tidigt och 339 för sent enligt
+  `10-even_odd_timing`. Därefter hoppas dot 340 över.
+
+### Publika test-ROM:ar
+
+Körda lokalt från `christopherpow/nes-test-roms` @ `95d8f621`, under
+ignorerade `build/external/`. De finns inte i Git eller CI.
+
+- `ppu_vbl_nmi/rom_singles` (NTSC), via `matnes-check blargg`: alla 10
+  passerar. 01 vbl_basics, 02 vbl_set_time, 03 vbl_clear_time, 04
+  nmi_control, 05 nmi_timing, 06 suppression, 07 nmi_on_timing, 08
+  nmi_off_timing, 09 even_odd_frames och 10 even_odd_timing ger alla
+  status 0. Samlings-ROM:en `ppu_vbl_nmi.nes` använder mapper 1 och kan inte
+  köras.
+- `sprite_hit_tests_2005.10.05`: resultatet visas på skärmen, så det lästes
+  via `matnes-check frames --frames 240`. Alla 11 visar "PASSED": 01 basics,
+  02 alignment, 03 corners, 04 flip, 05 left_clip, 06 right_edge, 07
+  screen_bottom, 08 double_height, 09 timing_basics, 10 timing_order och
+  11 edge_timing.
+
+### Tester
+
+`test/ppu_sprites_test.cpp`:
+
+- `static_assert` på mönsteradresser och bitvändning.
+- Y+1-regeln, högst 8 sprites och overflow-flaggan.
+- OAM-prioritet med en "bakom"-sprite, X/Y-spegling, 8×16 och vänsterklipp.
+- Sprite-0-hit med exakt dot (51·341+41). Ingen träff för transparent
+  sprite 0, för x = 255 eller utan bakgrund.
+- OAMDATA under rendering, i tidig PAL-vblank och under PAL:s refreshfönster.
+- OAM-DMA i båda pariteterna (513 och 514 cykler), med start på OAMADDR=5 och
+  wrap. Mappern klockas varje hållen cykel.
+
+`test/ppu_render_test.cpp` har även tester för NMI-fördröjningen och
+undertryckningen.

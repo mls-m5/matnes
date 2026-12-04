@@ -101,29 +101,31 @@ inofficiella sektioner. Bygginstruktionen repeterades för samtliga 16 källfile
 Körda med GCC 12.2 Release, maxbudget **100000000 cykler per ROM** och dessutom
 60 s yttre processtimeout. Alla avslutade normalt före båda gränserna.
 
-| Test | OFFICIAL_ONLY programcykler | Med riktig PPU (C2) | Publicerad original-single, programcykler |
+| Test | OFFICIAL_ONLY programcykler | Med riktig PPU (C3) | Publicerad original-single, programcykler |
 |---|---:|---:|---:|
-| 01-basics | 324275 | 477911 | 330200 |
-| 02-implied | 2086496 | 2231478 | ej körd |
-| 03-immediate | 1202607 | 1338062 | ej körd |
-| 04-zero_page | 2182822 | 2320825 | ej körd |
-| 05-zp_xy | 4297282 | 4435250 | ej körd |
-| 06-absolute | 2193872 | 2320822 | ej körd |
-| 07-abs_xy | 5740130 | 5864721 | ej körd |
-| 08-ind_x | 2127523 | 2261263 | ej körd |
-| 09-ind_y | 2124064 | 2261262 | ej körd |
-| 10-branches | 1026610 | 1159377 | 1033403 |
-| 11-stack | 4677515 | 4822399 | 4682775 |
-| 12-jmp_jsr | 316410 | 444641 | 322670 |
-| 13-rts | 219057 | 355296 | 223119 |
-| 14-rti | 220956 | 355298 | 225084 |
-| 15-brk | 536423 | 682889 | 540320 |
-| 16-special | 151533 | 329004 | 157793 |
+| 01-basics | 324275 | 507689 | 330200 |
+| 02-implied | 2086496 | 2291041 | ej körd |
+| 03-immediate | 1202607 | 1397618 | ej körd |
+| 04-zero_page | 2182822 | 2350603 | ej körd |
+| 05-zp_xy | 4297282 | 4494813 | ej körd |
+| 06-absolute | 2193872 | 2380385 | ej körd |
+| 07-abs_xy | 5740130 | 5894499 | ej körd |
+| 08-ind_x | 2127523 | 2291041 | ej körd |
+| 09-ind_y | 2124064 | 2291040 | ej körd |
+| 10-branches | 1026610 | 1218940 | 1033403 |
+| 11-stack | 4677515 | 4852177 | 4682775 |
+| 12-jmp_jsr | 316410 | 474419 | 322670 |
+| 13-rts | 219057 | 385081 | 223119 |
+| 14-rti | 220956 | 385076 | 225084 |
+| 15-brk | 536423 | 742445 | 540320 |
+| 16-special | 151533 | 358782 | 157793 |
 
-Kolumnen *Med riktig PPU* gäller sedan C2, när `matnes-check` och `Machine(rom)`
-använder `NesPpu` med vblank. Testskalet väntar på vblank efter reset, och den
-väntan tog ingen tid mot den tidigare räknardubbeln. Alla 16 passerar fortfarande.
-Skillnaden är 135–154 tusen cykler per ROM, vilket motsvarar några bilder.
+Kolumnen *Med riktig PPU* gäller sedan C2/C3, när `matnes-check` och
+`Machine(rom)` använder `NesPpu` med vblank. Testskalet väntar på vblank efter
+reset, och den väntan tog ingen tid mot den tidigare räknardubbeln. Med C3:s
+vblank-undertryckning (en `$2002`-läsning precis före 241:1) väntar
+synkloopen ibland en bild till, som på hårdvara. Alla 16 passerar fortfarande;
+skillnaden mot kolumn 1 är 165–184 tusen cykler.
 nestest påverkas inte (5003 rader, 14572 cykler).
 
 De åtta angivna publicerade original-single-ROM:arna kördes också separat och
