@@ -1,84 +1,84 @@
-# B2: CPU-bussens adressägare och öppen buss
+# B2: CPU bus address owners and open bus
 
-## Adresskarta
+## Address map
 
-`Bus` (`src/bus.h`) äger fortfarande internt 2 KiB RAM. Allt annat avkodas av
-`CpuIoMap` (`src/cpu_io_map.*`), som `Machine` ansluter som bussens enda
-komponent. Ägaren väljs per adress **och riktning** med `constexpr`-funktionerna
-`cpuReadOwner`/`cpuWriteOwner`. Samma funktioner används av emulatorn och testas
-med `static_assert`.
+`Bus` (`src/bus.h`) still owns 2 KiB of RAM internally. Everything else is decoded by
+`CpuIoMap` (`src/cpu_io_map.*`), which `Machine` attaches as the bus's only
+component. The owner is chosen per address **and direction** with the `constexpr` functions
+`cpuReadOwner`/`cpuWriteOwner`. The same functions are used by the emulator and tested
+with `static_assert`.
 
-| Adress | Läsning | Skrivning |
+| Address | Read | Write |
 |---|---|---|
-| `$0000..1FFF` | RAM, speglat var 2 KiB | RAM |
-| `$2000..3FFF` | PPU-register `address & 7` | PPU-register `address & 7` |
-| `$4000..4013` | ingen (öppen buss) | APU |
-| `$4014` | ingen (öppen buss) | OAM-DMA-porten |
-| `$4015` | APU-status, bit 5 öppen buss | APU |
-| `$4016` | handkontroll 1, D0..D4 | handkontrollernas strobe |
-| `$4017` | handkontroll 2, D0..D4 (**aldrig APU**) | APU (frame counter) |
-| `$4018..401F` | ingen | ingen |
-| `$4020..FFFF` | kassetten | kassetten |
+| `$0000..1FFF` | RAM, mirrored every 2 KiB | RAM |
+| `$2000..3FFF` | PPU register `address & 7` | PPU register `address & 7` |
+| `$4000..4013` | none (open bus) | APU |
+| `$4014` | none (open bus) | OAM DMA port |
+| `$4015` | APU status, bit 5 open bus | APU |
+| `$4016` | controller 1, D0..D4 | controller strobe |
+| `$4017` | controller 2, D0..D4 (**never APU**) | APU (frame counter) |
+| `$4018..401F` | none | none |
+| `$4020..FFFF` | cartridge | cartridge |
 
-`$2008` är alltså PPUCTRL och `$3FFF` är register 7. Kassetten får
-`$4020..FFFF`. NROM och kommande mappers svarar själva bara där kortet har
-något; resten av området blir öppen buss.
+`$2008` is thus PPUCTRL and `$3FFF` is register 7. The cartridge gets
+`$4020..FFFF`. NROM and upcoming mappers themselves only respond where the board has
+something; the rest of the range becomes open bus.
 
-## Öppen buss
+## Open bus
 
-Bussen minns senast drivna värde: varje läsning som någon svarar på och varje
-skrivning. En läsning som ingen svarar på returnerar det värdet. Exempel:
-`LDA $5000` ger `$50`, eftersom operandens höga byte var det senast drivna värdet.
-Delvis drivna portar får bussens värde för de odrivna linjerna via
+The bus remembers the last driven value: every read that someone responds to and every
+write. A read that nobody responds to returns that value. Example:
+`LDA $5000` gives `$50`, because the operand's high byte was the last driven value.
+Partially driven ports get the bus value for the undriven lines via
 `IBusComponent::readWithOpenBus`:
 
-- Handkontrollportarna driver D0..D4. D5..D7 kommer från öppen buss, så
-  `LDA $4016` med en port som returnerar `$FF` ger `$5F`.
-- `$4015` driver alla bitar utom bit 5.
-- PPU-läsningar returnerar hela byten. PPU:ns egen I/O-latch hör till C1.
+- The controller ports drive D0..D4. D5..D7 come from open bus, so
+  `LDA $4016` with a port that returns `$FF` gives `$5F`.
+- `$4015` drives all bits except bit 5.
+- PPU reads return the whole byte. The PPU's own I/O latch belongs to C1.
 
-Förenkling: på riktig 2A03 är `$4015`-läsningen intern och ändrar inte den yttre
-databussen. Här uppdaterar även den latchen. Detta påverkar bara ett program
-som läser `$4015` och direkt därefter en odriven adress.
+Simplification: on a real 2A03 the `$4015` read is internal and does not change the external
+data bus. Here it updates the latch too. This only affects a program
+that reads `$4015` and immediately afterwards an undriven address.
 
-`peek` (debugger) använder `peekWithOpenBus`/`peekRegister`/`peekStatus`. Den
-anropar ingen läsport, ändrar inte bussens latch och ger `nullopt` för
-adresser som ingen äger. `Bus::read` är därför inte längre `const`. Tester som
-läste via en const-`cpu()` med en riktig bussläsning använder nu `peek`.
+`peek` (debugger) uses `peekWithOpenBus`/`peekRegister`/`peekStatus`. It
+calls no read port, does not change the bus latch and returns `nullopt` for
+addresses nobody owns. `Bus::read` is therefore no longer `const`. Tests that
+read via a const `cpu()` with a real bus read now use `peek`.
 
-## Portar (seams), inte emulering
+## Ports (seams), not emulation
 
-`src/machine_devices.h` definierar:
+`src/machine_devices.h` defines:
 
-- `IPpu`: klocka/NMI från B1 plus `writeRegister`/`readRegister`/`peekRegister`
-  för register 0..7.
-- `IApu`: klocka/IRQ plus `writeRegister(address)`, `readStatus`/`peekStatus`.
-- `IControllerPorts`: `writeStrobe`, `read(port)`, `peek(port)`. Maskinen skapar
-  `ControllerPortsCounter` om ingen anges.
-- `IOamDmaPort`: `$4014` registreras bara som `Machine::pendingOamDmaPage()`.
-  Kopieringen och CPU-stallen hör till C3.
+- `IPpu`: clock/NMI from B1 plus `writeRegister`/`readRegister`/`peekRegister`
+  for registers 0..7.
+- `IApu`: clock/IRQ plus `writeRegister(address)`, `readStatus`/`peekStatus`.
+- `IControllerPorts`: `writeStrobe`, `read(port)`, `peek(port)`. The machine creates
+  `ControllerPortsCounter` if none is given.
+- `IOamDmaPort`: `$4014` is only recorded as `Machine::pendingOamDmaPage()`.
+  The copying and the CPU stall belong to C3.
 
-Standardimplementationerna `PpuClockCounter`, `ApuClockCounter` och
-`ControllerPortsCounter` loggar anrop och svarar noll. De emulerar inga register.
+The default implementations `PpuClockCounter`, `ApuClockCounter` and
+`ControllerPortsCounter` log calls and answer zero. They emulate no registers.
 
-## Tester
+## Tests
 
 `test/cpu_io_map_test.cpp`:
 
-- `static_assert` på ägartabellerna och på en bar `Bus`: RAM-spegling och att
-  öppen buss är senast drivna värde (även en nolla från RAM).
-- Ett handassemblerat CPU-program kör verkliga busscykler mot loggande dubblar:
-  - `$2008` och `$3FFF` når PPU-register 0 och 7.
-  - `LDA $4017` läser handkontroll 2 och når inte APU:n. `STA $4017` når APU:n.
-  - `$4014`, `$4016` och `$4013` når rätt port, `$4018` ingen.
-  - `$0800` speglar `$0000`.
-  - Öppen buss för `$5000`, `$4014` samt de odrivna bitarna i `$4016/$4017/$4015`.
-- `peek($2002)`, `peek($4015)` och `peek($4016)` anropar ingen läsport och ändrar
-  inte öppen buss.
+- `static_assert` on the owner tables and on a bare `Bus`: RAM mirroring and that
+  open bus is the last driven value (even a zero from RAM).
+- A hand-assembled CPU program runs real bus cycles against logging doubles:
+  - `$2008` and `$3FFF` reach PPU registers 0 and 7.
+  - `LDA $4017` reads controller 2 and does not reach the APU. `STA $4017` reaches the APU.
+  - `$4014`, `$4016` and `$4013` reach the right port, `$4018` none.
+  - `$0800` mirrors `$0000`.
+  - Open bus for `$5000`, `$4014` and the undriven bits in `$4016/$4017/$4015`.
+- `peek($2002)`, `peek($4015)` and `peek($4016)` call no read port and do not change
+  open bus.
 
-Verifierat 2026-12-04: CTest 18/18 i huvudlös Debug. A5 är oförändrad:
-nestest matchar 5003 rader och 14572 cykler, och alla 16 Blargg-deltester
-passerar med samma cykeltal som i [A5-tabellen](cpu-reference-checks.md).
-WASM-webbygget och samlade WASM-tester (16 sviter) passerar. Inga nya
-varningar finns i ändrade filer med `-Wall -Wextra -Wpedantic -Wconversion
+Verified 2026-12-04: CTest 18/18 in headless Debug. A5 is unchanged:
+nestest matches 5003 lines and 14572 cycles, and all 16 Blargg subtests
+pass with the same cycle counts as in the [A5 table](cpu-reference-checks.md).
+The WASM web build and the combined WASM tests (16 suites) pass. There are no new
+warnings in changed files with `-Wall -Wextra -Wpedantic -Wconversion
 -Wsign-conversion -Wshadow`.

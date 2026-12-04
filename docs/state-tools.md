@@ -1,50 +1,50 @@
-# ST3: verktyg för tillstånd på kommandoraden
+# ST3: command-line state tools
 
-Byggt på ST1:s `saveMachineState`/`loadMachineState`/`inspectSavestate`
-(`docs/savestates.md`). Koden finns i `src/state_tools.*`, och `matnes-check`
-skickar underkommandot `state` vidare dit.
+Built on ST1's `saveMachineState`/`loadMachineState`/`inspectSavestate`
+(`docs/savestates.md`). The code is in `src/state_tools.*`, and `matnes-check`
+passes the `state` subcommand on to it.
 
 ```sh
 matnes-check state save --rom R.nes --frames N --out S.mnss [--region ntsc|pal]
-matnes-check state load --rom R.nes --state S.mnss [--frames N] [--ppm UT.ppm]
+matnes-check state load --rom R.nes --state S.mnss [--frames N] [--ppm OUT.ppm]
 matnes-check state info --state S.mnss
 matnes-check state diff --rom R.nes --state A.mnss --state B.mnss
-matnes-check state dump --rom R.nes --state S.mnss --dir KATALOG
+matnes-check state dump --rom R.nes --state S.mnss --dir DIR
 ```
 
-- **save** kör N bilder från kallstart och skriver tillståndet atomiskt
-  (`.tmp` som döps om). Maskinhashen skrivs på stderr.
-- **load** bygger maskinen i tillståndets region, laddar det, kör eventuellt N
-  bilder till och skriver PC, bildnummer och hash. Med `--ppm` skrivs även
-  bilden. Fel ROM eller region ger ett tydligt fel och exitkod 1.
-- **info** visar formatversion, ROM-CRC, region och sektionernas storlek.
-- **diff** laddar båda tillstånden i varsin maskin och listar skillnaderna:
-  - CPU-register och cykler
+- **save** runs N pictures from a cold start and writes the state atomically
+  (`.tmp` that is renamed). The machine hash is written to stderr.
+- **load** builds the machine in the state's region, loads it, optionally runs N
+  more pictures and prints PC, picture number and hash. With `--ppm` the
+  picture is written too. A wrong ROM or region gives a clear error and exit code 1.
+- **info** shows format version, ROM CRC, region and the section sizes.
+- **diff** loads both states into separate machines and lists the differences:
+  - CPU registers and cycles
   - RAM `$0000–07FF`
-  - PRG-RAM `$6000–7FFF` (som mappat)
-  - PPU: CTRL, MASK, STATUS, `v`/`t`/`x` och OAMADDR
-  - palett, OAM och CIRAM
-  - mapperns tillståndsrad
+  - PRG-RAM `$6000–7FFF` (as mapped)
+  - PPU: CTRL, MASK, STATUS, `v`/`t`/`x` and OAMADDR
+  - palette, OAM and CIRAM
+  - the mapper's state line
 
-  Varje område visar högst 64 rader plus "… N more". Identiska tillstånd ger
+  Each region shows at most 64 lines plus "… N more". Identical states give
   `no differences`.
-- **dump** skriver råa `.bin` per område:
+- **dump** writes raw `.bin` files per region:
   - `ram.bin` (2 KiB)
-  - `prg-ram.bin` (8 KiB, bara om `$6000–7FFF` är läsbart)
+  - `prg-ram.bin` (8 KiB, only if `$6000–7FFF` is readable)
   - `vram.bin` (CIRAM, 2 KiB)
   - `oam.bin` (256)
   - `palette.bin` (32)
-  - `chr-ram.bin` (8 KiB som mappat, bara för kort med CHR-RAM)
+  - `chr-ram.bin` (8 KiB as mapped, only for boards with CHR-RAM)
 
-Allt läses via `peek` och PPU:ns sidoeffektsfria vyer.
+Everything is read via `peek` and the PPU's side-effect-free views.
 
 ## Test
 
-`test/state_cli.cmake` (CTest `state_cli`) arbetar med det egna programmet
+`test/state_cli.cmake` (CTest `state_cli`) works with the project's own program
 `controller`:
-- Sparar efter 20 och 30 bilder. Att ladda 20-bildstillståndet och köra 10
-  bilder till ger **exakt** 30-bildstillståndets hash.
-- `info` och `diff` (bildräknaren `$0012` skiljer sig, och ett tillstånd mot
-  sig självt ger inga skillnader).
-- Storleken på alla dumpfiler.
-- Felfall: fel ROM, saknade flaggor, okänd åtgärd.
+- Saves after 20 and 30 pictures. Loading the 20-picture state and running 10
+  more pictures gives **exactly** the 30-picture state's hash.
+- `info` and `diff` (the picture counter `$0012` differs, and a state against
+  itself gives no differences).
+- The size of all dump files.
+- Error cases: wrong ROM, missing flags, unknown action.

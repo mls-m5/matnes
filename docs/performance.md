@@ -1,81 +1,81 @@
-# H: prestanda, benchmark och regressionsskydd
+# H: performance, benchmark and regression protection
 
 ## `matnes-check bench`
 
 ```sh
-matnes-check bench --rom SPEL.nes --input REPLAY.mnr [--frames 3600] [--warmup 300] [--out RAPPORT.txt]
+matnes-check bench --rom GAME.nes --input REPLAY.mnr [--frames 3600] [--warmup 300] [--out REPORT.txt]
 ```
 
-- Kör replayen (ST2) genom samma `EmulatorSession` som frontenderna, i
-  replayens region. Efter replayens slut hålls dess sista knappar.
-- PPU och ljudmix är på (48 kHz PCM, som tappas av varje bild). Ingen GL, vsync
-  eller spårning.
-- Värmer upp 300 bilder och mäter sedan 3600 bilder, var för sig, med
+- Runs the replay (ST2) through the same `EmulatorSession` as the frontends, in
+  the replay's region. After the replay ends, its last buttons are held.
+- PPU and audio mix are on (48 kHz PCM, drained every picture). No GL, vsync
+  or tracing.
+- Warms up for 300 pictures and then measures 3600 pictures, one at a time, with
   `steady_clock`.
-- Rapporten innehåller:
-  - version (commit) och ROM:ens PRG+CHR-CRC, men inget ROM-innehåll
-  - region och replaylängd
-  - maskin och OS (CPU-modell eller `/proc/device-tree/model` på Pi)
-  - CPU-frekvens och governor från cpufreq, temperatur efteråt
-  - kompilator, byggtyp, flaggor och om LTO användes
-  - medel och p50/p95/p99/max i ms per emulerad bild
-  - antal bilder över budget (PAL 20 ms, NTSC 16,64 ms) och längsta följd
-  - emulerade bilder per sekund och slutlig maskinhash (för jämförelse före
-    och efter en optimering)
+- The report contains:
+  - version (commit) and the ROM's PRG+CHR CRC, but no ROM content
+  - region and replay length
+  - machine and OS (CPU model or `/proc/device-tree/model` on a Pi)
+  - CPU frequency and governor from cpufreq, temperature afterwards
+  - compiler, build type, flags and whether LTO was used
+  - mean and p50/p95/p99/max in ms per emulated picture
+  - number of pictures over budget (PAL 20 ms, NTSC 16.64 ms) and the longest run
+  - emulated pictures per second and the final machine hash (for comparison before
+    and after an optimization)
 
-## Uppmätt (x86, inte målplattformen)
+## Measured (x86, not the target platform)
 
 AMD Ryzen 9 5950X, Linux 7.0, gcc 12.2, Release `-O3 -DNDEBUG`, governor
-powersave. Replays med ägarens dumpar: Batman (Europa) titel → första banan
-(900 bilder), Mr. Gimmick titel → spelet (1600 bilder). Båda körs i PAL.
-Replayerna är privata och ligger inte i Git.
+powersave. Replays with the owner's dumps: Batman (Europe) title → first level
+(900 pictures), Mr. Gimmick title → the game (1600 pictures). Both run in PAL.
+The replays are private and are not in Git.
 
-| Spel | Bygge | medel | p50 | p95 | p99 | max | slutlig hash |
+| Game | Build | mean | p50 | p95 | p99 | max | final hash |
 |---|---|---:|---:|---:|---:|---:|---|
-| Batman | Release | 3,220 | 3,255 | 3,314 | 3,576 | 4,096 | `77C82D9A7A4F0E75` |
-| Batman | Release + LTO | 2,606 | 2,620 | 2,709 | 3,172 | 3,482 | `77C82D9A7A4F0E75` |
-| Mr. Gimmick | Release + LTO | 2,425 | 2,437 | 2,500 | 2,663 | 3,785 | `752C9CDDCC1EAFE0` |
+| Batman | Release | 3.220 | 3.255 | 3.314 | 3.576 | 4.096 | `77C82D9A7A4F0E75` |
+| Batman | Release + LTO | 2.606 | 2.620 | 2.709 | 3.172 | 3.482 | `77C82D9A7A4F0E75` |
+| Mr. Gimmick | Release + LTO | 2.425 | 2.437 | 2.500 | 2.663 | 3.785 | `752C9CDDCC1EAFE0` |
 
-(ms per emulerad bild; 3600 mätta bilder efter 300 bilders uppvärmning.)
+(ms per emulated picture; 3600 measured pictures after a 300-picture warm-up.)
 
-**Raspberry Pi Zero 2 W: EJ MÄTT.** Ingen Pi finns i den här miljön. En
-Cortex-A53 på 1 GHz är grovt räknat 8–15 gånger långsammare än maskinen ovan.
-Det ger en grov uppskattning på cirka 20–40 ms per bild, vilket ligger runt
-eller över de föreslagna 16 ms. En riktig mätning avgör.
+**Raspberry Pi Zero 2 W: NOT MEASURED.** There is no Pi in this environment. A
+Cortex-A53 at 1 GHz is roughly 8–15 times slower than the machine above.
+That gives a rough estimate of about 20–40 ms per picture, which is around
+or above the proposed 16 ms. A real measurement will decide.
 
-## Optimering (mätstyrd, en sak åt gången)
+## Optimization (measurement-driven, one thing at a time)
 
-Profilen (gprof, `-O2 -pg`, Batman-replayen) fördelade tiden ungefär så här:
+The profile (gprof, `-O2 -pg`, the Batman replay) distributed the time roughly like this:
 
-| Område | Andel |
+| Area | Share |
 |---|---:|
 | PPU per dot (`clockDot`, `fetchBackground`, `outputPixel`, `renderDot`) | ~32 % |
 | `Machine::tickCpuCycle` | ~9 % |
-| Ljudmix per CPU-cykel (`pulseOutput`, `mixApu`, tap, generator) | ~10 % |
-| `Apu2A03::dmcDmaRequest` (anropas varje cykel) | ~6 % |
-| CPU-mikrosteg | ~8 % |
+| Audio mix per CPU cycle (`pulseOutput`, `mixApu`, tap, generator) | ~10 % |
+| `Apu2A03::dmcDmaRequest` (called every cycle) | ~6 % |
+| CPU micro-steps | ~8 % |
 
-1. **RGB en gång per bild:** `outputPixel` skriver bara palettindex, och
-   indexbilden blir RGBA vid vblank. Cirka 2 %, inom brusnivån. Hashen är
-   oförändrad.
-2. **LTO** (`MATNES_LTO`, standard på i Release när kompilatorn stöder det):
-   de små anropen per cykel över filgränser (APU-utnivåer, PPU och
-   busskarvar) inlinas. **−17 %** (3,22 → 2,61 ms, p99 3,58 → 3,17 ms) med
-   identisk slutlig hash och alla CTest-, replay- och golden-tester gröna.
+1. **RGB once per picture:** `outputPixel` only writes the palette index, and
+   the index picture becomes RGBA at vblank. About 2 %, within the noise. The hash is
+   unchanged.
+2. **LTO** (`MATNES_LTO`, on by default in Release when the compiler supports it):
+   the small per-cycle calls across file boundaries (APU output levels, PPU and
+   bus seams) are inlined. **−17 %** (3.22 → 2.61 ms, p99 3.58 → 3.17 ms) with
+   an identical final hash and all CTest, replay and golden tests green.
 
-Inga PPU-dots, IRQ:er eller emulerade bilder tas bort. Nästa kandidater, om
-Pi-mätningen kräver det:
-- cacha ljudmixen tills en kanals utnivå ändras, eller ge APU:n en
-  inline-väg för utnivåerna
-- `dmcDmaRequest` per cykel (agent3:s DMA-modell)
-- en bakgrundspixel per 8 dots i stället för skiftregister per dot
+No PPU dots, IRQs or emulated pictures are removed. The next candidates, if
+the Pi measurement requires it:
+- cache the audio mix until a channel's output level changes, or give the APU an
+  inline path for the output levels
+- `dmcDmaRequest` per cycle (agent3's DMA model)
+- one background pixel per 8 dots instead of shift registers per dot
 
-Varje ändring ska jämföras mot samma replayers p95/p99 och hash.
+Every change should be compared against the same replays' p95/p99 and hash.
 
-## Köra benchen på en Raspberry Pi Zero 2 W
+## Running the bench on a Raspberry Pi Zero 2 W
 
-**Bygga på Pi:n** (enklast, cirka 10–20 min med 512 MB RAM; använd `-j2` och
-gärna mer swap):
+**Building on the Pi** (simplest, about 10–20 min with 512 MB RAM; use `-j2` and
+preferably more swap):
 
 ```sh
 sudo apt install build-essential cmake git libsdl2-dev libgles-dev
@@ -84,7 +84,7 @@ cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DMATNES_BUILD_GUI=OFF -D
 cmake --build build/release -j2 --target matnes-check
 ```
 
-**Korskompilera** från en x86-dator (Debian/Ubuntu, 64-bitars Raspberry Pi OS):
+**Cross-compiling** from an x86 computer (Debian/Ubuntu, 64-bit Raspberry Pi OS):
 
 ```sh
 sudo apt install g++-aarch64-linux-gnu
@@ -95,54 +95,54 @@ cmake --build build/pi --parallel --target matnes-check
 scp build/pi/matnes-check pi@raspberrypi.local:
 ```
 
-(32-bitars OS: `g++-arm-linux-gnueabihf` och `arm`.)
+(32-bit OS: `g++-arm-linux-gnueabihf` and `arm`.)
 
-**Köra** på Pi:n, i förgrunden, utan skrivbordsprogram som konkurrerar om
-CPU:n:
+**Running** on the Pi, in the foreground, without desktop programs competing for
+the CPU:
 
 ```sh
-vcgencmd get_throttled            # 0x0 = ingen strypning; kör igen efteråt
+vcgencmd get_throttled            # 0x0 = no throttling; run again afterwards
 ./matnes-check bench --rom batman.nes  --input batman.mnr  --out pi-batman.txt
 ./matnes-check bench --rom gimmick.nes --input gimmick.mnr --out pi-gimmick.txt
 vcgencmd measure_temp; vcgencmd get_throttled
 ```
 
-Replayerna spelas in på valfri maskin, med `matnes-check frames … --record`
-eller F12 i fönstret. Samma replay ger samma slutliga hash på Pi:n, vilket
-kontrollerar att Pi-bygget räknar likadant. Krav enligt H: p95 ≤ 16,0 ms per
-bild för båda PAL-spelen. Rapportfilerna innehåller inget ROM-innehåll och
-kan sparas.
+The replays are recorded on any machine, with `matnes-check frames … --record`
+or F12 in the window. The same replay gives the same final hash on the Pi, which
+checks that the Pi build computes the same way. Requirement per H: p95 ≤ 16.0 ms per
+picture for both PAL games. The report files contain no ROM content and
+can be kept.
 
-## Regressionsskydd (CI)
+## Regression protection (CI)
 
-`.github/workflows/ci.yml` körs vid push och pull request:
+`.github/workflows/ci.yml` runs on push and pull request:
 
 - **native:**
-  - huvudlös Debug med hela CTest (inklusive ASM3:s assemblerexempel,
-    TROM-programmen, replay- och state-CLI:t)
-  - Release med LTO och hela CTest
-  - SDL-frontenden genom sin riktiga loop (`native_cli`, SDL offscreen och
-    dummy-ljud), samt `--version`
+  - headless Debug with the full CTest (including ASM3's assembler examples,
+    the TROM programs, the replay and state CLIs)
+  - Release with LTO and the full CTest
+  - the SDL frontend through its real loop (`native_cli`, SDL offscreen and
+    dummy audio), plus `--version`
 - **wasm:**
-  - Emscripten-bygget av webbplatsen
-  - `node tools/web-smoke.cjs trom`: `$42`-testet i alla regionval, demon
-    (input, bild, ljud), DBG2-, ST3- och versions-API:t, replay med
-    kontrollpunkter som ska vara identisk med native-golden-filen, samt de
-    egna TROM-programmen `fme7` (mapper 69, IRQ-delning) och `pal-ntsc` (båda
-    regionerna) via Blargg-protokollet i WASM. ROM:arna byggs med
-    värdverktygen `matnes-asm` och `matnes-png2chr`.
+  - the Emscripten build of the web site
+  - `node tools/web-smoke.cjs trom`: the `$42` test in all region choices, the demo
+    (input, picture, audio), the DBG2, ST3 and version APIs, replay with
+    checkpoints that must be identical to the native golden file, plus the
+    project's own TROM programs `fme7` (mapper 69, IRQ split) and `pal-ntsc` (both
+    regions) via the Blargg protocol in WASM. The ROMs are built with
+    the host tools `matnes-asm` and `matnes-png2chr`.
 
-Pages-arbetsflödet kör samma `tools/web-smoke.cjs`. Bara egna CC0-program och
-licensierade exempel används.
+The Pages workflow runs the same `tools/web-smoke.cjs`. Only the project's own CC0 programs and
+licensed examples are used.
 
-Återstår i H:
-- ett test i riktig webbläsare (öppna en lokal fil, se en spelgenererad bild,
-  paus/återuppta). Det kräver Chromiums systembibliotek, vars installation
-  avvisades i den här miljön.
-- Pi-mätningarna.
-- resultatmatrisen per spel och plattform.
+Remaining in H:
+- a test in a real browser (open a local file, see a game-generated picture,
+  pause/resume). It requires Chromium's system libraries, whose installation
+  was refused in this environment.
+- the Pi measurements.
+- the results matrix per game and platform.
 
-Not: GCC 12 med LTO ger en falsk varning `-Wstringop-overflow` (memcpy av
-8193 byte) i `test/ppu_render_test.cpp` när `RomData` flyttas in i en
-`Cartridge`. Det är ett känt falsklarm för `std::string` i GCC 12. Testet
-passerar, och varningen gäller bara testkod.
+Note: GCC 12 with LTO gives a false `-Wstringop-overflow` warning (memcpy of
+8193 bytes) in `test/ppu_render_test.cpp` when `RomData` is moved into a
+`Cartridge`. It is a known false positive for `std::string` in GCC 12. The test
+passes, and the warning only concerns test code.
