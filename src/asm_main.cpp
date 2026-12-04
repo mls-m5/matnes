@@ -51,7 +51,7 @@ void saveAtomically(const matnes::cartrige::RomData &rom, const fs::path &destin
 
 int main(int argc, char **argv) {
     try {
-        const std::string usage = "usage: matnes-asm INPUT.asm -o OUTPUT.nes [--nrom 128|256] [--chr TILES.chr] "
+        const std::string usage = "usage: matnes-asm INPUT.asm -o OUTPUT.nes [--nrom 128|256 | --fme7 PRG_KIB] [--chr TILES.chr] "
                                   "[--mirroring horizontal|vertical] [--symbols FILE.sym]";
         if (argc < 4 || argc % 2 != 0) throw std::invalid_argument(usage);
         const fs::path inputPath(argv[1]);
@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
         std::optional<fs::path> symbolPath;
         std::optional<fs::path> chrPath;
         std::optional<unsigned> nrom;
+        std::optional<unsigned> fme7;
         std::optional<bool> vertical;
         for (int i = 2; i < argc; i += 2) {
             const std::string_view option(argv[i]);
@@ -67,6 +68,9 @@ int main(int argc, char **argv) {
             else if (option == "--symbols" && !symbolPath) symbolPath = fs::path(argv[i + 1]);
             else if (option == "--chr" && !chrPath) chrPath = fs::path(argv[i + 1]);
             else if (option == "--nrom" && !nrom && (value == "128" || value == "256")) nrom = value == "128" ? 16u : 32u;
+            else if (option == "--fme7" && !fme7 && (value == "16" || value == "32" || value == "64" || value == "128" ||
+                                                      value == "256" || value == "512"))
+                fme7 = static_cast<unsigned>(std::stoul(std::string(value)));
             else if (option == "--mirroring" && !vertical && (value == "horizontal" || value == "vertical")) vertical = value == "vertical";
             else throw std::invalid_argument("unknown, repeated or invalid option " + std::string(option) + "\n" + usage);
         }
@@ -91,8 +95,10 @@ int main(int argc, char **argv) {
             if (fs::equivalent(inputPath, outputPath)) throw std::invalid_argument("input and output refer to the same file");
         }
         // The input path names diagnostics and anchors .include/.incbin.
-        const auto image = matnes::assembleProgram(input, matnes::nromPrgStart(layout), inputPath);
-        const auto rom = matnes::buildNrom(image, layout);
+        if (fme7 && (nrom || vertical)) throw std::invalid_argument("--fme7 cannot be combined with --nrom or --mirroring");
+        if (fme7 && !chrPath) throw std::invalid_argument("--fme7 needs --chr");
+        const auto image = matnes::assembleProgram(input, fme7 ? uint16_t{0xe000} : matnes::nromPrgStart(layout), inputPath);
+        const auto rom = fme7 ? matnes::buildFme7(image, matnes::Fme7Layout{*fme7, *layout.chrData}) : matnes::buildNrom(image, layout);
         input.close();
         // Parsing and vector validation are complete before touching output.
         saveAtomically(rom, outputPath);
@@ -107,7 +113,7 @@ int main(int argc, char **argv) {
             std::cout << "Wrote " << symbolPath->string() << ": " << image.labels.size() << " labels, "
                       << image.constants.size() << " constants\n";
         }
-        std::cout << "Wrote " << outputPath.string() << ": mapper 0, " << rom.progRomData.size() << "-byte PRG, "
+        std::cout << "Wrote " << outputPath.string() << ": mapper " << rom.header.mapper() << ", " << rom.progRomData.size() << "-byte PRG, "
                   << (rom.charRomData.empty() ? std::string("CHR-RAM") : std::to_string(rom.charRomData.size()) + "-byte CHR-ROM")
                   << (layout.verticalMirroring ? ", vertical mirroring" : "") << '\n';
         return 0;

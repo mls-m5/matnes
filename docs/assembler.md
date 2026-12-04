@@ -351,3 +351,20 @@ CHR-segment, `--chr`-data, konflikter, `.incbin` i CHR) och
 `test/asm5_cli.cmake` (PNG → CHR → ROM → `matnes-check frames`). Testbilderna
 genereras av `test/png_fixtures.py` (CC0). `examples/tests/chr.asm` visar
 rutorna från `examples/tests/chr.png` på skärmen.
+
+## FME-7-layout för testprogram
+
+`matnes-asm IN.asm -o UT.nes --fme7 PRG_KIB --chr TILES.chr` bygger en mapper
+69-ROM (iNES 1.0, PRG 16–512 KiB i tvåpotens):
+
+- `.segment "CODE"` måste ligga i `$E000..FFFF` och blir den fasta sista
+  8 KiB-banken. Utelämnad första `.org` betyder `$E000`.
+- `.segment "BANKn"` (n = 0..63, under den fasta banken) fyller bank n.
+  Adresserna assembleras för det fönster (`$8000`, `$A000` eller `$C000`)
+  koden använder. Två fönster får inte skriva samma bankoffset.
+- CHR-ROM tas från `--chr`, ett helt antal 1 KiB-banker upp till 256 KiB,
+  utfyllt med nollor till 8 KiB-enheter.
+
+Kortet är FME-7, men iNES-mapper 69 skiljer inte FME-7 från 5B, så kör med
+`matnes-check ... --board fme7 --region ntsc|pal`. Exempel:
+`examples/tests/fme7.asm` (TROM fme7).

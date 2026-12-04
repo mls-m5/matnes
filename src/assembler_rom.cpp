@@ -1,6 +1,7 @@
 #include "assembler_rom.h"
 
 #include <algorithm>
+#include <vector>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -65,6 +66,55 @@ cartrige::RomData buildNrom(const AssemblyImage &image, const NromLayout &layout
 }
 
 cartrige::RomData buildNromAssembly(const AssemblyImage &image) { return buildNrom(image, {}); }
+
+cartrige::RomData buildFme7(const AssemblyImage &image, const Fme7Layout &layout) {
+    const unsigned kib = layout.prgKiB;
+    if (kib < 16 || kib > 512 || (kib & (kib - 1)) != 0) throw std::invalid_argument("FME-7 PRG size must be a power of two from 16 to 512 KiB");
+    const unsigned banks = kib / 8;
+    if (!image.chr.empty()) throw std::invalid_argument("FME-7 layout takes CHR from --chr, not a CHR segment");
+    if (layout.chrData.empty() || layout.chrData.size() % 1024 != 0 || layout.chrData.size() > 256 * 1024) {
+        throw std::invalid_argument("FME-7 CHR must be 1..256 whole KiB");
+    }
+    for (const auto &[address, value] : image.bytes) {
+        (void)value;
+        if (address < 0xe000) {
+            throw std::invalid_argument("CODE byte at " + addressText(address) + " outside the fixed bank $E000..$FFFF");
+        }
+    }
+    validateVector(image, 0xfffa, "NMI", 0xe000);
+    validateVector(image, 0xfffc, "reset", 0xe000);
+    validateVector(image, 0xfffe, "IRQ/BRK", 0xe000);
+    cartrige::RomData rom;
+    rom.header.flags6 = 0x50; // Mapper 69 low nibble.
+    rom.header.flags7 = 0x40;
+    rom.header.romSize = static_cast<uint8_t>(kib / 16);
+    rom.progRomData.assign(kib * 1024u, static_cast<char>(0xff));
+    for (const auto &[bank, bytes] : image.banks) {
+        if (bank + 1 >= banks) {
+            throw std::invalid_argument("BANK" + std::to_string(bank) + " does not exist below the fixed bank (" +
+                                        std::to_string(banks) + " banks)");
+        }
+        std::vector<bool> used(8192, false);
+        for (const auto &[address, value] : bytes) {
+            if (address < 0x8000 || address >= 0xe000) {
+                throw std::invalid_argument("BANK" + std::to_string(bank) + " byte at " + addressText(address) +
+                                            " outside the switchable windows $8000..$DFFF");
+            }
+            const std::size_t inBank = (address - 0x8000u) & 0x1fffu;
+            if (used[inBank]) {
+                throw std::invalid_argument("BANK" + std::to_string(bank) + " offset " + addressText(static_cast<uint16_t>(inBank)) +
+                                            " assembled twice through different windows");
+            }
+            used[inBank] = true;
+            rom.progRomData[bank * 8192u + inBank] = static_cast<char>(value);
+        }
+    }
+    for (const auto &[address, value] : image.bytes) rom.progRomData[(banks - 1) * 8192u + (address - 0xe000u)] = static_cast<char>(value);
+    rom.charRomData = layout.chrData;
+    rom.charRomData.resize((rom.charRomData.size() + 8191) / 8192 * 8192, '\0');
+    rom.header.chRomSize = static_cast<uint8_t>(rom.charRomData.size() / 8192);
+    return rom;
+}
 
 cartrige::RomData assembleNrom(std::istream &input) {
     return buildNromAssembly(assembleProgram(input, nromAssemblyStart));

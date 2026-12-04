@@ -200,6 +200,11 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_compile_definitions(savestate_test PRIVATE MATNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(debug_tools_test PRIVATE
         MATNES_TROM_DEBUG="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm")
+    add_test(NAME trom_fme7 COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-fme7
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_fme7.cmake)
+    set_tests_properties(trom_fme7 PROPERTIES TIMEOUT 120)
     add_test(NAME asm5_cli COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/chr.asm
