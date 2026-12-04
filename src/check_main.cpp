@@ -9,13 +9,17 @@
 #include "debug_tools.h"
 #include "savestate.h"
 #include "recording.h"
+#include "audio_output.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -198,7 +202,47 @@ struct RecordingOptions {
     std::string_view playPath;
     uint64_t recordStart = 0;
     std::optional<matnes::Recording> play;
+    std::string_view wavPath; // Optional mono 16-bit 48 kHz WAV of the APU output.
 };
+
+constexpr unsigned wavRate = 48000;
+
+// Collects the mixed APU output through the same PcmGenerator as the frontends.
+struct WavTap final : matnes::ICycleListener {
+    const matnes::Apu2A03 *apu = nullptr;
+    matnes::audio::PcmGenerator *pcm = nullptr;
+    void onCpuCycle() override { pcm->onCpuCycle(matnes::audio::mixApu(*apu)); }
+};
+
+void writeWav(const std::vector<int16_t> &samples, const std::string &path) {
+    const auto u32 = [](std::ofstream &out, uint32_t v) {
+        for (int i = 0; i < 4; ++i) out.put(static_cast<char>((v >> (8 * i)) & 0xFF));
+    };
+    const auto u16 = [](std::ofstream &out, uint16_t v) {
+        out.put(static_cast<char>(v & 0xFF));
+        out.put(static_cast<char>(v >> 8));
+    };
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        const auto bytes = static_cast<uint32_t>(samples.size() * 2);
+        out.write("RIFF", 4);
+        u32(out, 36 + bytes);
+        out.write("WAVEfmt ", 8);
+        u32(out, 16);
+        u16(out, 1); // PCM
+        u16(out, 1); // Mono
+        u32(out, wavRate);
+        u32(out, wavRate * 2);
+        u16(out, 2);
+        u16(out, 16);
+        out.write("data", 4);
+        u32(out, bytes);
+        for (int16_t sample : samples) u16(out, static_cast<uint16_t>(sample));
+        if (!out.flush()) throw std::runtime_error("cannot write " + temporary);
+    }
+    std::filesystem::rename(temporary, path);
+}
 
 void writeRecording(const matnes::Recording &recording, const std::string &path) {
     const std::string temporary = path + ".tmp";
@@ -223,6 +267,21 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         out.romCrc = matnes::prgChrCrc32(machine.cartridge().rom());
         out.region = machine.timing().region;
     }
+    std::unique_ptr<matnes::audio::PcmGenerator> pcm;
+    WavTap wavTap;
+    std::vector<int16_t> wav;
+    std::vector<float> chunk;
+    if (!recording.wavPath.empty()) {
+        const auto *apu = dynamic_cast<const matnes::Apu2A03 *>(&machine.apuClock());
+        if (!apu) throw std::logic_error("--wav requires the 2A03 APU");
+        const matnes::TimingProfile &t = machine.timing();
+        const double cpuHz = static_cast<double>(t.masterHzNumerator) /
+                             (static_cast<double>(t.masterHzDenominator) * t.cpuDivider);
+        pcm = std::make_unique<matnes::audio::PcmGenerator>(cpuHz, wavRate);
+        wavTap.apu = apu;
+        wavTap.pcm = pcm.get();
+        machine.setCycleListener(&wavTap);
+    }
     for (uint64_t frame = 0; frame < frames; ++frame) {
         std::array<uint8_t, 2> held{};
         if (recording.play) {
@@ -239,11 +298,21 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
         machine.setButtons(0, held[0]);
         machine.setButtons(1, held[1]);
         if (!machine.runUntilFrame(budgetPerFrame)) {
+            machine.setCycleListener(nullptr);
             std::cerr << "TIMEOUT: no picture published within " << budgetPerFrame << " CPU cycles\n";
             return 1;
         }
+        if (pcm) {
+            chunk.resize(pcm->ring().size());
+            const std::size_t real = pcm->ring().pop(chunk);
+            for (std::size_t i = 0; i < real; ++i) {
+                wav.push_back(static_cast<int16_t>(std::lround(std::clamp(chunk[i], -1.0f, 1.0f) * 32767.0f)));
+            }
+        }
     }
+    machine.setCycleListener(nullptr);
     writePpm(*ppu, path);
+    if (pcm) writeWav(wav, std::string(recording.wavPath));
     if (recordInput) {
         out.frames = frames - recording.recordStart;
         out.changes = recorder.changes();
@@ -252,6 +321,7 @@ int runFrames(matnes::Machine &machine, uint64_t frames, const std::string &path
     std::cerr << "frames=" << ppu->frameNumber() << " cycles=" << (machine.clocks().cpuCycles - start)
               << " pc=$" << std::hex << std::uppercase << machine.cpu().PC() << std::dec << " ppm=" << path;
     if (recordInput) std::cerr << " recorded=" << recording.recordPath << " changes=" << out.changes.size();
+    if (pcm) std::cerr << " wav=" << recording.wavPath << " samples=" << wav.size();
     std::cerr << '\n';
     return 0;
 }
@@ -283,7 +353,8 @@ int main(int argc, char **argv) {
                                         "       matnes-check run --rom PATH --frames N [--symbols S] "
                                         "[--break PC|label] [--watch ADR[:r|w]] [--dump-ram] [--dump-ppu] "
                                         "[--ppm OUT.ppm] [--board ...]\n"
-                                        "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]]\n"
+                                        "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]] "
+                                        "[--wav OUT.wav]\n"
                                         "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }
@@ -340,6 +411,8 @@ int main(int argc, char **argv) {
                 frames = positiveNumber(value);
             } else if (option == "--record" && recording.recordPath.empty()) {
                 recording.recordPath = value;
+            } else if (option == "--wav" && recording.wavPath.empty()) {
+                recording.wavPath = value;
             } else if (option == "--play" && recording.playPath.empty()) {
                 recording.playPath = value;
             } else if (option == "--record-start" && !haveRecordStart) {
@@ -374,6 +447,9 @@ int main(int argc, char **argv) {
         if ((more != 0) != (command == "state-verify")) {
             throw std::invalid_argument("state-verify takes --rom, --frames N and --more M");
         }
+        if (!recording.wavPath.empty() && command != "frames") {
+            throw std::invalid_argument("--wav is a frames option");
+        }
         if (command == "state-verify") {
             if (romPath.empty() || frames == 0 || maxCycles != 0 || haveInstructions || !referencePath.empty() ||
                 !testMode.empty() || !ppmPath.empty() || !holds.empty()) {
@@ -403,7 +479,8 @@ int main(int argc, char **argv) {
             if (recording.recordStart >= frames && !recording.recordPath.empty()) {
                 throw std::invalid_argument("--record-start must lie before the last picture");
             }
-        } else if (!recording.recordPath.empty() || !recording.playPath.empty() || haveRecordStart) {
+        } else if (!recording.recordPath.empty() || !recording.playPath.empty() || haveRecordStart ||
+                   !recording.wavPath.empty()) {
             throw std::invalid_argument("--record, --record-start and --play belong to the frames command");
         } else if (romPath.empty() || maxCycles == 0) {
             throw std::invalid_argument("--rom and --max-cycles are required");

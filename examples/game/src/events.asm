@@ -1,29 +1,5 @@
-; Rostbit: game state, attract demo script and debug-port event lines.
+; Rostbit: attract demo script and debug-port event lines.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
-
-start_game:
-    LDA #1
-    STA state
-    JSR reset_player
-    JSR redraw_level
-    LDA #<event_play
-    LDX #>event_play
-    LDY demo_mode
-    BEQ @print
-    LDA #<event_demo
-    LDX #>event_demo
-@print:
-    JMP dbg_print
-
-game_update:
-    LDA demo_done
-    BEQ @run
-    JSR event_end
-    JMP enter_title
-@run:
-    JSR player_update
-    JSR update_camera
-    JMP draw_player
 
 ; "JUMP k X=xxxx Y=yy" with k = tmp0 (G ground, C coyote, B buffered).
 event_jump:
@@ -80,6 +56,208 @@ event_end:
     JSR dbg_hex
     JMP dbg_newline
 
+; "FIRE k X=xxxx Y=yy" with k = S (spark) or C (charged); X = shot slot.
+event_fire:
+    STX tmp4
+    LDA #<event_fire_text
+    LDX #>event_fire_text
+    JSR dbg_print
+    LDX tmp4
+    LDY SHOT_KIND,X
+    LDA shot_letters,Y
+    STA DEBUG_PORT
+    LDA #<event_x_text
+    LDX #>event_x_text
+    JSR dbg_print
+    LDX tmp4
+    LDA SHOT_XH,X
+    JSR dbg_hex
+    LDA SHOT_XL,X
+    JSR dbg_hex
+    LDA #<event_y_text
+    LDX #>event_y_text
+    JSR dbg_print
+    LDX tmp4
+    LDA SHOT_Y,X
+    JSR dbg_hex
+    JSR dbg_newline
+    LDX tmp4
+    RTS
+
+; "HIT k HP=hh": actor act_i was hit and survives.
+event_hit:
+    LDA #<event_hit_text
+    LDX #>event_hit_text
+    JSR dbg_print
+    JSR print_actor_letter
+    LDA #<event_hp_text
+    LDX #>event_hp_text
+    JSR dbg_print
+    LDX act_i
+    LDA ACT_HP,X
+    JSR dbg_hex
+    JSR dbg_newline
+    LDX act_i
+    RTS
+
+; "KILL k X=xxxx SCORE=dddddd": actor act_i destroyed.
+event_kill:
+    LDA #<event_kill_text
+    LDX #>event_kill_text
+    JSR dbg_print
+    JSR print_actor_letter
+    LDA #<event_x_text
+    LDX #>event_x_text
+    JSR dbg_print
+    LDX act_i
+    LDA ACT_XH,X
+    JSR dbg_hex
+    LDA ACT_XL,X
+    JSR dbg_hex
+    JSR print_score
+    JSR dbg_newline
+    LDX act_i
+    RTS
+
+print_actor_letter:
+    LDX act_i
+    LDY ACT_TYPE,X
+    LDA actor_letters,Y
+    STA DEBUG_PORT
+    RTS
+
+; " SCORE=dddddd"
+print_score:
+    LDA #<event_score_text
+    LDX #>event_score_text
+    JSR dbg_print
+    LDX #0
+@digit:
+    LDA score,X
+    CLC
+    ADC #'0'
+    STA DEBUG_PORT
+    INX
+    CPX #6
+    BNE @digit
+    RTS
+
+; "HURT E=ee X=xxxx Y=yy"
+event_hurt:
+    LDA #<event_hurt_text
+    LDX #>event_hurt_text
+    JSR dbg_print
+    JSR print_energy
+    JSR print_position
+    JMP dbg_newline
+
+print_energy:
+    LDA #<event_energy_text
+    LDX #>event_energy_text
+    JSR dbg_print
+    LDA energy
+    JMP dbg_hex
+
+; "PICK B BOLTS=bb SCORE=dddddd" or "PICK E E=ee"
+event_pick_bolt:
+    LDA #<event_pick_bolt_text
+    LDX #>event_pick_bolt_text
+    JSR dbg_print
+    LDA bolts
+    JSR dbg_hex
+    JSR print_score
+    JMP dbg_newline
+
+event_pick_energy:
+    LDA #<event_pick_energy_text
+    LDX #>event_pick_energy_text
+    JSR dbg_print
+    JSR print_energy
+    JMP dbg_newline
+
+; "1UP L=ll"
+event_extra_life:
+    LDA #<event_1up_text
+    LDX #>event_1up_text
+    JSR dbg_print
+    JSR print_lives
+    JMP dbg_newline
+
+print_lives:
+    LDA #<event_lives_text
+    LDX #>event_lives_text
+    JSR dbg_print
+    LDA lives
+    JMP dbg_hex
+
+; "CHECKPOINT X=xxxx Y=yy": the restart point moved.
+event_checkpoint:
+    LDA #<event_checkpoint_text
+    LDX #>event_checkpoint_text
+    JSR dbg_print
+    LDA #<event_x_text
+    LDX #>event_x_text
+    JSR dbg_print
+    LDA check_x_hi
+    JSR dbg_hex
+    LDA check_x_lo
+    JSR dbg_hex
+    LDA #<event_y_text
+    LDX #>event_y_text
+    JSR dbg_print
+    LDA check_y
+    JSR dbg_hex
+    JMP dbg_newline
+
+; "DEATH L=ll X=xxxx Y=yy" (lives left after this one)
+event_death:
+    LDA #<event_death_text
+    LDX #>event_death_text
+    JSR dbg_print
+    JSR print_lives
+    JSR print_position
+    JMP dbg_newline
+
+; "RESPAWN X=xxxx Y=yy E=ee"
+event_respawn:
+    LDA #<event_respawn_text
+    LDX #>event_respawn_text
+    JSR dbg_print
+    JSR print_position
+    JSR print_energy
+    JMP dbg_newline
+
+; "GAMEOVER SCORE=dddddd"
+event_game_over:
+    LDA #<event_game_over_text
+    LDX #>event_game_over_text
+    JSR dbg_print
+    JSR print_score
+    JMP dbg_newline
+
+; Select: "STATUS E=ee L=ll BOLTS=bb SCORE=dddddd LAG=nn X=xxxx Y=yy", all
+; read from RAM, for replay tests.
+event_status:
+    LDA #<event_status_text
+    LDX #>event_status_text
+    JSR dbg_print
+    JSR print_energy
+    JSR print_lives
+    LDA #<event_bolts_text
+    LDX #>event_bolts_text
+    JSR dbg_print
+    LDA bolts
+    JSR dbg_hex
+    JSR print_score
+    LDA #<event_lag_text
+    LDX #>event_lag_text
+    JSR dbg_print
+    LDA lag_frames
+    JSR dbg_hex
+    JSR print_position
+    JMP dbg_newline
+
+; " X=xxxx Y=yy" for the player.
 print_position:
     LDA #<event_x_text
     LDX #>event_x_text
@@ -110,6 +288,46 @@ event_pit_text:
     .byte "PIT", 0
 event_end_text:
     .byte "END", 0
+event_fire_text:
+    .byte "FIRE ", 0
+event_hit_text:
+    .byte "HIT ", 0
+event_kill_text:
+    .byte "KILL ", 0
+event_hurt_text:
+    .byte "HURT", 0
+event_pick_bolt_text:
+    .byte "PICK B BOLTS=", 0
+event_pick_energy_text:
+    .byte "PICK E", 0
+event_1up_text:
+    .byte "1UP", 0
+event_checkpoint_text:
+    .byte "CHECKPOINT", 0
+event_death_text:
+    .byte "DEATH", 0
+event_respawn_text:
+    .byte "RESPAWN", 0
+event_game_over_text:
+    .byte "GAMEOVER", 0
+event_status_text:
+    .byte "STATUS", 0
+event_bolts_text:
+    .byte " BOLTS=", 0
+event_lag_text:
+    .byte " LAG=", 0
+event_hp_text:
+    .byte " HP=", 0
+event_score_text:
+    .byte " SCORE=", 0
+event_energy_text:
+    .byte " E=", 0
+event_lives_text:
+    .byte " L=", 0
+shot_letters:
+    .byte "-SC"
+actor_letters:
+    .byte "-KSFTBELP"
 event_x_text:
     .byte " X=", 0
 event_y_text:
@@ -121,17 +339,34 @@ event_cam_text:
 
 ; Recorded attract-demo input: (buttons, frames) pairs, 0 frames ends.
 demo_script:
+    .byte 0, 19
+    .byte BTN_B, 2                ; Two sparks for the first Krypare.
+    .byte 0, 13
+    .byte BTN_B, 2
+    .byte 0, 53
+    .byte BTN_RIGHT, 180          ; Collect three bolts.
+    .byte BTN_RIGHT | BTN_A, 20   ; Jump the first pit.
+    .byte BTN_RIGHT, 20
     .byte 0, 20
-    .byte BTN_RIGHT, 180
-    .byte BTN_RIGHT | BTN_A, 30   ; Full jump over the first pit.
-    .byte BTN_RIGHT, 135
-    .byte BTN_RIGHT | BTN_A, 30   ; Up the 32-pixel step.
-    .byte BTN_RIGHT, 209
+    .byte BTN_B, 2
+    .byte 0, 18
+    .byte BTN_B, 20               ; Spark, then keep B held to charge.
+    .byte BTN_RIGHT | BTN_B, 40
+    .byte BTN_B, 20
+    .byte 0, 60                   ; Release: charged shot at the Studsare.
+    .byte BTN_RIGHT, 80
+    .byte BTN_RIGHT | BTN_A, 30   ; Up the 32-pixel step, into a Krypare.
+    .byte BTN_RIGHT, 95
+    .byte BTN_B, 2
+    .byte 0, 13
+    .byte BTN_B, 2
+    .byte 0, 18
+    .byte BTN_RIGHT, 164
     .byte BTN_RIGHT | BTN_A, 30   ; Off the ledge, then jump in coyote time.
     .byte BTN_RIGHT, 14
     .byte BTN_RIGHT | BTN_A, 30   ; Pressed before landing: buffered jump.
     .byte BTN_RIGHT, 20
-    .byte BTN_RIGHT | BTN_A, 4    ; Short tap: low jump.
+    .byte BTN_RIGHT | BTN_A, 4    ; Short tap: low jump, past the checkpoint.
     .byte BTN_RIGHT, 30
     .byte BTN_LEFT, 40            ; Turn around and scroll back a little.
     .byte 0, 30

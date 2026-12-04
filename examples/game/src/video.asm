@@ -98,6 +98,6 @@ palette:
     .byte $0F, $01, $11, $21 ; 2 metal
     .byte $0F, $06, $27, $30 ; 3 lamps and text
     .byte $0F, $00, $27, $38 ; Bitt
-    .byte $0F, $00, $10, $30
-    .byte $0F, $00, $10, $30
-    .byte $0F, $00, $10, $30
+    .byte $0F, $00, $10, $30 ; Grey: charge blink, hit flash, unlit lamp
+    .byte $0F, $16, $27, $38 ; Warm: shots, items, HUD, explosions
+    .byte $0F, $0C, $1C, $38 ; Enemies and their bullets

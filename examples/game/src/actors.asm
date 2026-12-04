@@ -1,0 +1,921 @@
+; Rostbit: actors (enemies, items, checkpoint lamps, explosions), their spawn
+; window and enemy bullets.
+; Copyright (c) Mattias Lasersköld. All rights reserved.
+;
+; The level's spawn list (level1.inc: spawn_col/row/type) is scanned every
+; frame. An entry spawns when its column is within one column of the screen,
+; and an actor is culled 64 pixels outside it. A killed or culled entry waits
+; until its column has left the window before it can spawn again; collected
+; items never return.
+
+ACT_KRYP = 1          ; Crawler: walks its platform, turns at walls and edges.
+ACT_STUD = 2          ; Hopper: jumps towards Bitt at intervals.
+ACT_FLAD = 3          ; Flyer: sways in a wave, dives when Bitt is below.
+ACT_TORN = 4          ; Turret: fires slow bullets in four directions.
+ACT_BOLT = 5
+ACT_BATTERY = 6
+ACT_LAMP = 7          ; Checkpoint.
+ACT_PUFF = 8          ; Explosion.
+FIRST_ITEM = ACT_BOLT ; Types below this are enemies.
+
+STUD_WAIT = 70        ; Frames on the ground between jumps.
+STUD_JUMP = 256 - 56  ; 3.5 px/frame up, in 1/16 px.
+GRAVITY16 = 4         ; 1/4 px per frame squared.
+MAX_FALL16 = 64
+FLAD_DIVE = 2
+TORN_PERIOD = 110
+PUFF_FRAMES = 20
+
+; Per type 0..8: hit points, contact damage, score (digit, amount), letter.
+type_hp:
+    .byte 0, 2, 3, 2, 4, 0, 0, 0, 0
+type_damage:
+    .byte 0, 1, 2, 2, 2, 0, 0, 0, 0
+type_score_digit:
+    .byte 0, 3, 3, 3, 3, 0, 0, 0, 0
+type_score_amount:
+    .byte 0, 1, 2, 3, 5, 0, 0, 0, 0   ; Hundreds.
+; Hit boxes relative to the actor's top-left corner.
+type_box_x:
+    .byte 0, 2, 2, 2, 2, 4, 4, 4, 0
+type_box_y:
+    .byte 0, 4, 4, 1, 1, 4, 4, 0, 0
+type_box_w:
+    .byte 0, 12, 12, 12, 12, 8, 8, 8, 0
+type_box_h:
+    .byte 0, 9, 11, 9, 13, 8, 8, 16, 0
+
+spawn_update:
+    JSR camera_column
+    STA cam_col
+    LDX #0
+@loop:
+    CPX #SPAWN_COUNT
+    BEQ @done
+    LDA SPAWNF,X
+    AND #SPAWN_GONE | SPAWN_ACTIVE
+    BNE @next
+    LDA spawn_col,X   ; t = column + 1 - cam_col; window is t = 0..18.
+    CLC
+    ADC #1
+    SEC
+    SBC cam_col
+    STA tmp4
+    LDA SPAWNF,X
+    AND #SPAWN_WAIT
+    BEQ @free
+    LDA tmp4          ; Waiting: free again outside columns -2..18.
+    CLC
+    ADC #1
+    CMP #21
+    BCC @next
+    LDA #0
+    STA SPAWNF,X
+    JMP @next
+@free:
+    LDA tmp4
+    CMP #19
+    BCS @next
+    STX tmp5
+    JSR spawn_actor
+    LDX tmp5
+@next:
+    INX
+    JMP @loop
+@done:
+    RTS
+
+; X = spawn index. Takes the first free actor slot, if any.
+spawn_actor:
+    LDY #0
+@find:
+    LDA ACT_TYPE,Y
+    BEQ @found
+    INY
+    CPY #NUM_ACTORS
+    BNE @find
+    RTS
+@found:
+    LDA #SPAWN_ACTIVE
+    STA SPAWNF,X
+    TXA
+    STA ACT_SPAWN,Y
+    LDA spawn_type,X
+    STA ACT_TYPE,Y
+    LDA spawn_col,X   ; x = column * 16.
+    STA tmp6
+    LDA #0
+    STA tmp7
+    ASL tmp6
+    ROL tmp7
+    ASL tmp6
+    ROL tmp7
+    ASL tmp6
+    ROL tmp7
+    ASL tmp6
+    ROL tmp7
+    LDA tmp6
+    STA ACT_XL,Y
+    LDA tmp7
+    STA ACT_XH,Y
+    LDA spawn_row,X
+    ASL A
+    ASL A
+    ASL A
+    ASL A
+    STA ACT_Y,Y
+    STA ACT_BASE_Y,Y
+    LDA #0
+    STA ACT_YSUB,Y
+    STA ACT_VY,Y
+    STA ACT_TIMER,Y
+    STA ACT_STATE,Y
+    STA ACT_FLASH,Y
+    LDA #1
+    STA ACT_DIR,Y     ; Facing left, towards where Bitt comes from.
+    LDX ACT_TYPE,Y
+    LDA type_hp,X
+    STA ACT_HP,Y
+    RTS
+
+actors_update:
+    LDX #0
+@loop:
+    STX act_i
+    LDA ACT_TYPE,X
+    BEQ @next
+    LDA ACT_FLASH,X
+    BEQ @step
+    DEC ACT_FLASH,X
+@step:
+    JSR @dispatch
+    LDX act_i
+    LDA ACT_TYPE,X
+    BEQ @next
+    JSR actor_cull
+    LDX act_i
+    LDA ACT_TYPE,X
+    BEQ @next
+    JSR actor_touch
+@next:
+    LDX act_i
+    INX
+    CPX #NUM_ACTORS
+    BNE @loop
+    RTS
+@dispatch:
+    LDA ACT_TYPE,X    ; RTS to the handler; its RTS returns after the JSR.
+    ASL A
+    TAY
+    LDA actor_handlers+1,Y
+    PHA
+    LDA actor_handlers,Y
+    PHA
+    RTS
+
+actor_handlers:
+    .word actor_idle - 1, kryp_update - 1, stud_update - 1, flad_update - 1
+    .word torn_update - 1, actor_idle - 1, actor_idle - 1, lamp_update - 1
+    .word puff_update - 1
+
+actor_idle:
+    RTS
+
+; Removes actor X when it is more than 64 pixels outside the screen.
+actor_cull:
+    SEC
+    LDA ACT_XL,X
+    SBC cam_lo
+    STA tmp4
+    LDA ACT_XH,X
+    SBC cam_hi
+    STA tmp5
+    CLC
+    LDA tmp4
+    ADC #64
+    STA tmp4
+    LDA tmp5
+    ADC #0
+    BMI actor_remove
+    BEQ @keep
+    CMP #1
+    BNE actor_remove
+    LDA tmp4
+    CMP #128
+    BCS actor_remove
+@keep:
+    RTS
+
+; Frees actor X; its spawn entry waits until it leaves the window.
+actor_remove:
+    LDA #0
+    STA ACT_TYPE,X
+    LDY ACT_SPAWN,X
+    CPY #$FF
+    BEQ @done
+    LDA #SPAWN_WAIT
+    STA SPAWNF,Y
+@done:
+    RTS
+
+; Contact between Bitt and actor X: enemies hurt, items are picked up.
+actor_touch:
+    LDA dead_timer
+    BNE @done
+    LDA ACT_TYPE,X
+    CMP #ACT_LAMP
+    BCS @done
+    JSR player_box_a
+    JSR actor_box_b
+    JSR boxes_overlap
+    BCC @done
+    LDX act_i
+    LDY ACT_TYPE,X
+    CPY #ACT_BOLT
+    BEQ @bolt
+    CPY #ACT_BATTERY
+    BEQ @battery
+    LDA type_damage,Y
+    JMP hurt_player
+@bolt:
+    JMP pick_bolt
+@battery:
+    JMP pick_battery
+@done:
+    RTS
+
+; A = damage to enemy act_i. Kills it at 0 hit points.
+damage_actor:
+    STA tmp4
+    LDX act_i
+    SEC
+    LDA ACT_HP,X
+    SBC tmp4
+    BEQ @kill
+    BCC @kill
+    STA ACT_HP,X
+    LDA #6
+    STA ACT_FLASH,X
+    JMP event_hit
+@kill:
+    LDA #0
+    STA ACT_HP,X
+    LDY ACT_TYPE,X
+    LDA type_score_digit,Y
+    PHA
+    LDA type_score_amount,Y
+    TAY
+    PLA
+    TAX
+    TYA
+    JSR add_score
+    JSR event_kill
+    LDX act_i
+    JSR actor_remove
+; Turns actor X into an explosion at its position.
+make_puff:
+    LDA #ACT_PUFF
+    STA ACT_TYPE,X
+    LDA #PUFF_FRAMES
+    STA ACT_TIMER,X
+    LDA #$FF
+    STA ACT_SPAWN,X
+    LDA #0
+    STA ACT_FLASH,X
+    RTS
+
+puff_update:
+    DEC ACT_TIMER,X
+    BNE @done
+    LDA #0
+    STA ACT_TYPE,X
+@done:
+    RTS
+
+; Moves actor X one pixel in its direction.
+actor_walk:
+    LDA ACT_DIR,X
+    BNE @left
+    INC ACT_XL,X
+    BNE @done
+    INC ACT_XH,X
+@done:
+    RTS
+@left:
+    LDA ACT_XL,X
+    BNE @low
+    DEC ACT_XH,X
+@low:
+    DEC ACT_XL,X
+    RTS
+
+; Carry set if the tile just ahead of actor X (in its direction) at
+; y + A is solid. Clobbers X; reload it from act_i.
+actor_ahead:
+    CLC
+    ADC ACT_Y,X
+    STA tmp5
+    LDA ACT_DIR,X
+    BNE @left
+    CLC
+    LDA ACT_XL,X
+    ADC #16
+    STA probe_x_lo
+    LDA ACT_XH,X
+    ADC #0
+    STA probe_x_hi
+    LDA tmp5
+    JMP solid_at
+@left:
+    SEC
+    LDA ACT_XL,X
+    SBC #1
+    STA probe_x_lo
+    LDA ACT_XH,X
+    SBC #0
+    STA probe_x_hi
+    LDA tmp5
+    JMP solid_at
+
+; Carry set if actor X has solid ground at y = tmp4 under x+3 or x+12.
+; Clobbers X.
+actor_floor:
+    CLC
+    LDA ACT_XL,X
+    ADC #3
+    STA probe_x_lo
+    LDA ACT_XH,X
+    ADC #0
+    STA probe_x_hi
+    LDA tmp4
+    JSR solid_at
+    BCS @done
+    LDX act_i
+    CLC
+    LDA ACT_XL,X
+    ADC #12
+    STA probe_x_lo
+    LDA ACT_XH,X
+    ADC #0
+    STA probe_x_hi
+    LDA tmp4
+    JMP solid_at
+@done:
+    RTS
+
+; Krypare: half a pixel per frame, turns at walls and at platform edges.
+kryp_update:
+    LDA tick
+    AND #1
+    BEQ @done
+    LDA #8
+    JSR actor_ahead
+    BCS @turn
+    LDX act_i
+    LDA #16
+    JSR actor_ahead
+    BCC @turn
+    LDX act_i
+    JMP actor_walk
+@turn:
+    LDX act_i
+    LDA ACT_DIR,X
+    EOR #1
+    STA ACT_DIR,X
+@done:
+    RTS
+
+; Studsare: waits, then jumps towards Bitt with gravity until it lands.
+stud_update:
+    LDA ACT_STATE,X
+    BNE @air
+    INC ACT_TIMER,X
+    LDA ACT_TIMER,X
+    CMP #STUD_WAIT
+    BCC @done
+    LDA #0
+    STA ACT_TIMER,X
+    LDA #1
+    STA ACT_STATE,X
+    LDA #STUD_JUMP
+    STA ACT_VY,X
+    LDA px_lo         ; Carry clear if Bitt is to the left.
+    CMP ACT_XL,X
+    LDA px_hi
+    SBC ACT_XH,X
+    LDA #0
+    BCS @dir
+    LDA #1
+@dir:
+    STA ACT_DIR,X
+@done:
+    RTS
+@air:
+    LDA #8
+    JSR actor_ahead
+    LDX act_i
+    BCS @fall
+    JSR actor_walk
+@fall:
+    JSR actor_fall
+    LDA ACT_Y,X
+    CMP #224
+    BCS @gone
+    LDA ACT_VY,X
+    BMI @rising
+    LDA ACT_Y,X
+    CLC
+    ADC #16
+    STA tmp4
+    JSR actor_floor
+    LDX act_i
+    BCC @in_air
+    LDA tmp4
+    AND #$F0
+    SEC
+    SBC #16
+    STA ACT_Y,X
+    LDA #0
+    STA ACT_VY,X
+    STA ACT_YSUB,X
+    STA ACT_STATE,X
+@in_air:
+    RTS
+@rising:
+    LDA ACT_Y,X
+    CLC
+    ADC #1
+    STA tmp4
+    JSR actor_floor
+    LDX act_i
+    BCC @in_air
+    LDA #0
+    STA ACT_VY,X
+    RTS
+@gone:
+    JMP actor_remove
+
+; y += vy / 16 (signed), then gravity. Keeps X.
+actor_fall:
+    LDA ACT_VY,X
+    ASL A
+    ASL A
+    ASL A
+    ASL A
+    CLC
+    ADC ACT_YSUB,X
+    STA ACT_YSUB,X
+    PHP
+    LDA ACT_VY,X
+    CMP #$80
+    ROR A
+    CMP #$80
+    ROR A
+    CMP #$80
+    ROR A
+    CMP #$80
+    ROR A
+    PLP
+    ADC ACT_Y,X
+    STA ACT_Y,X
+    LDA ACT_VY,X
+    CLC
+    ADC #GRAVITY16
+    BMI @store
+    CMP #MAX_FALL16
+    BCC @store
+    LDA #MAX_FALL16
+@store:
+    STA ACT_VY,X
+    RTS
+
+; Fladdrare: drifts and bobs around its spawn point; dives at Bitt below.
+flad_update:
+    LDA ACT_STATE,X
+    BEQ @patrol
+    CMP #1
+    BEQ @dive
+    DEC ACT_Y,X       ; Climb back to the base line.
+    LDA ACT_BASE_Y,X
+    CMP ACT_Y,X
+    BCC @done
+    LDA #0
+    STA ACT_STATE,X
+@done:
+    RTS
+@dive:
+    LDA ACT_Y,X
+    CLC
+    ADC #FLAD_DIVE
+    STA ACT_Y,X
+    CMP py_lo
+    BCS @climb
+    CMP #200
+    BCS @climb
+    ADC #18
+    STA tmp4
+    JSR actor_floor
+    LDX act_i
+    BCC @done
+@climb:
+    LDA #2
+    STA ACT_STATE,X
+    RTS
+@patrol:
+    INC ACT_TIMER,X
+    LDA ACT_TIMER,X
+    AND #63
+    BNE @move
+    LDA ACT_DIR,X
+    EOR #1
+    STA ACT_DIR,X
+@move:
+    LDA tick
+    AND #1
+    BEQ @bob
+    JSR actor_walk
+@bob:
+    LDA ACT_TIMER,X
+    LSR A
+    AND #31
+    TAY
+    LDA flad_wave,Y
+    CLC
+    ADC ACT_BASE_Y,X
+    STA ACT_Y,X
+    LDA py_lo         ; Dive if Bitt is below and within 12 pixels in x.
+    CMP ACT_Y,X
+    BCC @done
+    SEC
+    LDA px_lo
+    SBC ACT_XL,X
+    STA tmp4
+    LDA px_hi
+    SBC ACT_XH,X
+    STA tmp5
+    CLC
+    LDA tmp4
+    ADC #12
+    STA tmp4
+    LDA tmp5
+    ADC #0
+    BNE @done
+    LDA tmp4
+    CMP #24
+    BCS @done
+    LDA #1
+    STA ACT_STATE,X
+    RTS
+
+flad_wave:
+    .byte 0, 1, 2, 3, 4, 5, 5, 6, 6, 6, 5, 5, 4, 3, 2, 1
+    .byte 0, 255, 254, 253, 252, 251, 251, 250, 250, 250, 251, 251, 252, 253, 254, 255
+
+; Tornet: every TORN_PERIOD frames, four bullets (right, left, down, up).
+torn_update:
+    INC ACT_TIMER,X
+    LDA ACT_TIMER,X
+    CMP #TORN_PERIOD
+    BCC @done
+    LDA #0
+    STA ACT_TIMER,X
+    LDA #0
+    STA tmp6
+@shot:
+    JSR fire_bullet
+    LDX act_i
+    INC tmp6
+    LDA tmp6
+    CMP #4
+    BNE @shot
+@done:
+    RTS
+
+torn_dx:
+    .byte 1, 255, 0, 0
+torn_dy:
+    .byte 0, 0, 1, 255
+
+; Bullet in direction tmp6 from the middle of actor X, if a slot is free.
+fire_bullet:
+    LDY #0
+@find:
+    LDA BUL_ON,Y
+    BEQ @found
+    INY
+    CPY #NUM_BULLETS
+    BNE @find
+    RTS
+@found:
+    LDA #1
+    STA BUL_ON,Y
+    CLC
+    LDA ACT_XL,X
+    ADC #4
+    STA BUL_XL,Y
+    LDA ACT_XH,X
+    ADC #0
+    STA BUL_XH,Y
+    LDA ACT_Y,X
+    CLC
+    ADC #3
+    STA BUL_Y,Y
+    LDX tmp6
+    LDA torn_dx,X
+    STA BUL_DX,Y
+    LDA torn_dy,X
+    STA BUL_DY,Y
+    RTS
+
+; Checkpoint lamp: lights when Bitt reaches it and moves the restart point.
+lamp_update:
+    LDA ACT_STATE,X
+    BNE @done
+    SEC               ; Restart x = lamp x - 16: Bitt beside the lamp.
+    LDA ACT_XL,X
+    SBC #16
+    STA tmp4
+    LDA ACT_XH,X
+    SBC #0
+    STA tmp5
+    LDA check_x_lo    ; Already at or past this lamp: just lit.
+    CMP tmp4
+    LDA check_x_hi
+    SBC tmp5
+    BCS @lit
+    LDA px_lo
+    CMP tmp4
+    LDA px_hi
+    SBC tmp5
+    BCC @done
+    LDA tmp4
+    STA check_x_lo
+    LDA tmp5
+    STA check_x_hi
+    LDA ACT_Y,X       ; The lamp stands on the floor: Bitt's y = lamp y - 8.
+    SEC
+    SBC #8
+    STA check_y
+    LDA #1
+    STA ACT_STATE,X
+    JMP event_checkpoint
+@lit:
+    LDA #1
+    STA ACT_STATE,X
+@done:
+    RTS
+
+bullets_update:
+    LDX #0
+@loop:
+    STX act_i
+    LDA BUL_ON,X
+    BEQ @next
+    JSR bullet_step
+@next:
+    LDX act_i
+    INX
+    CPX #NUM_BULLETS
+    BNE @loop
+    RTS
+
+bullet_step:
+    LDA BUL_DX,X
+    AND #$80
+    BEQ @positive
+    LDA #$FF
+@positive:
+    STA tmp4
+    CLC
+    LDA BUL_XL,X
+    ADC BUL_DX,X
+    STA BUL_XL,X
+    LDA BUL_XH,X
+    ADC tmp4
+    STA BUL_XH,X
+    CLC
+    LDA BUL_Y,X
+    ADC BUL_DY,X
+    STA BUL_Y,X
+    CMP #232          ; Also catches leaving the top (wraps to $FF).
+    BCS @remove
+    LDA BUL_XL,X
+    STA tmp4
+    LDA BUL_XH,X
+    JSR screen_x
+    BNE @remove
+    CLC
+    LDA BUL_XL,X
+    ADC #3
+    STA probe_x_lo
+    LDA BUL_XH,X
+    ADC #0
+    STA probe_x_hi
+    LDA BUL_Y,X
+    CLC
+    ADC #3
+    JSR solid_at
+    LDX act_i
+    BCS @remove
+    LDA dead_timer
+    BNE @done
+    JSR player_box_a
+    LDX act_i
+    CLC
+    LDA BUL_XL,X
+    ADC #1
+    STA box_bx_lo
+    LDA BUL_XH,X
+    ADC #0
+    STA box_bx_hi
+    LDA BUL_Y,X
+    CLC
+    ADC #1
+    STA box_by
+    LDA #5
+    STA box_bw
+    STA box_bh
+    JSR boxes_overlap
+    BCC @done
+    LDA invuln
+    BNE @done         ; Passes through a blinking Bitt.
+    LDX act_i
+    LDA #0
+    STA BUL_ON,X
+    LDA #1
+    JMP hurt_player
+@remove:
+    LDA #0
+    STA BUL_ON,X
+@done:
+    RTS
+
+draw_actors:
+    LDX #0
+@loop:
+    STX act_i
+    LDA ACT_TYPE,X
+    BEQ @next
+    LDA ACT_XL,X
+    STA tmp4
+    LDA ACT_XH,X
+    JSR screen_x
+    LDA sx_hi         ; Only -256..255: at least partly near the screen.
+    BEQ @visible
+    CMP #$FF
+    BNE @next
+@visible:
+    LDA ACT_Y,X
+    SEC
+    SBC #1
+    STA spr_y
+    LDA #PAL_ENEMY
+    LDY ACT_FLASH,X
+    BEQ @palette
+    LDA #PAL_GREY
+@palette:
+    LDY ACT_DIR,X     ; Art faces left; mirror when moving right.
+    BNE @attr
+    ORA #FLIP_H
+@attr:
+    STA spr_attr
+    JSR @dispatch
+@next:
+    LDX act_i
+    INX
+    CPX #NUM_ACTORS
+    BNE @loop
+    RTS
+@dispatch:
+    LDA ACT_TYPE,X
+    ASL A
+    TAY
+    LDA draw_handlers+1,Y
+    PHA
+    LDA draw_handlers,Y
+    PHA
+    RTS
+
+draw_handlers:
+    .word actor_idle - 1, draw_kryp - 1, draw_stud - 1, draw_flad - 1
+    .word draw_torn - 1, draw_bolt - 1, draw_battery - 1, draw_lamp - 1
+    .word draw_puff - 1
+
+draw_kryp:
+    LDA frame
+    AND #8
+    LSR A             ; 0 or 4.
+    CLC
+    ADC #$18
+    STA spr_tile
+    JMP put_block16
+
+draw_stud:
+    LDA #$20
+    LDY ACT_STATE,X
+    BEQ @tile
+    LDA #$24
+@tile:
+    STA spr_tile
+    JMP put_block16
+
+draw_flad:
+    LDA frame
+    AND #4            ; 0 or 4.
+    CLC
+    ADC #$28
+    STA spr_tile
+    JMP put_block16
+
+draw_torn:
+    LDA spr_attr
+    AND #3            ; Never mirrored.
+    STA spr_attr
+    LDA #$30
+    STA spr_tile
+    JMP put_block16
+
+draw_puff:
+    LDA #PAL_WARM
+    STA spr_attr
+    LDA #$3B
+    STA spr_tile
+    JMP put_block16
+
+draw_bolt:
+    LDA #$35
+    BNE draw_item
+draw_battery:
+    LDA #$36
+; One 8x8 sprite at (x+4, y+4) in the warm palette.
+draw_item:
+    STA spr_tile
+    LDA #PAL_WARM
+    STA spr_attr
+    LDA spr_y
+    CLC
+    ADC #4
+    STA spr_y
+    CLC
+    LDA sx_lo
+    ADC #4
+    STA spr_x
+    LDA sx_hi
+    ADC #0
+    BNE @done
+    LDA spr_tile
+    JMP put_sprite
+@done:
+    RTS
+
+; Lamp top and post at x+4; warm when lit, grey before.
+draw_lamp:
+    LDA #PAL_GREY
+    LDY ACT_STATE,X
+    BEQ @attr
+    LDA #PAL_WARM
+@attr:
+    STA spr_attr
+    CLC
+    LDA sx_lo
+    ADC #4
+    STA spr_x
+    LDA sx_hi
+    ADC #0
+    BNE @done
+    LDA #$37
+    JSR put_sprite
+    LDA spr_y
+    CLC
+    ADC #8
+    STA spr_y
+    LDA #$38
+    JMP put_sprite
+@done:
+    RTS
+
+draw_bullets:
+    LDA #PAL_ENEMY
+    STA spr_attr
+    LDX #0
+@loop:
+    LDA BUL_ON,X
+    BEQ @next
+    LDA BUL_XL,X
+    STA tmp4
+    LDA BUL_XH,X
+    JSR screen_x
+    BNE @next
+    LDA sx_lo
+    STA spr_x
+    LDA BUL_Y,X
+    SEC
+    SBC #1
+    STA spr_y
+    LDA #$34
+    JSR put_sprite
+@next:
+    INX
+    CPX #NUM_BULLETS
+    BNE @loop
+    RTS
