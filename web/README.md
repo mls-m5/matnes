@@ -18,7 +18,7 @@ Publicera hela innehållet i `build/wasm/site/` på en statisk webbserver, med f
 
 ### GitHub Pages
 
-Välj **Settings → Pages → Build and deployment → Source → GitHub Actions** i GitHub-repot. [Arbetsflödet](../.github/workflows/pages.yml) bygger och testar webbdemon och publicerar den automatiskt vid push till `master`. Det går också att starta manuellt från fliken **Actions** med `master` vald.
+Välj **Settings → Pages → Build and deployment → Source → GitHub Actions** i GitHub-repot. [Arbetsflödet](../.github/workflows/pages.yml) bygger och testar webbdemon och publicerar den automatiskt vid push till `main`. Det går också att starta manuellt från fliken **Actions** med `main` vald.
 
 ### Om ROM-filer och ansvarsfördelning
 
