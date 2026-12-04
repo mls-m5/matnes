@@ -109,11 +109,11 @@ Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCyc
                     "\nexpected " + snapshot(expected) + "\nactual   " + snapshot(*actual);
                 return result;
             }
-            // Compare the boundary state too, but do not execute unofficial code.
+            // Compare the boundary state too, but never execute a JAM opcode.
             if (cpu::instructionModes[expected.opcode.value()].instruction == cpu::Illegal) {
-                if (result.instructions == 0) throw std::invalid_argument("reference has no official instruction prefix");
+                if (result.instructions == 0) throw std::invalid_argument("reference has no emulated instruction prefix");
                 result.outcome = Outcome::Pass;
-                result.message = "official reference prefix matched; stopped before first unofficial opcode at line " +
+                result.message = "reference prefix matched; stopped before unemulated opcode at line " +
                     std::to_string(lineNumber);
                 return result;
             }
@@ -131,7 +131,18 @@ Result compareNestest(Machine &machine, std::istream &reference, uint64_t maxCyc
             ++lineNumber;
             if (!std::getline(reference, line)) {
                 if (!reference.eof()) throw std::runtime_error("reference read error");
-                throw std::invalid_argument("reference ended before unofficial boundary; incomplete official-prefix log");
+                // Unofficial opcodes are emulated now, so the whole log can
+                // match; anything shorter than the full nestest log is a
+                // truncated reference, never a pass.
+                constexpr uint64_t nestestInstructions = 8991;
+                if (result.instructions != nestestInstructions) {
+                    throw std::invalid_argument("reference ended after " + std::to_string(result.instructions) +
+                                                " instructions; expected the complete " +
+                                                std::to_string(nestestInstructions) + "-line nestest log");
+                }
+                result.outcome = Outcome::Pass;
+                result.message = "whole reference matched (" + std::to_string(result.instructions) + " instructions)";
+                return result;
             }
             expected = parseReferenceLine(line);
         }

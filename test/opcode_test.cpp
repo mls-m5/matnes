@@ -48,9 +48,9 @@ constexpr bool exactOfficialSet() {
     }
     for (std::size_t code = 0; code < seen.size(); ++code) {
         if (instructionModes[code].opCode != code) return false;
-        if (seen[code] != (instructionModes[code].instruction != Illegal)) return false;
-        if (!seen[code] && (instructionModes[code].instructionFunction != nullptr ||
-                           instructionModes[code].memoryFunction != nullptr)) return false;
+        if (seen[code] != instructionModes[code].official) return false;
+        if (instructionModes[code].instruction == Illegal && (instructionModes[code].instructionFunction != nullptr ||
+                                                              instructionModes[code].memoryFunction != nullptr)) return false;
     }
     return true;
 }
@@ -146,8 +146,9 @@ TEST_CASE("JSR has a three-byte absolute operand and six base cycles") {
     EXPECT_TRUE(cpu.atInstructionBoundary());
 }
 
-TEST_CASE("Unofficial and misplaced old opcodes throw with PC and opcode") {
-    for (const uint8_t opcode : {uint8_t{0x02}, uint8_t{0x82}, uint8_t{0x89}, uint8_t{0x8b}}) {
+TEST_CASE("JAM opcodes throw with PC and opcode") {
+    // Unofficial opcodes that halt a real 6502; the others are emulated now.
+    for (const uint8_t opcode : {uint8_t{0x02}, uint8_t{0x12}, uint8_t{0x92}, uint8_t{0xf2}}) {
         Cpu cpu;
         program(cpu, {opcode});
         bool caught = false;

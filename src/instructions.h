@@ -81,6 +81,28 @@ enum Instruction {
     TXS, // Transfer Index X to Stack Pointer
     TYA, // Transfer Index Y to Accumulator
 
+    // Unofficial (undocumented) NMOS 6502 instructions, nesdev "CPU
+    // unofficial opcodes". Only the CPU decodes them; the assembler does not.
+    SLO, // ASL memory, then ORA
+    RLA, // ROL memory, then AND
+    SRE, // LSR memory, then EOR
+    RRA, // ROR memory, then ADC
+    SAX, // Store A AND X
+    LAX, // Load A and X
+    DCP, // DEC memory, then CMP
+    ISB, // INC memory, then SBC
+    ANC, // AND immediate, C = N
+    ALR, // AND immediate, then LSR A
+    ARR, // AND immediate, then ROR A with special C/V
+    SBX, // X = (A AND X) - immediate, flags as CMP
+    LAS, // A = X = S = memory AND S
+    SHA, // Store A AND X AND (high byte + 1)
+    SHX, // Store X AND (high byte + 1)
+    SHY, // Store Y AND (high byte + 1)
+    TAS, // S = A AND X, store S AND (high byte + 1)
+    ANE, // A = (A OR magic) AND X AND immediate (unstable)
+    LXA, // A = X = (A OR magic) AND immediate (unstable)
+
     Illegal, // When the opcode is not defined
 };
 

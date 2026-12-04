@@ -7,8 +7,9 @@ namespace {
 enum class Access { Read, Write, Modify };
 constexpr Access accessFor(Instruction instruction) {
     switch (instruction) {
-    case STA: case STX: case STY: return Access::Write;
-    case ASL: case LSR: case ROL: case ROR: case INC: case DEC: return Access::Modify;
+    case STA: case STX: case STY: case SAX: case SHA: case SHX: case SHY: case TAS: return Access::Write;
+    case ASL: case LSR: case ROL: case ROR: case INC: case DEC:
+    case SLO: case RLA: case SRE: case RRA: case DCP: case ISB: return Access::Modify;
     default: return Access::Read;
     }
 }
