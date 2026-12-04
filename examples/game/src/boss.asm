@@ -19,6 +19,8 @@ BOSS_WON_FRAMES = 120
 ROCK_EVERY = 24        ; Frames between rocks while the boss is stuck.
 BOSS_SHOT_BIT = $40    ; SHOT_MASK bit: a charged shot hits the boss once.
 
+BOSS_DRILL = 1         ; lvl_boss values.
+BOSS_CORE = 2
 BS_OFF = 0
 BS_INTRO = 1
 BS_WAIT = 2
@@ -31,10 +33,14 @@ BS_WON = 7
 ; Called every play frame. Starts the fight when Bitt has dropped into the
 ; room, runs the state machine and Bitt's contact damage.
 boss_update:
-    LDA lvl_boss      ; Only level 1 has the boss room.
+    LDA lvl_boss      ; Boss kind of this level: 0 none, 1 The Drill, 2 the Core.
     BNE @fight
     RTS
 @fight:
+    CMP #BOSS_CORE
+    BNE @drill
+    JMP core_update
+@drill:
     LDA BOSS_FLASH
     BEQ @state
     DEC BOSS_FLASH
@@ -67,6 +73,10 @@ boss_off:
     STA BOSS_STATE
     LDA #BOSS_INTRO_FRAMES
     STA BOSS_TIMER
+    LDA #<BOSS_ROOM_X
+    STA boss_room
+    LDA #>BOSS_ROOM_X
+    STA boss_room+1
     LDA #<BOSS_RIGHT
     STA BOSS_XL
     LDA #>BOSS_RIGHT
@@ -311,6 +321,11 @@ boss_box_b:
 ; Shot act_i (box A already set) against the boss. Only a stuck boss takes
 ; damage; otherwise sparks bounce off. Carry set if the shot was used up.
 shot_hit_boss:
+    LDA lvl_boss
+    CMP #BOSS_CORE
+    BNE @drill
+    JMP core_hit_shot
+@drill:
     LDA BOSS_STATE
     CMP #BS_INTRO
     BCC @miss
@@ -373,7 +388,8 @@ shot_hit_boss:
     CLC
     RTS
 
-; Camera target while the fight runs: the room, reached at 3 pixels a frame.
+; Camera target while the fight runs: the room (boss_room), reached at 3
+; pixels a frame.
 boss_camera:
     LDA lvl_boss
     BEQ @free
@@ -389,13 +405,13 @@ boss_camera:
     ADC #0
     STA tmp1
     LDA tmp0
-    CMP #<BOSS_ROOM_X
+    CMP boss_room
     LDA tmp1
-    SBC #>BOSS_ROOM_X
+    SBC boss_room+1
     BCC @locked
-    LDA #<BOSS_ROOM_X
+    LDA boss_room
     STA tmp0
-    LDA #>BOSS_ROOM_X
+    LDA boss_room+1
     STA tmp1
 @locked:
     SEC
@@ -412,6 +428,11 @@ draw_boss:
 @hidden:
     RTS
 @shown:
+    LDA lvl_boss
+    CMP #BOSS_CORE
+    BNE @drill
+    JMP draw_core
+@drill:
     SEC
     LDA BOSS_XL
     SBC cam_lo

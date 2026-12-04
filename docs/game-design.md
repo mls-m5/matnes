@@ -71,7 +71,16 @@ Deeper down the rock turns violet. The magnet boots lie at the start; blue
 magnet plates line the ceiling over pits and over a wall too high to jump.
 Bitt hangs upside down from a plate while A is held and walks along it; a gap
 between plates is crossed by dropping onto a pillar and jumping up again. The
-level ends at the gate of the Core (a boss for it is a later addition).
+level ends at the gate of the Core.
+
+## Level 3: The Core
+
+Red-hot rock around the Core: the skills of both earlier levels once more,
+then the Core's chamber. **Boss: the Core** – a machine sphere floating high
+up. It keeps its shield closed and fires spreads of bullets at the floor,
+then opens its eye for a while. The eye is out of reach from the floor; Bitt
+must hang from the magnet plate in the chamber's ceiling to shoot it, and
+drop to safety before the next spread.
 
 ## Technical frame
 

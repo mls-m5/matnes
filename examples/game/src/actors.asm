@@ -27,7 +27,7 @@ GRAVITY16 = 4         ; 1/4 px per frame squared.
 MAX_FALL16 = 64
 FLYER_DIVE = 2
 TURRET_PERIOD = 110
-PUFF_FRAMES = 20
+PUFF_FRAMES = 24      ; Six explosion frames of four.
 
 ; Per type 0..11: hit points, contact damage, score (digit, amount).
 type_hp:
@@ -202,17 +202,22 @@ actor_idle:
 
 ; Removes actor X when it is more than 64 pixels outside the screen.
 actor_cull:
-    LDA ACT_TYPE,X    ; Platforms stay while within 512 pixels of the camera.
-    CMP #ACT_PLAT
-    BNE @near
+    LDA ACT_TYPE,X    ; Platforms stay from 128 pixels left of the camera to
+    CMP #ACT_PLAT     ; 384 right of it: in view through a whole sway even
+    BNE @near         ; when Bitt waits at a pit edge.
     SEC
     LDA ACT_XL,X
     SBC cam_lo
+    STA tmp4
     LDA ACT_XH,X
     SBC cam_hi
+    STA tmp5
     CLC
-    ADC #2            ; High byte -2..1 -> 0..3.
-    CMP #4
+    LDA tmp4
+    ADC #128
+    LDA tmp5
+    ADC #0            ; High byte of x - cam + 128: 0 or 1 keeps it.
+    CMP #2
     BCS actor_remove
     RTS
 @near:
@@ -944,12 +949,38 @@ bullet_step:
 @done:
     RTS
 
+; Two passes: everything but explosions, then the explosions, so with the
+; 8-sprites-per-line limit an explosion is lost before an enemy. The pass
+; starts at a slot that rotates every frame, so overflow flickers instead of
+; always hiding the same actor.
 draw_actors:
-    LDX #0
+    LDA frame         ; draw_rot = frame mod NUM_ACTORS.
+@mod:
+    CMP #NUM_ACTORS
+    BCC @rot
+    SBC #NUM_ACTORS
+    JMP @mod
+@rot:
+    STA draw_rot
+    LDA #0
+    STA draw_pass
+@pass:
+    LDA #NUM_ACTORS
+    STA draw_count
+    LDX draw_rot
 @loop:
     STX act_i
     LDA ACT_TYPE,X
     BEQ @next
+    CMP #ACT_PUFF     ; Pass 0: no explosions; pass 1: only explosions.
+    BEQ @puff
+    LDA draw_pass
+    BNE @next
+    BEQ @draw
+@puff:
+    LDA draw_pass
+    BEQ @next
+@draw:
     LDA ACT_XL,X
     STA tmp4
     LDA ACT_XH,X
@@ -978,7 +1009,16 @@ draw_actors:
     LDX act_i
     INX
     CPX #NUM_ACTORS
+    BNE @counted
+    LDX #0
+@counted:
+    DEC draw_count
     BNE @loop
+    LDA draw_pass
+    BNE @done
+    INC draw_pass
+    JMP @pass
+@done:
     RTS
 @dispatch:
     LDA ACT_TYPE,X
@@ -1053,12 +1093,90 @@ draw_plat:
     INC spr_tile      ; $15 $16
     JMP put_pair
 
+; Explosion: six frames of PUFF_FRAMES / 6 each (art/make_art.py boom): a
+; small white core, a fast burst, then a ring that hollows out and fades with
+; sparks. Centred on the 16x16 actor cell; 1x1, 2x2 or 3x3 sprites.
 draw_puff:
-    LDA #PAL_WARM
+    LDA #PUFF_FRAMES  ; Frame = (PUFF_FRAMES - timer) / 4.
+    SEC
+    SBC ACT_TIMER,X
+    LSR A
+    LSR A
+    TAY
+    LDA puff_palette,Y
     STA spr_attr
-    LDA #$3B
-    STA spr_tile
-    JMP put_block16
+    LDA puff_tile,Y
+    STA tmp6
+    LDA puff_size,Y
+    STA tmp7
+    LDA puff_offset,Y ; Signed offset from the cell's top-left corner.
+    PHA
+    CLC
+    ADC spr_y
+    STA spr_y
+    PLA
+    STA tmp4
+    LDA #0            ; Sign-extend the offset for x.
+    BIT tmp4
+    BPL @positive
+    LDA #$FF
+@positive:
+    STA tmp5
+    CLC
+    LDA sx_lo
+    ADC tmp4
+    STA tmp4
+    LDA sx_hi
+    ADC tmp5
+    STA tmp5
+    JMP draw_grid
+
+puff_size:
+    .byte 1, 2, 3, 3, 3, 3, 3
+puff_offset:
+    .byte 4, 0, 252, 252, 252, 252, 252
+puff_tile:
+    .byte $A0, $A1, $A5, $AE, $B7, $C0, $C0
+puff_palette:
+    .byte PAL_GREY, PAL_GREY, PAL_WARM, PAL_WARM, PAL_WARM, PAL_WARM, PAL_WARM
+
+; Square of tmp7 x tmp7 sprites, tiles tmp6, tmp6+1, ... row by row, top-left
+; at screen x tmp4/tmp5 (signed 16-bit) and spr_y. Columns off screen are
+; skipped. Uses Y and tmp0-tmp1; keeps X.
+draw_grid:
+    LDA #0
+    STA tmp1          ; Row.
+@row:
+    LDA #0
+    STA tmp0          ; Column.
+@column:
+    LDA tmp0
+    ASL A
+    ASL A
+    ASL A
+    CLC
+    ADC tmp4
+    STA spr_x
+    LDA tmp5
+    ADC #0
+    BNE @skip
+    LDA tmp6
+    JSR put_sprite
+@skip:
+    INC tmp6
+    INC tmp0
+    LDA tmp0
+    CMP tmp7
+    BNE @column
+    LDA spr_y
+    CLC
+    ADC #8
+    STA spr_y
+    INC tmp1
+    LDA tmp1
+    CMP tmp7
+    BNE @row
+    RTS
 
 draw_boots:
     LDA #$39

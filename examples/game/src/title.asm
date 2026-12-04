@@ -98,8 +98,11 @@ enter_level_end:
     CMP #LEVEL_COUNT
     BCS @won
     STA next_pending
-    LDA #<clear_texts
-    LDX #>clear_texts
+    LDA level         ; Texts of the level just cleared.
+    ASL A
+    TAY
+    LDA clear_texts,Y
+    LDX clear_texts+1,Y
     JMP @show
 @won:
     LDA #0
@@ -198,7 +201,11 @@ victory_update:
     RTS
 
 clear_texts:
-    .word text_drill, text_clear, text_score, 0
+    .word clear1_texts, clear2_texts
+clear1_texts:
+    .word text_drill, text_clear1, text_score, 0
+clear2_texts:
+    .word text_reached, text_clear2, text_score, 0
 victory_texts:
     .word text_core, text_quiet, text_score, 0
 game_over_texts:
@@ -206,9 +213,15 @@ game_over_texts:
 text_drill:
     .byte >($2000 + 10 * 32 + 5), <($2000 + 10 * 32 + 5)
     .byte "YOU STOPPED THE DRILL!", 0
-text_clear:
+text_clear1:
     .byte >($2000 + 13 * 32 + 9), <($2000 + 13 * 32 + 9)
     .byte "LEVEL 1 CLEAR", 0
+text_reached:
+    .byte >($2000 + 10 * 32 + 5), <($2000 + 10 * 32 + 5)
+    .byte "YOU REACHED THE CORE!", 0
+text_clear2:
+    .byte >($2000 + 13 * 32 + 9), <($2000 + 13 * 32 + 9)
+    .byte "LEVEL 2 CLEAR", 0
 text_core:
     .byte >($2000 + 10 * 32 + 3), <($2000 + 10 * 32 + 3)
     .byte "YOU SWITCHED OFF THE CORE!", 0
