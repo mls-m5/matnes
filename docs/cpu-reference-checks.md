@@ -48,8 +48,8 @@ Med giltig signatur betyder `$6000`:
 
 Diagnostext från `$6004` läses till nollterminator, högst 4096 byte, med tydlig
 trunkeringsmarkering vid gränsen. Vid fel/timeout följer även senaste
-instruktionerna. Resetfördröjningen är NTSC för detta diagnostikkort; PAL-profiler
-hör till B6. Protokollreferens: [instr_test-v5 readme](https://github.com/christopherpow/nes-test-roms/blob/95d8f621ae55cee0d09b91519a8989ae0e64753b/instr_test-v5/readme.txt).
+instruktionerna. Resetfördröjningen följer maskinens region: 178978 cykler för NTSC och
+166261 för PAL (`--region pal`), alltså minst 100 ms. Protokollreferens: [instr_test-v5 readme](https://github.com/christopherpow/nes-test-roms/blob/95d8f621ae55cee0d09b91519a8989ae0e64753b/instr_test-v5/readme.txt).
 
 ## Externa körningar, 2026-12-03
 

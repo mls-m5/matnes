@@ -46,7 +46,8 @@ Ett anrop till `tickCpuCycle()` gör, i denna ordning:
    avancerar CPU:ns **förflutna** cykelräknare, men inte instruktion eller buss.
 2. En `Cartridge::clockCpu()` till den ägda mappern.
 3. En `IApu::clockCpu()`.
-4. Tre `IPpu::clockDot(cartridge)` – fast **NTSC 3:1** i B1.
+4. `IPpu::clockDot(cartridge)` så många gånger som regionens heltalsfas ger:
+   exakt tre för NTSC, tre eller fyra för PAL (se [regionklockan](region-timing.md)).
 5. PPU:s logiskt aktiva NMI-nivå skickas till CPU:n **efter varje dot**,
    inte bara efter den tredje. Därmed försvinner inte en kort aktiv/inaktiv
    puls inom samma CPU-cykel. Mapper- och APU-IRQ OR-kombineras som nivåer efter
@@ -113,8 +114,7 @@ Kvar i följande rutor:
 
 - ~~**B2**~~: klar, se [CPU-bussens adresskarta](cpu-bus-map.md).
 - **B3/B4:** riktiga mapper 69-banker och FME-7-IRQ, inte testdubbelns flagga.
-- **B6:** TimingProfile, PAL-masterdelare och fraktionell PPU-fas. Ingen
-  PAL-emulering eller FPS-faktor införs genom denna fasta NTSC 3:1-loop.
+- ~~**B6**~~: klar, se [regionklockan](region-timing.md).
 - **C:** riktiga PPU-register/minne, raster, publicerade spelbilder och OAM-DMA.
 - **E:** riktig APU, frame-/DMC-IRQ, samplehämtning, ljud och DMA-samspel.
 - **D1:** webb/native som visar dessa riktiga frames i stället för diagnostik.
@@ -160,8 +160,8 @@ em++ -std=c++20 -fexceptions -sENVIRONMENT=node -sEXIT_RUNTIME=1 \
   test/cpu_bus_test.cpp test/cpu_semantics_test.cpp test/opcode_test.cpp \
   test/instruction_test.cpp test/cpu_tick_test.cpp test/cpu_register_test.cpp \
   test/screen_frames_test.cpp test/trace_test.cpp test/nrom_test.cpp \
-  test/cpu_io_map_test.cpp \
-  test/mls-unit-test/test_main.cpp src/cpu_io_map.cpp src/machine.cpp src/cartridge.cpp \
+  test/cpu_io_map_test.cpp test/mapper69_test.cpp test/timing_test.cpp \
+  test/mls-unit-test/test_main.cpp src/mapper69.cpp src/cpu_io_map.cpp src/machine.cpp src/cartridge.cpp \
   src/assembler_rom.cpp src/assembler.cpp src/diagnostics.cpp src/cpu.cpp \
   src/loadnes.cpp src/screen_frames.cpp -o build/wasm/core-tests.cjs
 node build/wasm/core-tests.cjs
