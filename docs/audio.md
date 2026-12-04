@@ -53,6 +53,18 @@ Köns längd (`nästa starttid − currentTime`) rapporteras med
 `matnes_set_audio_backlog`. Efter ett glapp (dold flik) börjar kön om med
 50 ms latens. Paus och ny ROM tömmer kön.
 
+## Huvudlöst: `matnes-check frames --wav`
+
+```sh
+matnes-check frames --rom R.nes --frames 300 --ppm bild.ppm --wav ljud.wav [--play s.mnr]
+```
+
+skriver samma signal som frontenderna får (`mixApu` → `PcmGenerator`, 48 kHz)
+som mono 16-bitars PCM-WAV, utan hastighetsjustering. Det går att kombinera med
+`--hold`, `--play` och `--region`, så att en inspelning ger samma ljud varje
+gång. CTest `wav_cli` kontrollerar huvudet, antalet samples i NTSC och PAL och
+att TROM `apu` hörs.
+
 ## Tester
 
 `test/audio_output_test.cpp`:

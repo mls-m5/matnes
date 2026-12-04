@@ -217,6 +217,11 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-pixels
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom_pixels.cmake)
     set_tests_properties(trom_pixels PROPERTIES TIMEOUT 300)
+    add_test(NAME wav_cli COMMAND ${CMAKE_COMMAND}
+        -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm -DWORK=${CMAKE_CURRENT_BINARY_DIR}/wav-cli
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/wav_cli.cmake)
+    set_tests_properties(wav_cli PROPERTIES TIMEOUT 120)
     add_test(NAME trom_fme7 COMMAND ${CMAKE_COMMAND}
         -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DPNG2CHR=$<TARGET_FILE:matnes-png2chr>
         -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom-fme7
