@@ -34,6 +34,17 @@ public:
     // reports every address it drives, dot by dot, to ppuAddress().
     virtual bool watchesPpuAddress() const { return false; }
     virtual void ppuAddress(uint16_t) {}
+    // Mapper-supplied nametables (MMC5 ExRAM and fill mode): PPU accesses to
+    // $2000-$2FFF ask the mapper first; nothing / false means CIRAM through
+    // ciramPage(). nametableRead has no side effects.
+    virtual bool mapsNametables() const { return false; }
+    virtual std::optional<uint8_t> nametableRead(uint16_t) const { return std::nullopt; }
+    virtual bool nametableWrite(uint16_t, uint8_t) { return false; }
+    // For watching mappers: the PPU brackets its sprite pattern fetches.
+    virtual void ppuSpriteFetch(bool) {}
+    // CPU writes to the PPU registers ($2000-$2007 mirrors), seen on the bus
+    // by mappers that snoop them (MMC5 reads PPUCTRL/PPUMASK). Index 0-7.
+    virtual void ppuRegisterWrite(uint8_t, uint8_t) {}
     // The board's work RAM at $6000 (all of it, banked or not), for battery
     // saves; empty when there is none.
     virtual std::span<uint8_t> workRam() { return {}; }
@@ -77,6 +88,11 @@ public:
     uint8_t ciramPage(uint16_t address) const { return _mapper->ciramPage(address); }
     bool mappingFollowsWrites() const { return _mapper->mappingFollowsWrites(); }
     bool watchesPpuAddress() const { return _mapper->watchesPpuAddress(); }
+    bool mapsNametables() const { return _mapper->mapsNametables(); }
+    std::optional<uint8_t> nametableRead(uint16_t address) const { return _mapper->nametableRead(address); }
+    bool nametableWrite(uint16_t address, uint8_t value) { return _mapper->nametableWrite(address, value); }
+    void ppuSpriteFetch(bool active) { _mapper->ppuSpriteFetch(active); }
+    void ppuRegisterWrite(uint8_t index, uint8_t value) { _mapper->ppuRegisterWrite(index, value); }
     void ppuAddress(uint16_t address) { _mapper->ppuAddress(address); }
     bool hasExpansionAudio() const { return _mapper->hasExpansionAudio(); }
     float expansionAudio() const { return _mapper->expansionAudio(); }

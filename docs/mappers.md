@@ -7,6 +7,7 @@
 | 2 | UxROM | `src/mapper_discrete.*` | 16 KiB switchable at `$8000`, last bank fixed. |
 | 3 | CNROM | `src/mapper_discrete.*` | 8 KiB CHR switch. |
 | 4 | MMC3 (TxROM) | `src/mapper_mmc3.*` | MMC3C IRQ (see below). Work RAM protect bits ignored (nesdev advice for mapper 4). No four-screen boards yet. |
+| 5 | MMC5 (ExROM), basics | `src/mapper_mmc5.*` | PRG modes 0-3 with ROM/RAM banks and write protect, up to 64 KiB work RAM (default 64 KiB for iNES 1.0), CHR modes 0-3 with the A/B sets (8x16 sprites: sprites A, background B; the PPU brackets its sprite fetches), nametables from CIRAM, ExRAM or fill mode, ExRAM modes 0-3, multiplier, scanline IRQ from the PPU fetch stream (three equal nametable reads start a line; three idle CPU cycles end the frame). The CPU map forwards `$2000`/`$2001` writes (the chip snoops them). Not modelled: extended attributes (ExRAM mode 1), the vertical split, MMC5 audio. |
 | 7 | AxROM | `src/mapper_discrete.*` | 32 KiB switch, one-screen CIRAM page from bit 4. |
 | 9 | MMC2 (PxROM) | `src/mapper_mmc2.*` | 8 KiB PRG at `$8000`, last three fixed. CHR latches set by the PPU's own fetches of `$0FD8`/`$0FE8` (exactly) and `$1FD8-$1FDF`/`$1FE8-$1FEF`; the bank changes from the next fetch. No CHR window cache (banks change on PPU reads); no IRQ, so deferred PPU dots stay exact. |
 | 10 | MMC4 (FxROM) | `src/mapper_mmc2.*` | As MMC2 with 16 KiB PRG (last fixed), 8 KiB work RAM and the left latch on whole ranges. |
@@ -20,7 +21,7 @@
 Every mapper but 69 loads from the header alone: region from an NES 2.0 header or
 a known-dump CRC (Mega Man 2 Europe is PAL), otherwise NTSC. `--board`
 also accepts `mmc1`, `uxrom`, `cnrom`, `axrom`, `mmc3`, `mmc2`, `mmc4`,
-`colordreams`, `bnrom` (mapper 34), `gxrom`, `camerica` and `vrc`.
+`colordreams`, `bnrom` (mapper 34), `gxrom`, `camerica`, `vrc` and `mmc5`.
 
 Tests are synthetic ROMs with each bank filled with its own number
 (`test/mapper_*_test.cpp`). Public test ROMs: blargg's `mmc3_test_2` (see
@@ -53,3 +54,12 @@ dots after pattern low); with these points blargg's `mmc3_test_2` passes
 its scanline 0 checks but fails check 12 (scanline 239 with `$2000=$10`
 one step early). 6-MMC3_alt tests the older MMC3A behaviour and fails, as
 on MMC3C hardware.
+
+## Public test ROMs used
+
+Downloaded for local runs only, not in Git (licences vary per ROM).
+
+| ROM | Source | Result |
+|---|---|---|
+| blargg `mmc3_test_2` 1-6 | github.com/christopherpow/nes-test-roms | 1-3 and 5 pass; 4 fails check 12; 6 (MMC3A) fails as expected |
+| `mmc5test`, `mmc5test_v2` (CHR bank test) | same collection | Run and render; interactive, no automatic verdict |
