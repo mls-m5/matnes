@@ -36,9 +36,13 @@ struct KnownDump {
 // SCN/ESP, nesdir.github.io/BA327FD9_Germany.html) uses NES-JSROM-01 with
 // 8 KiB WRAM; Mr. Gimmick (NES-G8-SCN) uses NES-JLROM-01, which lists no
 // WRAM. None of the boards has a battery.
-// Presentation (D3 pass): European Batman works on an NTSC machine; Mr.
-// Gimmick's FME-7 IRQ splits are counted for PAL, so it stays a PAL machine
-// locked to the display.
+// Presentation: both European games count their FME-7 IRQ splits in PAL CPU
+// cycles, so they default to a PAL machine locked to the display. Mr.
+// Gimmick's status bar breaks on an NTSC machine (D3 pass). Batman's stage
+// 1-2 arms a third, resetting IRQ at line 165 with $28C0 cycles: on PAL it
+// fires at line ~222, on NTSC at ~257, after the NMI has reloaded the
+// counter, so the split chain only runs every other picture and the
+// parallax bands double up. The USA Batman is the 60 Hz choice.
 // Mega Man 2 (Europe and USA): MMC1 with 256 KiB PRG and 8 KiB CHR-RAM; the
 // CRCs are of the owner's dumps (iNES 1.0 headers, so Europe needs the entry
 // for its PAL timing). 8 KiB work RAM as the MMC1 default; the game ignores it.
@@ -46,7 +50,7 @@ constexpr std::array<KnownDump, 5> knownDumps = {{
     {0x03ec46afu, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Ntsc, 8 * 1024, false,
      "Batman: Return of the Joker (USA), NES-BTR", PresentationHint::MachineRate},
     {0xba327fd9u, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Pal, 8 * 1024, false,
-     "Batman: Return of the Joker (Europe), NES-JSROM-01", PresentationHint::NtscMachine},
+     "Batman: Return of the Joker (Europe), NES-JSROM-01", PresentationHint::PalLocked},
     {0xa713dd30u, 69, 256 * 1024, 128 * 1024, BoardType::Fme7, Region::Pal, 0, false,
      "Mr. Gimmick (Scandinavia), NES-JLROM-01", PresentationHint::PalLocked},
     {0xa6638cbau, 1, 256 * 1024, 0, BoardType::Mmc1, Region::Pal, 8 * 1024, false, "Mega Man 2 (Europe), MMC1",
