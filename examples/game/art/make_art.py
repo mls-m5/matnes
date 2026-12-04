@@ -212,38 +212,38 @@ def sprite16(first, rows):
 
 put_tile(1, 0x12, ['........', '...c....', '..cbc...', '.cbbbc..', '..cbc...', '...c....', '........', '........'])  # Spark.
 put_tile(1, 0x13, ['..c..c..', '.cbccbc.', 'cbbbbbbc', '.cbbbbc.', '.cbbbbc.', 'cbbbbbbc', '.cbccbc.', '..c..c..'])  # Charged.
-KRYP_A = ['................', '................', '................', '................',
+CRAWLER_A = ['................', '................', '................', '................',
           '.....aaaaaa.....', '...aabbbbbbaa...', '..abbbbbbbbbba..', '.abbcbbbbbcbbba.',
           '.abbbbbbbbbbbba.', '.abbbbbbbbbbbba.', '..aaaaaaaaaaaa..', '..a.a.a..a.a.a..',
           '.a..a..a..a..a..', '................', '................', '................']
-KRYP_B = KRYP_A[:11] + ['...a.a.aa.a.a...', '...a.a.aa.a.a...', '................', '................', '................']
-sprite16(0x18, KRYP_A)
-sprite16(0x1c, KRYP_B)
-STUD_SIT = ['................', '................', '................', '................',
+CRAWLER_B = CRAWLER_A[:11] + ['...a.a.aa.a.a...', '...a.a.aa.a.a...', '................', '................', '................']
+sprite16(0x18, CRAWLER_A)
+sprite16(0x1c, CRAWLER_B)
+HOPPER_SIT = ['................', '................', '................', '................',
             '................', '......aaaa......', '....aabbbbaa....', '...abbcbbcbba...',
             '..abbbbbbbbbba..', '..abbbbaabbbba..', '..abbbbbbbbbba..', '...abbbbbbbba...',
             '....aaaaaaaa....', '...aa......aa...', '..aa........aa..', '................']
-STUD_JUMP = ['................', '......aaaa......', '....aabbbbaa....', '...abbcbbcbba...',
+HOPPER_JUMP = ['................', '......aaaa......', '....aabbbbaa....', '...abbcbbcbba...',
              '..abbbbbbbbbba..', '..abbbbaabbbba..', '..abbbbbbbbbba..', '...abbbbbbbba...',
              '....aaaaaaaa....', '.....a....a.....', '.....a....a.....', '....aa....aa....',
              '................', '................', '................', '................']
-sprite16(0x20, STUD_SIT)
-sprite16(0x24, STUD_JUMP)
-FLAD_A = ['................', '.aaa........aaa.', 'abbba......abbba', 'abbbbaaaaaabbbba',
+sprite16(0x20, HOPPER_SIT)
+sprite16(0x24, HOPPER_JUMP)
+FLYER_A = ['................', '.aaa........aaa.', 'abbba......abbba', 'abbbbaaaaaabbbba',
           '.abbbbbbbbbbbba.', '..abbbcbbcbbba..', '...abbbbbbbba...', '....abbbbbba....',
           '.....aabbaa.....', '.......cc.......', '................', '................',
           '................', '................', '................', '................']
-FLAD_B = ['................', '................', '................', '....aaaaaaaa....',
+FLYER_B = ['................', '................', '................', '....aaaaaaaa....',
           '...abbbbbbbba...', '.aabbbcbbcbbbaa.', 'abbbbbbbbbbbbbba', 'abba.abbbba.abba',
           '.aa..aabbaa..aa.', '.......cc.......', '................', '................',
           '................', '................', '................', '................']
-sprite16(0x28, FLAD_A)
-sprite16(0x2c, FLAD_B)
-TORN = ['.......aa.......', '.......cc.......', '.....aaaaaa.....', '....abbbbbba....',
+sprite16(0x28, FLYER_A)
+sprite16(0x2c, FLYER_B)
+TURRET = ['.......aa.......', '.......cc.......', '.....aaaaaa.....', '....abbbbbba....',
         '..aabbccccbbaa..', 'aacbbcaaaacbbcaa', 'aacbbcaaaacbbcaa', '..aabbccccbbaa..',
         '....abbbbbba....', '....abbbbbba....', '...aabbbbbbaa...', '...abbbbbbbba...',
         '..abbbbbbbbbba..', '..aaaaaaaaaaaa..', '................', '................']
-sprite16(0x30, TORN)
+sprite16(0x30, TURRET)
 put_tile(1, 0x34, ['........', '..aaa...', '.abcba..', '.acccа..'.replace('а', 'a'), '.abcba..', '..aaa...', '........', '........'])  # Bullet.
 put_tile(1, 0x35, ['........', '..aaa...', '.abbba..', '.ab.ba..', '.abbba..', '..aaa...', '........', '........'])  # Bolt.
 put_tile(1, 0x36, ['...aa...', '.aaaaaa.', '.abbbba.', '.abccba.', '.abccba.', '.abbbba.', '.aaaaaa.', '........'])  # Battery.
@@ -278,7 +278,7 @@ for y in range(16):
 sprite16(0x44, ROCK)
 
 
-# Borren, the boss: 32x32 drilling machine facing left, two frames for the
+# The Drill, the boss: 32x32 drilling machine facing left, two frames for the
 # turning drill ($60-$6F and $70-$7F, 4x4 tiles row by row).
 def borren(phase):
     rows = []
@@ -314,7 +314,7 @@ def borren(phase):
 put_block(1, 0x60, borren(0), 4)
 put_block(1, 0x70, borren(1), 4)
 
-for i, ch in enumerate('PAUS'):  # Pause text as sprites ($5A-$5D).
+for i, ch in enumerate('PAUSE'):  # Pause text as sprites ($5A-$5E).
     put_tile(1, 0x5a + i, ['.' + r + '..' for r in GLYPHS[ch]] + ['........'])
 for digit in range(10):
     rows = GLYPHS[str(digit)]

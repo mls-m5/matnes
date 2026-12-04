@@ -51,6 +51,7 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
     if (!_cpu.connect(_io)) throw std::logic_error("could not connect CPU address map");
     _ppu->attachCartridge(*_cartridge);
     _ppu->setTiming(_timing);
+    _dmcRequestFlag = _apu->dmcDmaRequestFlag();
     _cpu.beginColdStart();
     // Reset goes through the very same scheduler as every subsequent cycle.
     for (unsigned cycle = 0; cycle < 7; ++cycle) tickCpuCycle();
@@ -127,7 +128,7 @@ void Machine::tickCpuCycle() {
     ++_clocks.mapperCycles;
     _apu->clockCpu();
     ++_clocks.apuCycles;
-    if (!_dma.dmc) {
+    if (!_dma.dmc && (_dmcRequestFlag == nullptr || *_dmcRequestFlag)) {
         if (const auto address = _apu->dmcDmaRequest()) {
             _dma.dmc = true;
             _dma.dmcAddress = *address;
@@ -138,12 +139,12 @@ void Machine::tickCpuCycle() {
     if (_cycleListener) _cycleListener->onCpuCycle();
     // NTSC: exactly 3 dots. PAL: 3 or 4 dots, 16 per 5 CPU cycles.
     const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
+    const unsigned levels = _ppu->clockDots(*_cartridge, dots);
+    _clocks.ppuDots += dots;
     for (unsigned dot = 0; dot < dots; ++dot) {
-        _ppu->clockDot(*_cartridge);
-        ++_clocks.ppuDots;
         // Sample each dot, not just the final level: an asserted/deasserted
         // pulse inside this CPU cycle must still reach the CPU's edge latch.
-        _cpu.setNmiLine(_ppu->nmiAsserted());
+        _cpu.setNmiLine(((levels >> dot) & 1u) != 0);
     }
     // These levels are available to the following CPU tick's interrupt poll.
     _cpu.setIrqLine(_cartridge->irqPending() || _apu->irqPending());

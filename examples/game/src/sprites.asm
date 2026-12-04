@@ -113,14 +113,14 @@ put_block16:
     INC spr_tile
     JMP put_pair
 
-; "PAUS" in the middle of the screen.
+; "PAUSE" in the middle of the screen.
 TILE_PAUSE = $5A
 draw_pause:
     LDA #PAL_WARM
     STA spr_attr
     LDA #111
     STA spr_y
-    LDA #112
+    LDA #108
     STA spr_x
     LDX #0
 @letter:
@@ -133,7 +133,7 @@ draw_pause:
     ADC #8
     STA spr_x
     INX
-    CPX #4
+    CPX #5
     BNE @letter
     RTS
 

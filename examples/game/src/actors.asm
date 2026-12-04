@@ -8,10 +8,10 @@
 ; until its column has left the window before it can spawn again; collected
 ; items never return.
 
-ACT_KRYP = 1          ; Crawler: walks its platform, turns at walls and edges.
-ACT_STUD = 2          ; Hopper: jumps towards Bitt at intervals.
-ACT_FLAD = 3          ; Flyer: sways in a wave, dives when Bitt is below.
-ACT_TORN = 4          ; Turret: fires slow bullets in four directions.
+ACT_CRAWLER = 1          ; Crawler: walks its platform, turns at walls and edges.
+ACT_HOPPER = 2          ; Hopper: jumps towards Bitt at intervals.
+ACT_FLYER = 3          ; Flyer: sways in a wave, dives when Bitt is below.
+ACT_TURRET = 4          ; Turret: fires slow bullets in four directions.
 ACT_ROCK = 5          ; Falling rock (the boss shakes them loose).
 ACT_BOLT = 6
 ACT_BATTERY = 7
@@ -20,12 +20,12 @@ ACT_PUFF = 9          ; Explosion.
 ACT_PLAT = 10         ; Moving platform, 32x8, Bitt can ride it.
 FIRST_ITEM = ACT_BOLT ; Types below this are enemies (shootable, harmful).
 
-STUD_WAIT = 70        ; Frames on the ground between jumps.
-STUD_JUMP = 256 - 56  ; 3.5 px/frame up, in 1/16 px.
+HOPPER_WAIT = 70        ; Frames on the ground between jumps.
+HOPPER_JUMP = 256 - 56  ; 3.5 px/frame up, in 1/16 px.
 GRAVITY16 = 4         ; 1/4 px per frame squared.
 MAX_FALL16 = 64
-FLAD_DIVE = 2
-TORN_PERIOD = 110
+FLYER_DIVE = 2
+TURRET_PERIOD = 110
 PUFF_FRAMES = 20
 
 ; Per type 0..10: hit points, contact damage, score (digit, amount).
@@ -176,8 +176,8 @@ actors_update:
     RTS
 
 actor_handlers:
-    .word actor_idle - 1, kryp_update - 1, stud_update - 1, flad_update - 1
-    .word torn_update - 1, rock_update - 1, actor_idle - 1, actor_idle - 1
+    .word actor_idle - 1, crawler_update - 1, hopper_update - 1, flyer_update - 1
+    .word turret_update - 1, rock_update - 1, actor_idle - 1, actor_idle - 1
     .word lamp_update - 1, puff_update - 1, plat_update - 1
 
 actor_idle:
@@ -365,8 +365,8 @@ actor_floor:
 @done:
     RTS
 
-; Krypare: half a pixel per frame, turns at walls and at platform edges.
-kryp_update:
+; Crawler: half a pixel per frame, turns at walls and at platform edges.
+crawler_update:
     LDA tick
     AND #1
     BEQ @done
@@ -387,19 +387,19 @@ kryp_update:
 @done:
     RTS
 
-; Studsare: waits, then jumps towards Bitt with gravity until it lands.
-stud_update:
+; Hopper: waits, then jumps towards Bitt with gravity until it lands.
+hopper_update:
     LDA ACT_STATE,X
     BNE @air
     INC ACT_TIMER,X
     LDA ACT_TIMER,X
-    CMP #STUD_WAIT
+    CMP #HOPPER_WAIT
     BCC @done
     LDA #0
     STA ACT_TIMER,X
     LDA #1
     STA ACT_STATE,X
-    LDA #STUD_JUMP
+    LDA #HOPPER_JUMP
     STA ACT_VY,X
     LDA px_lo         ; Carry clear if Bitt is to the left.
     CMP ACT_XL,X
@@ -491,8 +491,8 @@ actor_fall:
     STA ACT_VY,X
     RTS
 
-; Fladdrare: drifts and bobs around its spawn point; dives at Bitt below.
-flad_update:
+; Flyer: drifts and bobs around its spawn point; dives at Bitt below.
+flyer_update:
     LDA ACT_STATE,X
     BEQ @patrol
     CMP #1
@@ -512,7 +512,7 @@ flad_update:
     STA tmp4
     LDA ACT_Y,X
     CLC
-    ADC #FLAD_DIVE
+    ADC #FLYER_DIVE
     STA ACT_Y,X
     CMP tmp4
     BCS @climb
@@ -545,7 +545,7 @@ flad_update:
     LSR A
     AND #31
     TAY
-    LDA flad_wave,Y
+    LDA flyer_wave,Y
     CLC
     ADC ACT_BASE_Y,X
     STA ACT_Y,X
@@ -573,15 +573,15 @@ flad_update:
     STA ACT_STATE,X
     RTS
 
-flad_wave:
+flyer_wave:
     .byte 0, 1, 2, 3, 4, 5, 5, 6, 6, 6, 5, 5, 4, 3, 2, 1
     .byte 0, 255, 254, 253, 252, 251, 251, 250, 250, 250, 251, 251, 252, 253, 254, 255
 
-; Tornet: every TORN_PERIOD frames, four bullets (right, left, down, up).
-torn_update:
+; Turret: every TURRET_PERIOD frames, four bullets (right, left, down, up).
+turret_update:
     INC ACT_TIMER,X
     LDA ACT_TIMER,X
-    CMP #TORN_PERIOD
+    CMP #TURRET_PERIOD
     BCC @done
     LDA #0
     STA ACT_TIMER,X
@@ -597,9 +597,9 @@ torn_update:
 @done:
     RTS
 
-torn_dx:
+turret_dx:
     .byte 1, 255, 0, 0
-torn_dy:
+turret_dy:
     .byte 0, 0, 1, 255
 
 ; Bullet in direction tmp6 from the middle of actor X, if a slot is free.
@@ -627,9 +627,9 @@ fire_bullet:
     ADC #3
     STA BUL_Y,Y
     LDX tmp6
-    LDA torn_dx,X
+    LDA turret_dx,X
     STA BUL_DX,Y
-    LDA torn_dy,X
+    LDA turret_dy,X
     STA BUL_DY,Y
     RTS
 
@@ -945,11 +945,11 @@ draw_actors:
     RTS
 
 draw_handlers:
-    .word actor_idle - 1, draw_kryp - 1, draw_stud - 1, draw_flad - 1
-    .word draw_torn - 1, draw_rock - 1, draw_bolt - 1, draw_battery - 1
+    .word actor_idle - 1, draw_crawler - 1, draw_hopper - 1, draw_flyer - 1
+    .word draw_turret - 1, draw_rock - 1, draw_bolt - 1, draw_battery - 1
     .word draw_lamp - 1, draw_puff - 1, draw_plat - 1
 
-draw_kryp:
+draw_crawler:
     LDA frame
     AND #8
     LSR A             ; 0 or 4.
@@ -958,7 +958,7 @@ draw_kryp:
     STA spr_tile
     JMP put_block16
 
-draw_stud:
+draw_hopper:
     LDA #$20
     LDY ACT_STATE,X
     BEQ @tile
@@ -967,7 +967,7 @@ draw_stud:
     STA spr_tile
     JMP put_block16
 
-draw_flad:
+draw_flyer:
     LDA frame
     AND #4            ; 0 or 4.
     CLC
@@ -975,7 +975,7 @@ draw_flad:
     STA spr_tile
     JMP put_block16
 
-draw_torn:
+draw_turret:
     LDA spr_attr
     AND #3            ; Never mirrored.
     STA spr_attr

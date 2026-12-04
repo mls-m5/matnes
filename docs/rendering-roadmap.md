@@ -1,14 +1,14 @@
-# Roadmap: bild och bildrytm på desktop och webb
+# Roadmap: picture and frame pacing on desktop and web
 
-**Mål:** Samma C++-renderare på desktop och webb. CPU:n bygger bilden rad för rad, GPU:n visar färdiga bilder, och jämn bildrytm är standard. Det här är ett utkast; börja med steg 1 innan vi ändrar PPU:n.
+**Goal:** The same C++ renderer on desktop and web. The CPU builds the picture line by line, the GPU shows finished frames, and smooth frame pacing is the default. This is a draft; start with step 1 before we change the PPU.
 
-## 1. Visa samma testbild på båda plattformarna
+## 1. Show the same test image on both platforms
 
-- [x] Lägg till en canvas i `web/index.html` och skapa WebGL 2-kontexten från C++. På desktop skapar SDL2 ett OpenGL ES 3-fönster. Kontext och presentation ligger utanför den gemensamma renderaren.
-- [x] Visa ett statiskt testmönster (256 × 240, RGBA) med fyra olika hörnmarkeringar. Skapa en textur en gång, använd närmaste-granne-filtrering och behåll bildens proportioner när fönstret ändrar storlek. JavaScript sköter bara webbläsarkopplingen.
-- [x] **Verifierat:** färger och skarpa pixelgränser i SDL/OpenGL ES (offscreen) och Chromium/WebGL 2. Exempel-ROM:en skriver fortfarande `$42` till RAM i Chromium, även om WebGL 2 saknas.
+- [x] Add a canvas to `web/index.html` and create the WebGL 2 context from C++. On desktop, SDL2 creates an OpenGL ES 3 window. Context and presentation live outside the shared renderer.
+- [x] Show a static test pattern (256 × 240, RGBA) with four different corner markers. Create a texture once, use nearest-neighbor filtering and keep the image's aspect ratio when the window is resized. JavaScript only handles the browser glue.
+- [x] **Verified:** colors and sharp pixel edges in SDL/OpenGL ES (offscreen) and Chromium/WebGL 2. The example ROM still writes `$42` to RAM in Chromium, even when WebGL 2 is missing.
 
-På Debian/Ubuntu använder desktopbygget `libsdl2-dev` och `libgles-dev`:
+On Debian/Ubuntu the desktop build uses `libsdl2-dev` and `libgles-dev`:
 
 ```sh
 cmake -S . -B build/cmake
@@ -16,24 +16,24 @@ cmake --build build/cmake
 ./build/cmake/matnes
 ```
 
-Det tidigare MatGui/PPU-demot finns som målet `matnes_ppu_demo` med `-DMATNES_BUILD_PPU_DEMO=ON`. Instruktioner för webben finns i [web/README.md](../web/README.md).
+The earlier MatGui/PPU demo is available as the target `matnes_ppu_demo` with `-DMATNES_BUILD_PPU_DEMO=ON`. Instructions for the web are in [web/README.md](../web/README.md).
 
-## 2. Rita rad för rad och publicera kompletta bilder
+## 2. Draw line by line and publish complete frames
 
-- [x] Rita det rullande testmönstret radvis i en CPU-arbetsbuffert. Varje ny bild flyttar mönstret exakt en pixel. Vid simulerad vblank byter buffertarna plats och den färdiga bilden får ett nytt bildnummer.
-- [x] Uppdatera texturen med ett `glTexSubImage2D` per ny färdig bild som visas. Vid omritning av samma bild återanvänds texturen. Ingen överföring per rad och inga pixelkopior via JavaScript.
-- [x] **Verifierat:** `mls-unit-test` täcker buffertbytet och förflyttningen. Ett SDL/OpenGL-test kontrollerade uppladdningsräknaren och att ofärdiga pixlar inte blir synliga. Mönstret rör sig i Chromium och exempel-ROM:en fungerar fortfarande.
+- [x] Draw the scrolling test pattern line by line into a CPU work buffer. Each new frame moves the pattern exactly one pixel. At simulated vblank the buffers swap and the finished frame gets a new frame number.
+- [x] Update the texture with one `glTexSubImage2D` per new finished frame that is shown. When the same frame is redrawn, the texture is reused. No transfer per line and no pixel copies via JavaScript.
+- [x] **Verified:** `mls-unit-test` covers the buffer swap and the movement. An SDL/OpenGL test checked the upload counter and that unfinished pixels never become visible. The pattern moves in Chromium and the example ROM still works.
 
-Testmönstret använder tills vidare en enkel klocka på ungefär 60 bilder/s. Bildrytmen synkas till skärmen i nästa steg.
+For now the test pattern uses a simple clock at roughly 60 frames/s. Frame pacing is synced to the display in the next step.
 
-## 3. Mät och ställ in bildrytmen
+## 3. Measure and tune frame pacing
 
-- [ ] Lägg bildplaneringen i gemensam C++-kod. **Standard: ingen jitter.** Lås presentationen till en stabil skärmfrekvens eller heltalsdelare med högst ±0,5 % fartjustering; en ny bild per uppdatering vid 60 Hz, två presentationer per bild vid 120 Hz men en uppladdning. De europeiska spelen körs som standard på en NTSC-maskin (60,10 Hz) så att detta går utan att ändra spelfarten mer än marginellt; se F i [spelroadmapen](sunsoft-roadmap.md).
-- [ ] Lägg till **PAL 50 Hz (original)** och exakt NES-hastighet som val, och som reservläge om skärmtakten inte är stabil. Pausa vid behov i en dold flik och nollställ tidsreferensen vid återupptagning, så att emulatorn inte försöker spela ikapp hela pausen.
-- [ ] Ändra bara förhållandet mellan emulerad tid och verklig tid, inte den interna CPU-/PPU-timingen. När ljud finns får ljudutmatningen följa fartjusteringen med omsampling.
-- [ ] **Klart när:** automatiska tester med simulerade tidsstämplar verifierar jämn 60/120 Hz-rytm, reservläget och en sen callback. Kör sedan testmönstret på riktig hårdvara och mät tid mellan presentationscallbacks, upprepade bilder, överhoppade bildnummer och texturuppladdningar var för sig. På webben är callback-tiden ett mått på schemaläggning, inte ett bevis på när bilden faktiskt visades.
+- [ ] Put frame scheduling in shared C++ code. **Default: no jitter.** Lock presentation to a stable display refresh rate or integer divisor with at most ±0.5 % speed adjustment; one new frame per refresh at 60 Hz, two presentations per frame at 120 Hz but one upload. By default the European games run on an NTSC machine (60.10 Hz) so this works without changing the game speed more than marginally; see F in the [game roadmap](sunsoft-roadmap.md).
+- [ ] Add **PAL 50 Hz (original)** and exact NES speed as options, and as a fallback mode if the display rate is not stable. Pause when needed in a hidden tab and reset the time reference on resume, so the emulator does not try to catch up on the whole pause.
+- [ ] Change only the ratio between emulated time and real time, not the internal CPU/PPU timing. Once audio exists, the audio output follows the speed adjustment through resampling.
+- [ ] **Done when:** automated tests with simulated timestamps verify a smooth 60/120 Hz cadence, the fallback mode and a late callback. Then run the test pattern on real hardware and measure the time between presentation callbacks, repeated frames, skipped frame numbers and texture uploads separately. On the web the callback time is a measure of scheduling, not proof of when the frame was actually shown.
 
-## 4. Koppla in PPU:n
+## 4. Hook up the PPU
 
-- [ ] Låt PPU:n ersätta testmönstret som bildkälla. PPU:n skriver synliga pixlar efter sin egen timing och meddelar när en bild är färdig vid vblank. Behåll testmönstret som ett separat felsökningsläge.
-- [ ] **Klart när:** en enkel grafiktest-ROM visar samma bild på desktop och webb, och renderaren inte behöver veta om pixlarna kommer från PPU:n eller testmönstret.
+- [ ] Let the PPU replace the test pattern as the image source. The PPU writes visible pixels according to its own timing and signals when a frame is finished at vblank. Keep the test pattern as a separate debug mode.
+- [ ] **Done when:** a simple graphics test ROM shows the same picture on desktop and web, and the renderer does not need to know whether the pixels come from the PPU or the test pattern.

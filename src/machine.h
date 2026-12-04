@@ -129,5 +129,6 @@ private:
     uint32_t _ppuPhase = 0;
     uint64_t _stallRemaining = 0;
     ICycleListener *_cycleListener = nullptr;
+    const bool *_dmcRequestFlag = nullptr; // IApu fast path, or nullptr.
 };
 } // namespace matnes

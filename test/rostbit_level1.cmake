@@ -30,7 +30,7 @@ endif()
 set(rom_crc "${CMAKE_MATCH_1}")
 # SPEL3: level 1 from the title to the won boss fight (rostbit-level1.mnr),
 # compared line by line with rostbit-level1.events in NTSC and PAL: moving
-# platforms, turrets, three checkpoints, Borren (BOSS START/STUCK/HIT/DOWN),
+# platforms, turrets, three checkpoints, The Drill (BOSS START/STUCK/HIT/DOWN),
 # WIN and the way back to the title. STATUS lines check RAM and LAG=04 shows
 # that no frame ran late, also during the boss fight.
 file(READ "${CMAKE_CURRENT_LIST_DIR}/rostbit-level1.mnr" level1)
@@ -52,7 +52,7 @@ foreach(region IN ITEMS ntsc pal)
 endforeach()
 # The victory screen: text on black, before Start leads back to the title.
 run_frames(victory 3799 ignored --play "${WORK}/level1-ntsc.mnr")
-pixel("${WORK}/victory.ppm" 49 81 text)   # The D of "DU STOPPADE BORREN!".
+pixel("${WORK}/victory.ppm" 41 80 text)   # The Y of "YOU STOPPED THE DRILL!".
 pixel("${WORK}/victory.ppm" 8 200 black)
 if(text STREQUAL "000000" OR NOT black STREQUAL "000000")
     message(FATAL_ERROR "Victory screen pixels wrong: text=${text} black=${black}")

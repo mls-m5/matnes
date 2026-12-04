@@ -241,7 +241,8 @@ private:
     struct AudioTap final : ICycleListener {
         const Apu2A03 *apu = nullptr;
         audio::PcmGenerator *pcm = nullptr;
-        void onCpuCycle() override { pcm->onCpuCycle(audio::mixApu(*apu)); }
+        audio::ApuMixer mixer;
+        void onCpuCycle() override { pcm->onCpuCycle(mixer(*apu)); }
     };
     unsigned _sampleRate = 0;
     std::unique_ptr<audio::PcmGenerator> _audio;

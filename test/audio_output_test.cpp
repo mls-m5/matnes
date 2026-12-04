@@ -1,6 +1,7 @@
 #include "assembler_rom.h"
 #include "audio_output.h"
 #include "emulator_session.h"
+#include "state_io.h"
 #include "mls-unit-test/unittest.h"
 
 #include <algorithm>
@@ -34,6 +35,44 @@ TEST_CASE("Mixer tables follow the nesdev pulse/TND formula") {
     EXPECT_TRUE(near(mix(0, 0, 15, 15, 127), 163.67 / (24329.0 / 202 + 100), 1e-6));
     EXPECT_TRUE(near(mix(0, 0, 1, 0, 0), 163.67 / (24329.0 / 3 + 100), 1e-6)); // Triangle weighs 3, noise 2, DMC 1.
     EXPECT_TRUE(near(mix(0, 0, 0, 1, 0), 163.67 / (24329.0 / 2 + 100), 1e-6));
+}
+
+TEST_CASE("The cached mixer equals mixApu on every cycle, across writes and loadState") {
+    Apu2A03 apu(Region::Ntsc);
+    ApuMixer mixer;
+    unsigned differences = 0;
+    const auto run = [&](unsigned cycles) {
+        for (unsigned i = 0; i < cycles; ++i) {
+            apu.clockCpu();
+            differences += mixer(apu) != mixApu(apu);
+        }
+    };
+    apu.writeRegister(0x4015, 0x1f);
+    apu.writeRegister(0x4000, 0x9f); // Pulse 1: duty 50 %, constant volume 15.
+    apu.writeRegister(0x4002, 0x40);
+    apu.writeRegister(0x4003, 0x08);
+    apu.writeRegister(0x4004, 0x58); // Pulse 2: decaying envelope, sweep below.
+    apu.writeRegister(0x4005, 0x9a);
+    apu.writeRegister(0x4006, 0x80);
+    apu.writeRegister(0x4007, 0x10);
+    apu.writeRegister(0x4008, 0x81); // Triangle.
+    apu.writeRegister(0x400a, 0x30);
+    apu.writeRegister(0x400b, 0x08);
+    apu.writeRegister(0x400c, 0x3a); // Noise.
+    apu.writeRegister(0x400e, 0x84);
+    apu.writeRegister(0x400f, 0x08);
+    apu.writeRegister(0x4011, 0x40); // DMC level.
+    run(60000);
+    StateWriter saved;
+    apu.saveState(saved);
+    apu.writeRegister(0x4011, 0x10);
+    run(1000);
+    StateReader reader(saved.data());
+    apu.loadState(reader); // Back to level 0x40: the cache must notice.
+    differences += mixer(apu) != mixApu(apu);
+    apu.writeRegister(0x4015, 0x00); // Lengths cleared: silence but DMC.
+    run(30000);
+    EXPECT_EQ(differences, 0u);
 }
 
 TEST_CASE("One emulated second gives the sample rate within one sample, NTSC and PAL") {
