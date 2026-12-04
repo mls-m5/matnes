@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: CC0-1.0
+# Compatibility harness: runs every .nes file under a corpus directory
+# headlessly with matnes-check and classifies it.
+#   python3 -I tools/compat-run [--check build/matnes-check] [--out DIR]
+#                               [--jobs N] [CORPUS ...]
+# CORPUS defaults to .tmp/compat-roms (see tools/compat-fetch). Writes
+# DIR/results.json, DIR/matrix.md and DIR/contact.png (numbered thumbnails of
+# the last picture, in matrix order). Nothing in the corpus is modified.
+#
+# Per ROM:
+# - the iNES/NES 2.0 header: mapper, PRG/CHR size, battery;
+# - blargg protocol ($6000 status): a short run looks for the DE B0 61
+#   signature; if present, a long run reports PASS or FAIL with the text;
+# - otherwise pictures 60, 300 and 900 with Start held at pictures 120-125 and
+#   400-405: "black" (one colour in every picture), "static" (pictures 300
+#   and 900 identical), "runs" (they differ);
+# - load errors (unsupported mapper, bad header), crashes (illegal opcode,
+#   exceptions) and timeouts (no picture within the cycle budget).
+import argparse
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+PICTURES = (60, 300, 900)
+HOLDS = ['--hold', '120-125:start', '--hold', '400-405:start']
+SHORT_CYCLES = 6_000_000
+LONG_CYCLES = 400_000_000
+
+
+def header(path):
+    data = open(path, 'rb').read(16)
+    if len(data) < 16 or data[:4] != b'NES\x1a':
+        return {'valid': False}
+    nes2 = (data[7] & 0x0C) == 0x08
+    mapper = (data[6] >> 4) | (data[7] & 0xF0)
+    if nes2:
+        mapper |= (data[8] & 0x0F) << 8
+    return {'valid': True, 'mapper': mapper, 'nes2': nes2, 'prg_kib': data[4] * 16,
+            'chr_kib': data[5] * 8, 'battery': bool(data[6] & 2)}
+
+
+def run(cmd, timeout):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, errors='replace')
+        return done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        return None, 'host timeout'
+
+
+def summary(text):
+    lines = [l for l in text.splitlines() if l.strip() and not l.startswith(('Loaded ', 'Recent', '  CYC'))]
+    lines = [l for l in lines if not (len(l) > 5 and l[4] == ':' and all(c in '0123456789ABCDEF' for c in l[:4]))]
+    return ' '.join(lines)[:160]
+
+
+def picture(path):
+    data = open(path, 'rb').read()
+    head, _, rest = data.split(b'\n', 2)[0], None, data.split(b'\n', 3)[3]
+    return rest
+
+
+def classify(check, rom, work):
+    info = {'rom': rom, 'header': header(rom)}
+    code, text = run([check, 'blargg', '--rom', rom, '--max-cycles', str(SHORT_CYCLES)], 120)
+    if 'Unsupported mapper' in text or 'Unknown mapper' in text:
+        info.update(status='mapper missing', notes=summary(text))
+        return info
+    if 'PASS: Blargg' in text or 'FAIL: Blargg' in text:
+        pass              # Finished within the short run.
+    elif code is not None and code != 0 and 'signature never observed' not in text and 'TIMEOUT' not in text:
+        info.update(status='load error' if 'Loaded' not in text else 'crash', notes=summary(text))
+        return info
+    if 'signature never observed' not in text:
+        if 'PASS' not in text and 'FAIL' not in text:
+            code, text = run([check, 'blargg', '--rom', rom, '--max-cycles', str(LONG_CYCLES)], 900)
+        if 'PASS' in text:
+            info.update(status='pass', notes=summary(text))
+        elif 'FAIL' in text:
+            info.update(status='fail', notes=summary(text))
+        else:
+            info.update(status='crash' if code not in (0, 1) else 'blargg timeout', notes=summary(text))
+        # A picture for the contact sheet.
+    hashes, pictures = [], []
+    for count in PICTURES:
+        ppm = os.path.join(work, '%s-%d.ppm' % (hashlib.sha1(rom.encode()).hexdigest()[:12], count))
+        code, text = run([check, 'frames', '--rom', rom, '--frames', str(count), '--ppm', ppm] + HOLDS, 300)
+        if code != 0:
+            if 'status' not in info:
+                kind = 'timeout' if 'TIMEOUT' in text or code is None else 'crash'
+                info.update(status=kind, notes=summary(text), at_picture=count)
+            break
+        pixels = picture(ppm)
+        hashes.append(hashlib.sha1(pixels).hexdigest()[:10])
+        pictures.append(ppm)
+        colours = len(set(pixels[i:i + 3] for i in range(0, len(pixels), 3)))
+        info.setdefault('colours', []).append(colours)
+    info['hashes'] = hashes
+    info['thumbnail'] = pictures[-1] if pictures else None
+    if 'status' not in info:
+        if all(c <= 1 for c in info['colours']):
+            info['status'] = 'black'
+        elif len(hashes) == 3 and hashes[1] == hashes[2]:
+            info['status'] = 'static'
+        else:
+            info['status'] = 'runs'
+        info['notes'] = '%d distinct of %d pictures' % (len(set(hashes)), len(hashes))
+    return info
+
+
+def contact_sheet(results, path, columns=12):
+    """Thumbnails (64x60, every 4th pixel) in result order; black where none."""
+    w, h, pad = 64, 60, 2
+    rows = (len(results) + columns - 1) // columns
+    width, height = columns * (w + pad), rows * (h + pad)
+    canvas = bytearray(width * height * 3)
+    for n, result in enumerate(results):
+        thumb = result.get('thumbnail')
+        if not thumb or not os.path.exists(thumb):
+            continue
+        pixels = picture(thumb)
+        x0, y0 = (n % columns) * (w + pad), (n // columns) * (h + pad)
+        for y in range(h):
+            for x in range(w):
+                i = ((y * 4) * 256 + x * 4) * 3
+                o = ((y0 + y) * width + x0 + x) * 3
+                canvas[o:o + 3] = pixels[i:i + 3]
+    raw = b''.join(b'\0' + bytes(canvas[y * width * 3:(y + 1) * width * 3]) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+                          chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', default='build/matnes-check')
+    parser.add_argument('--out', default='build/compat')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
+    parser.add_argument('corpus', nargs='*')
+    args = parser.parse_args()
+    if not args.corpus:
+        common = subprocess.run(['git', 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
+        args.corpus = [os.path.join(os.path.dirname(os.path.abspath(common)), '.tmp', 'compat-roms')]
+    roms = sorted(os.path.join(d, f) for c in args.corpus for d, _, fs in os.walk(c) for f in fs
+                  if f.lower().endswith('.nes'))
+    work = os.path.join(args.out, 'pictures')
+    os.makedirs(work, exist_ok=True)
+    check = os.path.abspath(args.check)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        results = list(pool.map(lambda r: classify(check, r, work), roms))
+    order = sorted(range(len(results)), key=lambda i: (results[i]['header'].get('mapper', 9999), results[i]['rom']))
+    results = [results[i] for i in order]
+    base = os.path.commonpath(args.corpus) if len(args.corpus) > 1 else args.corpus[0]
+    for n, r in enumerate(results):
+        r['index'] = n
+        r['title'] = os.path.relpath(r['rom'], base)
+    json.dump(results, open(os.path.join(args.out, 'results.json'), 'w'), indent=1)
+    contact_sheet(results, os.path.join(args.out, 'contact.png'))
+    lines = ['| # | Mapper | ROM | Status | Notes |', '|---|---|---|---|---|']
+    for r in results:
+        mapper = r['header'].get('mapper', '?')
+        lines.append('| %d | %s | %s | %s | %s |' % (r['index'], mapper, r['title'], r['status'],
+                                                     r.get('notes', '').replace('|', '/')))
+    open(os.path.join(args.out, 'matrix.md'), 'w').write('\n'.join(lines) + '\n')
+    counts = {}
+    for r in results:
+        counts[r['status']] = counts.get(r['status'], 0) + 1
+    print(' '.join('%s=%d' % kv for kv in sorted(counts.items())), 'of', len(results))
+
+
+if __name__ == '__main__':
+    main()

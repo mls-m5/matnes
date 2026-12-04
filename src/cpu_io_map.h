@@ -37,6 +37,9 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const override { return peekWithOpenBus(address, 0); }
     std::optional<uint8_t> readWithOpenBus(uint16_t address, uint8_t openBus) override;
     std::optional<uint8_t> peekWithOpenBus(uint16_t address, uint8_t openBus) const override;
+    // $8000-$FFFF always belongs to the cartridge.
+    const uint8_t *readWindow(uint16_t address) const override { return _cartridge.prgWindow(address); }
+    const uint32_t *readWindowGeneration() const override { return &_cartridge.mapGeneration(); }
 
 private:
     Cartridge &_cartridge;

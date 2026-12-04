@@ -19,7 +19,7 @@ Mmc5Mapper::Mmc5Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _
     if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
 }
 
-Mmc5Mapper::Window Mmc5Mapper::prgWindow(uint16_t address) const {
+Mmc5Mapper::Window Mmc5Mapper::prgSlot(uint16_t address) const {
     constexpr std::size_t none = std::size_t(-1);
     // One 8 KiB slot from a register value plus `add` (the slot within a 16
     // or 32 KiB bank). Bit 7 selects ROM unless the slot is ROM-only.
@@ -103,7 +103,7 @@ bool Mmc5Mapper::write(uint16_t address, uint8_t value) {
         }
         return true;
     }
-    const Window w = prgWindow(address);
+    const Window w = prgSlot(address);
     if (w.ram && w.offset != std::size_t(-1) && ramWritable()) _prgRam[w.offset + (address & 0x1fffu)] = value;
     return true;
 }
@@ -123,7 +123,7 @@ std::optional<uint8_t> Mmc5Mapper::peek(uint16_t address) const {
         default: return std::nullopt;
         }
     }
-    const Window w = prgWindow(address);
+    const Window w = prgSlot(address);
     if (w.offset == std::size_t(-1)) return std::nullopt;
     if (w.ram) return _prgRam[w.offset + (address & 0x1fffu)];
     return static_cast<uint8_t>(_rom.progRomData[w.offset + (address & 0x1fffu)]);

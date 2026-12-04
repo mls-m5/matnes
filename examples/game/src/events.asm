@@ -372,6 +372,14 @@ event_magnet:
     JSR print_position
     JMP dbg_newline
 
+; "CRUSH X=xxxx Y=yy": the collapse caught Bitt against a wall.
+event_crush:
+    LDA #<event_crush_text
+    LDX #>event_crush_text
+    JSR dbg_print
+    JSR print_position
+    JMP dbg_newline
+
 ; "PAUSE" / "RESUME"
 event_pause:
     LDA #SFX_PAUSE
@@ -468,6 +476,8 @@ event_magnet_on_text:
     .byte "MAGNET ON", 0
 event_magnet_off_text:
     .byte "MAGNET OFF", 0
+event_crush_text:
+    .byte "CRUSH", 0
 event_pause_text:
     .byte "PAUSE\n", 0
 event_resume_text:

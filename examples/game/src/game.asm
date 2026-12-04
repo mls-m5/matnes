@@ -70,6 +70,10 @@ begin_level:
     STA check_y
     JSR respawn
     LDA #SONG_MINE
+    LDY lvl_mode      ; The collapse: the faster tune.
+    BEQ @song
+    LDA #SONG_BOSS
+@song:
     JMP music_play
 
 ; Bitt reached the level's exit (lvl_exit): the last level is won.
@@ -127,6 +131,7 @@ respawn:
     BPL @spawns
     JSR reset_player
     JSR camera_follow
+    JSR collapse_reset
     JMP redraw_level
 
 game_update:
@@ -172,6 +177,10 @@ game_update:
     CMP #1
     BNE @left_play    ; The level is over.
     JSR update_camera
+    JSR collapse_update
+    LDA state
+    CMP #1
+    BNE @left_play
     JSR gun_update
 @objects:
     JSR shots_update

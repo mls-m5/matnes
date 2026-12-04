@@ -9,7 +9,9 @@ separate and may be CC0. The game is inspired by the *genre* (run, jump,
 shoot, boss fights), but copies no characters, levels, graphics or music from
 other games.
 
-This is a first draft. Change it freely when better ideas come up.
+Status: complete. Four levels, two bosses, the magnet boots, passwords and a
+time attack mode; see [the game's README](../examples/game/README.md) for how
+it plays, how it is built and how it is tested.
 
 ## Idea
 
@@ -82,6 +84,20 @@ then opens its eye for a while. The eye is out of reach from the floor; Bitt
 must hang from the magnet plate in the chamber's ceiling to shoot it, and
 drop to safety before the next spread.
 
+## Level 4: The Collapse (the final twist)
+
+Switching off the Core was not the end: the mine starts to cave in. The
+screen scrolls on by itself, the falling earth behind Bitt crushes him if it
+catches him against a wall, and rocks rain down ahead. Every skill once more,
+in a hurry, up to the lift. The ending: Bitt sees the sun again.
+
+## Modes
+
+- **Passwords**: every level-clear screen shows a four-letter password for the
+  next level, entered from the title menu.
+- **Time attack**: one level against the clock, deaths cost time instead of
+  lives, and the session's best time per level is shown (no battery RAM).
+
 ## Technical frame
 
 - **Mapper 0 / NROM-256**: 32 KiB PRG, 8 KiB CHR-ROM (via ASM5). Switch to a
@@ -103,4 +119,5 @@ per palette, 8×8 grid) with their own art at any time.
 
 ## Milestones
 
-See SPEL1–SPEL3 in the [roadmap](sunsoft-roadmap.md).
+See SPEL1–SPEL3 in the [roadmap](sunsoft-roadmap.md); levels 2–4, the modes
+and the polish followed in the same spirit.

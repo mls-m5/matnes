@@ -38,6 +38,9 @@ public:
     std::optional<uint8_t> peek(uint16_t address) const override;
     bool mappingFollowsWrites() const override { return true; }
     std::span<uint8_t> workRam() override { return _prgRam; }
+    const uint8_t *prgWindow(uint16_t address) const override {
+        return reinterpret_cast<const uint8_t *>(_rom.progRomData.data()) + _prgOffset[((address - 0x8000u) >> 13) & 3u];
+    }
     const uint8_t *chrWindow(uint16_t address) const override {
         const auto offset = _chrOffset[(address >> 10) & 7u];
         if (_chrIsRam) return _chrRam.data() + offset;
@@ -49,6 +52,7 @@ public:
     uint8_t ciramPage(uint16_t nametableAddress) const override;
     void clockCpu() override;
     bool irqPending() const override { return _irqPending; }
+    const bool *irqLine() const override { return &_irqPending; }
     bool hasExpansionAudio() const override { return _audio != nullptr; }
     float expansionAudio() const override { return _audio ? _audio->output() : 0.0f; }
     const Sunsoft5bAudio *audio() const { return _audio.get(); }

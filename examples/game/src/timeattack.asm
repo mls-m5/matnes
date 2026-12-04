@@ -11,6 +11,7 @@ time_attack_init:
     STA ta_best
     STA ta_best+3
     STA ta_best+6
+    STA ta_best+9
     RTS
 
 start_time_attack:

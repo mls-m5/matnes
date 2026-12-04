@@ -13,7 +13,8 @@ TILE_LETTER_A = $D0
 pw_words:
     .byte 1, 14, 14, 19   ; BOOT: level 2, The Magnet Halls.
     .byte 6, 11, 14, 22   ; GLOW: level 3, The Core.
-PW_WORD_COUNT = 2
+    .byte 3, 20, 18, 19   ; DUST: level 4, The Collapse.
+PW_WORD_COUNT = 3
 
 enter_password:
     LDA #0

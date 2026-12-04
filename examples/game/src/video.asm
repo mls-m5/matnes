@@ -115,6 +115,11 @@ palette_core:           ; Level 3: red-hot rock near the Core.
     .byte $0F, $06, $17, $28
     .byte $0F, $01, $11, $21
     .byte $0F, $06, $27, $30
+palette_collapse:       ; Level 4: dust and falling earth.
+    .byte $0F, $08, $18, $28
+    .byte $0F, $08, $19, $29
+    .byte $0F, $01, $11, $21
+    .byte $0F, $06, $27, $30
 sprite_palette:
     .byte $0F, $00, $27, $38 ; Bitt
     .byte $0F, $00, $10, $30 ; Grey: charge blink, hit flash, unlit lamp
