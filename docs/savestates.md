@@ -4,7 +4,7 @@
 `src/savestate.h` sparar och återställer hela maskinen mitt i körningen, även
 mitt i en instruktion eller en OAM-DMA.
 
-## Format (version 1)
+## Format (version 2; version 1 saknade DMC-läsaren och DMC-DMA)
 
 Allt little endian:
 

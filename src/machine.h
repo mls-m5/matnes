@@ -72,6 +72,8 @@ public:
     // True while OAM DMA holds the CPU (halt, alignment, 256 get/put pairs).
     bool oamDmaActive() const { return _dma.phase != DmaPhase::Idle; }
     uint64_t oamDmaTransfers() const { return _dma.transfers; }
+    bool dmcDmaActive() const { return _dmc.phase != DmcPhase::Idle; }
+    uint64_t dmcDmaTransfers() const { return _dmc.transfers; }
     uint8_t openBus() const { return _cpu.openBus(); }
     // ST1: every component as a tagged section (CPU+RAM, machine clocks and
     // DMA, PPU, APU, mapper, controllers). Use saveMachineState/
@@ -101,12 +103,22 @@ private:
         uint64_t transfers = 0;
     };
     void oamDmaCycle();
+    // E2 DMC sample DMA: halt, dummy, optional alignment, get (3-4 cycles);
+    // during OAM DMA it steals one get cycle and OAM realigns (+2 cycles).
+    enum class DmcPhase : uint8_t { Idle, Halt, Dummy, Align, Get };
+    struct DmcDma {
+        DmcPhase phase = DmcPhase::Idle;
+        uint16_t address = 0;
+        uint64_t transfers = 0;
+    };
+    bool dmcDmaCycle(bool getCycle, bool shared);
     std::unique_ptr<Cartridge> _cartridge;
     std::unique_ptr<IPpu> _ppu;
     std::unique_ptr<IApu> _apu;
     std::unique_ptr<IControllerPorts> _controllers;
     OamDmaRequest _oamDma;
     OamDma _dma;
+    DmcDma _dmc;
     CpuIoMap _io;
     cpu::Cpu _cpu;
     MachineClocks _clocks;

@@ -16,8 +16,8 @@ namespace matnes {
 // access (register write/status read) happens before clockCpu(). Odd cycles
 // since power-on (0-based) are "APU cycles": pulse and noise timers tick there.
 //
-// E1 scope: DMC registers, rate timer and output shifter; sample fetching,
-// the CPU stall and the DMC IRQ end-of-sample condition arrive with E2.
+// DMC: registers, rate timer, output shifter and (E2) the memory reader with
+// loop and end-of-sample IRQ; the machine performs the DMA and CPU stall.
 // Mixing to PCM is E4: channels expose their 4/7-bit output levels here.
 class Apu2A03 final : public IApu {
 public:
@@ -30,6 +30,11 @@ public:
     uint8_t peekStatus() const override;
     void saveState(StateWriter &out) const override;
     void loadState(StateReader &in) override;
+    // E2: the DMC memory reader asks the machine for a DMA while its sample
+    // buffer is empty and bytes remain; the machine reads through the CPU bus
+    // (current mapping) and hands the byte back.
+    std::optional<uint16_t> dmcDmaRequest() const override;
+    void dmcDmaComplete(uint8_t value) override;
 
     // Debug/test views; no side effects.
     Region region() const { return _region; }
@@ -50,6 +55,11 @@ public:
     uint8_t triangleLinear() const { return _triangle.linear; }
     uint16_t noiseShiftRegister() const { return _noise.shift; }
     uint64_t dmcOutputClocks() const { return _dmc.outputClocks; }
+    uint16_t dmcBytesRemaining() const { return _dmc.bytesRemaining; }
+    uint16_t dmcAddress() const { return _dmc.address; }
+    std::optional<uint8_t> dmcSampleBuffer() const {
+        return _dmc.bufferFull ? std::optional<uint8_t>(_dmc.buffer) : std::nullopt;
+    }
     uint16_t dmcRate() const { return _dmc.rate; }
 
     static uint16_t noisePeriod(Region region, unsigned index);
@@ -135,7 +145,14 @@ private:
         bool silence = true;
         uint16_t bytesRemaining = 0;
         uint64_t outputClocks = 0;
+        uint16_t address = 0;      // Next sample byte ($8000..FFFF).
+        bool bufferFull = false;
+        uint8_t buffer = 0;
         void clockTimer();
+        void restart() {
+            address = static_cast<uint16_t>(0xc000u + sampleAddress * 64u);
+            bytesRemaining = static_cast<uint16_t>(sampleLength * 16u + 1u);
+        }
     };
 
     void quarterFrame();

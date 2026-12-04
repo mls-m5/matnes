@@ -59,6 +59,25 @@ Machine::Machine(std::unique_ptr<Cartridge> cartridge, std::unique_ptr<IPpu> ppu
 // OAM DMA ($4014): one halt cycle, one more if the first transfer cycle would
 // be a "put" (odd) cycle, then 256 get/put pairs through the real CPU bus
 // into $2004. 513 or 514 CPU cycles; the CPU only holds meanwhile.
+// Advances the DMC DMA by one held CPU cycle. `canGet`: this cycle may carry
+// the read (alone, or an OAM get cycle). Returns true when it read this cycle.
+bool Machine::dmcDmaCycle(bool getCycle, bool canGet) {
+    switch (_dmc.phase) {
+    case DmcPhase::Halt: _dmc.phase = DmcPhase::Dummy; return false;
+    case DmcPhase::Dummy: _dmc.phase = getCycle ? DmcPhase::Align : DmcPhase::Get; return false; // Next has other parity.
+    case DmcPhase::Align: _dmc.phase = DmcPhase::Get; return false;
+    case DmcPhase::Get:
+        if (!getCycle || !canGet) return false; // Wait for a get cycle (only during OAM DMA).
+        // Read through the CPU bus: current mapper banks, open bus updated.
+        _apu->dmcDmaComplete(_cpu.ramBig(_dmc.address));
+        _dmc.phase = DmcPhase::Idle;
+        ++_dmc.transfers;
+        return true;
+    case DmcPhase::Idle: return false;
+    }
+    return false;
+}
+
 void Machine::oamDmaCycle() {
     const bool getCycle = (_clocks.cpuCycles & 1u) == 0;
     switch (_dma.phase) {
@@ -80,9 +99,18 @@ void Machine::oamDmaCycle() {
 }
 
 void Machine::tickCpuCycle() {
+    const bool getCycle = (_clocks.cpuCycles & 1u) == 0; // Same parity rule as oamDmaCycle.
     if (_dma.phase != DmaPhase::Idle) {
         _cpu.holdCycle();
-        oamDmaCycle();
+        // A ready DMC transfer takes an OAM get cycle; OAM then realigns.
+        if (_dmc.phase != DmcPhase::Idle && dmcDmaCycle(getCycle, _dma.phase == DmaPhase::Get)) {
+            _dma.phase = DmaPhase::Align;
+        } else {
+            oamDmaCycle();
+        }
+    } else if (_dmc.phase != DmcPhase::Idle) {
+        _cpu.holdCycle();
+        (void)dmcDmaCycle(getCycle, true);
     } else if (_stallRemaining != 0) {
         _cpu.holdCycle();
         --_stallRemaining;
@@ -99,6 +127,9 @@ void Machine::tickCpuCycle() {
     ++_clocks.mapperCycles;
     _apu->clockCpu();
     ++_clocks.apuCycles;
+    if (_dmc.phase == DmcPhase::Idle) {
+        if (const auto address = _apu->dmcDmaRequest()) _dmc = {DmcPhase::Halt, *address, _dmc.transfers};
+    }
     if (_cycleListener) _cycleListener->onCpuCycle();
     // NTSC: exactly 3 dots. PAL: 3 or 4 dots, 16 per 5 CPU cycles.
     const unsigned dots = ppuDotsForCpuCycle(_timing, _ppuPhase);
@@ -147,6 +178,9 @@ void Machine::saveState(StateWriter &out) const {
     out.u16(_dma.index);
     out.u8(_dma.latch);
     out.u64(_dma.transfers);
+    out.u8(static_cast<uint8_t>(_dmc.phase));
+    out.u16(_dmc.address);
+    out.u64(_dmc.transfers);
     out.endSection();
     out.beginSection("PPU ");
     _ppu->saveState(out);
@@ -183,6 +217,10 @@ void Machine::loadState(StateReader &in) {
     dma.index = StateReader::bounded<uint16_t>(machine.u16(), 256, "OAM DMA index");
     dma.latch = machine.u8();
     dma.transfers = machine.u64();
+    DmcDma dmc;
+    dmc.phase = static_cast<DmcPhase>(StateReader::bounded<uint8_t>(machine.u8(), 4, "DMC DMA phase"));
+    dmc.address = machine.u16();
+    dmc.transfers = machine.u64();
     machine.finish();
     _clocks = clocks;
     _ppuPhase = phase;
@@ -190,6 +228,7 @@ void Machine::loadState(StateReader &in) {
     _oamDma.page = hasPage ? std::optional<uint8_t>(page) : std::nullopt;
     _oamDma.requested = requested;
     _dma = dma;
+    _dmc = dmc;
     auto ppu = in.section("PPU ");
     _ppu->loadState(ppu);
     ppu.finish();

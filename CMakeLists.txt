@@ -145,6 +145,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             debug_tools
             savestate
             recording
+            dmc
             chr
             assembler_nrom
             timing
