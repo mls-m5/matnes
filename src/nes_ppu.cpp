@@ -80,7 +80,12 @@ uint8_t NesPpu::peekVram(uint16_t address) const {
     address &= 0x3fffu;
     if (!_cartridge) return 0;
     if (address < 0x2000) return _cartridge->ppuPeek(address).value_or(0);
-    if (address < 0x3f00) return _ciram[ciramOffset(address)];
+    if (address < 0x3f00) {
+        if (_mapperNametables) {
+            if (const auto value = _cartridge->nametableRead(static_cast<uint16_t>(0x2000u | (address & 0x0fffu)))) return *value;
+        }
+        return _ciram[ciramOffset(address)];
+    }
     return readPalette(address);
 }
 
@@ -96,6 +101,7 @@ void NesPpu::useCartridge(Cartridge &cartridge) {
     _chrWindows = {};
     _mapGeneration = cartridge.mappingFollowsWrites() ? &cartridge.mapGeneration() : nullptr;
     _watchAddress = cartridge.watchesPpuAddress();
+    _mapperNametables = cartridge.mapsNametables();
     if (_mapGeneration) refreshWindows();
 }
 
@@ -112,6 +118,9 @@ uint8_t NesPpu::readVram(uint16_t address, bool report) {
     }
     if (address < 0x3f00) {
         if (_mapGeneration) return _ciram[_nametableOffsets[(address >> 10) & 3u] + (address & 0x3ffu)];
+        if (_mapperNametables) {
+            if (const auto value = _cartridge->nametableRead(static_cast<uint16_t>(0x2000u | (address & 0x0fffu)))) return *value;
+        }
         return _ciram[ciramOffset(address)];
     }
     return readPalette(address);
@@ -124,6 +133,7 @@ void NesPpu::writeVram(uint16_t address, uint8_t value) {
     if (address < 0x2000) {
         _cartridge->ppuWrite(address, value);
     } else if (address < 0x3f00) {
+        if (_mapperNametables && _cartridge->nametableWrite(static_cast<uint16_t>(0x2000u | (address & 0x0fffu)), value)) return;
         _ciram[ciramOffset(address)] = value;
     } else {
         _palette[paletteIndex(address)] = static_cast<uint8_t>(value & 0x3fu);
@@ -274,6 +284,12 @@ void NesPpu::evaluateSprites() {
 // A12-watching mapper (MMC3) sees the sprite table's address rise (blargg
 // mmc3_test 4-scanline_timing); the bytes are only used from dot 321.
 void NesPpu::fetchSprite(unsigned slot) {
+    if (_watchAddress) _cartridge->ppuSpriteFetch(true);
+    fetchSpritePattern(slot);
+    if (_watchAddress) _cartridge->ppuSpriteFetch(false);
+}
+
+void NesPpu::fetchSpritePattern(unsigned slot) {
     // Empty slots still fetch (tile $FF), so a mapper sees all eight fetches.
     if (slot >= _pendingCount) {
         readVram(spritePatternAddress(_control, 0xff, 0, 0));

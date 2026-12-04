@@ -1,5 +1,7 @@
 #include "rom_file.h"
 
+#include "board_profile.h"
+#include "loadnes.h"
 #include "zip_reader.h"
 
 #include <algorithm>
@@ -7,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <sstream>
 #include <system_error>
 
 namespace matnes::romfile {
@@ -146,6 +149,18 @@ std::string sideFileBase(const std::filesystem::path &reference) {
         }
     }
     return reference.string();
+}
+
+bool needsBoardChoice(std::string_view nesBytes) {
+    try {
+        std::istringstream input{std::string(nesBytes), std::ios::binary};
+        selectBoardProfile(cartrige::loadRom(input));
+    } catch (const UnknownBoardError &) {
+        return true;
+    } catch (const std::exception &) {
+        // Another problem: the normal load reports it.
+    }
+    return false;
 }
 
 bool isRomName(std::string_view name) { return endsWith(name, ".nes") || endsWith(name, ".zip"); }

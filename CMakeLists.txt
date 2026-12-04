@@ -43,6 +43,7 @@ add_library(matnes_core STATIC
     src/mapper_mmc3.cpp
     src/mapper_mmc2.cpp
     src/mapper_vrc24.cpp
+    src/mapper_mmc5.cpp
     src/sunsoft5b.cpp
     src/save_ram.cpp
     src/apu2a03.cpp
@@ -231,6 +232,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper_mmc3
             mapper_mmc2
             mapper_vrc24
+            mapper_mmc5
             sunsoft5b
             save_ram
             board_profile
@@ -383,6 +385,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     if(MATNES_BUILD_GUI)
         add_test(NAME native_cli COMMAND ${CMAKE_COMMAND}
             -DMATNES=$<TARGET_FILE:matnes> -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
+            -DPNG2CHR=${matnes_png2chr_tool} -DTESTS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests
             -DSMOKE=${CMAKE_CURRENT_SOURCE_DIR}/web/examples/ram-smoke.nes
             -DCONTROLLER=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}

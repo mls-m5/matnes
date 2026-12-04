@@ -105,3 +105,32 @@ file(SHA256 "${WORK}/screen-zip.ppm" zipped)
 if(NOT zipped STREQUAL es3)
     message(FATAL_ERROR "the zipped ROM draws a different picture")
 endif()
+# An unknown mapper 69 dump (our own FME-7 TROM is in no dump table): without
+# a choice the window names the command; --board/--region starts it and is
+# remembered per game, so the next start needs no flags.
+execute_process(COMMAND "${PNG2CHR}" "${TESTS_DIR}/fme7_chr.png" -o "${WORK}/native-fme7.chr" OUTPUT_QUIET)
+execute_process(COMMAND "${ASM}" "${TESTS_DIR}/fme7.asm" -o "${WORK}/native-fme7.nes" --fme7 128 --chr "${WORK}/native-fme7.chr"
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err)
+if(NOT status EQUAL 0)
+    message(FATAL_ERROR "assembling the FME-7 TROM failed: ${err}")
+endif()
+execute_process(COMMAND "${MATNES}" "${WORK}/native-fme7.nes" --exit-after 5
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 20)
+if(status EQUAL 0 OR NOT err MATCHES "unknown mapper 69 dump" OR NOT err MATCHES "matnes --board fme7 --region ntsc")
+    message(FATAL_ERROR "unknown mapper 69 dump not explained: ${status}: ${err}")
+endif()
+execute_process(COMMAND "${MATNES}" "${WORK}/native-fme7.nes" --board 5b --exit-after 5
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err TIMEOUT 20)
+if(status EQUAL 0 OR NOT err MATCHES "--board needs --region ntsc or pal")
+    message(FATAL_ERROR "--board without a region accepted: ${err}")
+endif()
+execute_process(COMMAND "${MATNES}" "${WORK}/native-fme7.nes" --board fme7 --region pal --exit-after 30
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+if(NOT status EQUAL 0 OR NOT err MATCHES "board fme7 pal \\(chosen for this game\\)" OR NOT err MATCHES "board=fme7 \\(explicit profile, explicit\\) region=pal")
+    message(FATAL_ERROR "--board fme7 --region pal failed: ${status}: ${out}${err}")
+endif()
+execute_process(COMMAND "${MATNES}" "${WORK}/native-fme7.nes" --exit-after 30
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+if(NOT status EQUAL 0 OR NOT err MATCHES "board fme7 pal \\(chosen for this game\\)")
+    message(FATAL_ERROR "the chosen board was not remembered: ${status}: ${out}${err}")
+endif()

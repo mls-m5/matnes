@@ -5,7 +5,6 @@
 
 namespace matnes {
 namespace {
-constexpr std::size_t chrRamSize = 8 * 1024;
 // Physical CIRAM page for logical nametables 0..3, per control bits 0-1.
 constexpr std::array<std::array<uint8_t, 4>, 4> ciramPages = {{
     {0, 0, 0, 0}, // 0: one-screen, lower page
@@ -23,20 +22,28 @@ Mmc1Mapper::Mmc1Mapper(const cartrige::RomData &rom, std::size_t prgRamSize) : _
     if (_rom.charRomData.size() > 32 * chrBankSize) throw std::runtime_error("MMC1 addresses at most 128 KiB CHR");
     if (!_rom.trainerData.empty()) throw std::runtime_error("MMC1 trainers are not supported");
     if ((_rom.header.flags6 & 0x08u) != 0) throw std::runtime_error("MMC1 boards have no four-screen mode");
-    if (prgRamSize > 32 * 1024) throw std::runtime_error("MMC1 work RAM is at most 32 KiB");
-    // Only the first 8 KiB is visible: SOROM/SXROM RAM banking is not modelled.
-    _prgRam.assign(prgRamSize < 8 * 1024 ? prgRamSize : 8 * 1024, 0);
+    if (prgRamSize > 32 * 1024 || prgRamSize % (8 * 1024) != 0) throw std::runtime_error("MMC1 work RAM is 0-32 KiB in 8 KiB banks");
+    _prgRam.assign(prgRamSize, 0);
     _prgBanks = prgSize / prgBankSize;
-    if (_rom.charRomData.empty()) _chrRam.assign(chrRamSize, 0);
+    if (_rom.charRomData.empty()) _chrRam.assign(chrRamBytes(_rom), 0);
     _chrBanks = (_chrRam.empty() ? _rom.charRomData.size() : _chrRam.size()) / chrBankSize;
     updateBanks();
 }
 
 bool Mmc1Mapper::ramEnabled() const {
     if (_prgRam.empty() || (_prg & 0x10u) != 0) return false;
-    // SNROM: CHR bank 0 bit 4 drives the RAM's second chip enable.
-    const bool snrom = !_chrRam.empty() && _prgBanks <= 16;
+    // SNROM: CHR bank 0 bit 4 drives the (8 KiB) RAM's second chip enable.
+    const bool snrom = !_chrRam.empty() && _prgBanks <= 16 && _prgRam.size() <= 8 * 1024;
     return !(snrom && (_chr0 & 0x10u) != 0);
+}
+
+std::size_t Mmc1Mapper::ramOffset(uint16_t address) const {
+    // SXROM (32 KiB): CHR bank 0 bits 2-3 select the 8 KiB bank; SOROM
+    // (16 KiB): bit 3.
+    std::size_t bank = 0;
+    if (_prgRam.size() >= 32 * 1024) bank = (_chr0 >> 2) & 3u;
+    else if (_prgRam.size() >= 16 * 1024) bank = (_chr0 >> 3) & 1u;
+    return (bank * 8 * 1024 + (address - 0x6000u)) % _prgRam.size();
 }
 
 void Mmc1Mapper::updateBanks() {
@@ -71,7 +78,7 @@ void Mmc1Mapper::writeRegister(uint16_t address, uint8_t value) {
 bool Mmc1Mapper::write(uint16_t address, uint8_t value) {
     if (address < 0x6000) return false;
     if (address < 0x8000) {
-        if (ramEnabled()) _prgRam[(address - 0x6000u) % _prgRam.size()] = value;
+        if (ramEnabled()) _prgRam[ramOffset(address)] = value;
         return true;
     }
     const bool consecutive = _cycle == _lastWriteCycle + 1;
@@ -97,7 +104,7 @@ std::optional<uint8_t> Mmc1Mapper::peek(uint16_t address) const {
     if (address < 0x6000) return std::nullopt;
     if (address < 0x8000) {
         if (!ramEnabled()) return std::nullopt; // Open bus.
-        return _prgRam[(address - 0x6000u) % _prgRam.size()];
+        return _prgRam[ramOffset(address)];
     }
     return static_cast<uint8_t>(_rom.progRomData[_prgOffset[(address >> 14) & 1u] + (address & 0x3fffu)]);
 }
