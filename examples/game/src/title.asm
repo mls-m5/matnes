@@ -75,19 +75,35 @@ text_name:
     .byte >($2000 + 8 * 32 + 12), <($2000 + 8 * 32 + 12)
     .byte "ROSTBIT", 0
 text_story:
-    .byte >($2000 + 11 * 32 + 6), <($2000 + 11 * 32 + 6)
-    .byte "EN GRUVA HAR VAKNAT", 0
+    .byte >($2000 + 11 * 32 + 7), <($2000 + 11 * 32 + 7)
+    .byte "A MINE HAS AWOKEN", 0
 text_start:
     .byte >($2000 + 16 * 32 + 10), <($2000 + 16 * 32 + 10)
-    .byte "TRYCK START", 0
+    .byte "PRESS START", 0
 text_owner:
     .byte >($2000 + 24 * 32 + 5), <($2000 + 24 * 32 + 5)
     .byte "(C) MATTIAS LASERSK[LD", 0 ; '[' is drawn as an O with dots.
 
-; Victory screen after Borren: text and the final score; Start or a few
-; seconds lead back to the title.
-VICTORY_FRAMES = 240   ; Counted every second frame.
+; End screens (state 2): the victory after The Drill and the game over. Text
+; and the final score; Start or a few seconds lead back to the title.
+END_SCREEN_FRAMES = 240 ; Counted every second frame.
 enter_victory:
+    LDA #<victory_texts
+    LDX #>victory_texts
+    JSR enter_end_screen
+    LDA #SONG_WIN
+    JMP music_play
+
+enter_game_over:
+    LDA #<game_over_texts
+    LDX #>game_over_texts
+    JMP enter_end_screen
+
+; A/X = list of text records (draw_text format), ended by a zero word.
+enter_end_screen:
+    STA ptr1
+    STX ptr1+1
+    JSR music_stop
     LDA #2
     STA state
     LDA #0
@@ -110,24 +126,26 @@ enter_victory:
     STA PPUDATA
     DEX
     BNE @attributes
-    LDX #0
+    LDY #0
 @text:
-    LDA victory_texts,X
+    LDA (ptr1),Y
     STA ptr0
-    LDA victory_texts+1,X
+    INY
+    LDA (ptr1),Y
     STA ptr0+1
-    TXA
+    INY
+    ORA ptr0
+    BEQ @score
+    TYA
     PHA
     JSR draw_text
     PLA
-    TAX
-    INX
-    INX
-    CPX #6
-    BNE @text
-    LDA #>($2000 + 17 * 32 + 19)
+    TAY
+    JMP @text
+@score:
+    LDA #>($2000 + 17 * 32 + 16)
     STA PPUADDR
-    LDA #<($2000 + 17 * 32 + 19)
+    LDA #<($2000 + 17 * 32 + 16)
     STA PPUADDR
     LDX #0
 @digits:
@@ -138,9 +156,7 @@ enter_victory:
     INX
     CPX #6
     BNE @digits
-    JSR render_on
-    LDA #SONG_WIN
-    JMP music_play
+    JMP render_on
 
 victory_update:
     LDA pressed
@@ -151,7 +167,7 @@ victory_update:
     BNE @done
     INC title_timer
     LDA title_timer
-    CMP #VICTORY_FRAMES
+    CMP #END_SCREEN_FRAMES
     BNE @done
 @title:
     JMP enter_title
@@ -159,13 +175,18 @@ victory_update:
     RTS
 
 victory_texts:
-    .word text_won, text_quiet, text_result
+    .word text_won, text_quiet, text_score, 0
+game_over_texts:
+    .word text_game_over, text_score, 0
 text_won:
-    .byte >($2000 + 10 * 32 + 6), <($2000 + 10 * 32 + 6)
-    .byte "DU STOPPADE BORREN!", 0
+    .byte >($2000 + 10 * 32 + 5), <($2000 + 10 * 32 + 5)
+    .byte "YOU STOPPED THE DRILL!", 0
 text_quiet:
-    .byte >($2000 + 13 * 32 + 7), <($2000 + 13 * 32 + 7)
-    .byte "GRUVAN SOVER IGEN", 0
-text_result:
-    .byte >($2000 + 17 * 32 + 9), <($2000 + 17 * 32 + 9)
-    .byte "RESULTAT", 0
+    .byte >($2000 + 13 * 32 + 5), <($2000 + 13 * 32 + 5)
+    .byte "THE MINE SLEEPS AGAIN", 0
+text_game_over:
+    .byte >($2000 + 11 * 32 + 11), <($2000 + 11 * 32 + 11)
+    .byte "GAME OVER", 0
+text_score:
+    .byte >($2000 + 17 * 32 + 10), <($2000 + 17 * 32 + 10)
+    .byte "SCORE", 0

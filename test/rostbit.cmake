@@ -23,15 +23,15 @@ function(run_frames name frames out_events)
     set(${out_events} "${stderr}" PARENT_SCOPE)
 endfunction()
 
-# Attract demo: two sparks per Krypare, bolts, a charged shot through the
-# Studsare, damage on the step, coyote and buffered jumps, the checkpoint, and
+# Attract demo: two sparks per Crawler, bolts, a charged shot through the
+# Hopper, damage on the step, coyote and buffered jumps, the checkpoint, and
 # full versus short jump height. Physics is per frame, so PAL matches NTSC.
 set(expected_demo "DEMO
 LAND X=0020 Y=A8 PEAK=A8
 FIRE S X=0024 Y=B2
 FIRE S X=0024 Y=B2
-HIT K HP=01
-KILL K X=00D9 SCORE=000100
+HIT C HP=01
+KILL C X=00D9 SCORE=000100
 PICK B BOLTS=01 SCORE=000150
 PICK B BOLTS=02 SCORE=000200
 PICK B BOLTS=03 SCORE=000250
@@ -39,18 +39,18 @@ JUMP G X=0122 Y=A8
 LAND X=015E Y=A8 PEAK=78
 FIRE S X=016B Y=B2
 FIRE S X=016B Y=B2
-HIT K HP=01
-KILL K X=01CC SCORE=000350
+HIT C HP=01
+KILL C X=01CC SCORE=000350
 FIRE C X=01A4 Y=B2
-KILL S X=0220 SCORE=000550
+KILL H X=0220 SCORE=000550
 JUMP G X=020C Y=A8
 LAND X=023B Y=88 PEAK=78
 HURT E=07 X=029F Y=88
 LAND X=0292 Y=88 PEAK=81
 FIRE S X=0297 Y=92
-HIT K HP=01
+HIT C HP=01
 FIRE S X=0298 Y=92
-KILL K X=0295 SCORE=000650
+KILL C X=0295 SCORE=000650
 PICK B BOLTS=04 SCORE=000700
 EDGE X=037D Y=88
 JUMP C X=037E Y=88
@@ -81,7 +81,7 @@ if(NOT events MATCHES "TITLE\n" OR lit STREQUAL "000000" OR lit STREQUAL dark)
 endif()
 
 # Controller: Start, run right, jump (a bolt in the air), two more bolts, then
-# the first Krypare hurts and knocks Bitt back. Bitt's lamp and the ceiling are
+# the first Crawler hurts and knocks Bitt back. Bitt's lamp and the ceiling are
 # drawn.
 run_frames(play 200 events --hold 10-11:start --hold 20-140:right --hold 60-90:a)
 if(NOT events MATCHES "PLAY\nLAND X=0020 Y=A8 PEAK=A8\nJUMP G X=0050 Y=A8\nPICK B BOLTS=01 SCORE=000050\nLAND X=008C Y=A8 PEAK=78\nPICK B BOLTS=02 SCORE=000100\nPICK B BOLTS=03 SCORE=000150\nHURT E=07 X=00BB Y=A8\nLAND X=00AE Y=A8 PEAK=A1\n")
@@ -131,7 +131,7 @@ endif()
 
 # SPEL2: a recorded session (rostbit-spel2.mnr) with sparks, a charged shot,
 # bolts, a battery, damage, a checkpoint, a death and the restart, in NTSC and
-# PAL. Krypare die from 2 sparks, Studsare from 3 sparks or 1 charged shot.
+# PAL. Crawlers die from 2 sparks, Hoppers from 3 sparks or 1 charged shot.
 # STATUS lines (Select) print energy, lives, bolts, score and lag frames
 # straight from RAM; LAG=04 per redraw means no slow frames during play.
 execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 1 --ppm "${WORK}/crc.ppm"
@@ -146,8 +146,8 @@ set(expected_spel2 "PLAY
 LAND X=0020 Y=A8 PEAK=A8
 FIRE S X=0024 Y=B2
 FIRE S X=0024 Y=B2
-HIT K HP=01
-KILL K X=00DB SCORE=000100
+HIT C HP=01
+KILL C X=00DB SCORE=000100
 STATUS E=08 L=03 BOLTS=00 SCORE=000100 LAG=04 X=0020 Y=A8
 PICK B BOLTS=01 SCORE=000150
 PICK B BOLTS=02 SCORE=000200
@@ -156,19 +156,19 @@ JUMP G X=0122 Y=A8
 LAND X=015E Y=A8 PEAK=78
 FIRE S X=016B Y=B2
 FIRE S X=016B Y=B2
-HIT K HP=01
-KILL K X=01CC SCORE=000350
+HIT C HP=01
+KILL C X=01CC SCORE=000350
 FIRE C X=01A4 Y=B2
-KILL S X=0220 SCORE=000550
+KILL H X=0220 SCORE=000550
 STATUS E=08 L=03 BOLTS=03 SCORE=000550 LAG=04 X=01A0 Y=A8
 JUMP G X=020C Y=A8
 LAND X=023B Y=88 PEAK=78
 HURT E=07 X=029F Y=88
 LAND X=0292 Y=88 PEAK=81
 FIRE S X=0297 Y=92
-HIT K HP=01
+HIT C HP=01
 FIRE S X=0298 Y=92
-KILL K X=0295 SCORE=000650
+KILL C X=0295 SCORE=000650
 PICK B BOLTS=04 SCORE=000700
 EDGE X=037D Y=88
 LAND X=0395 Y=A8 PEAK=88
@@ -183,11 +183,11 @@ LAND X=0469 Y=88 PEAK=78
 EDGE X=046E Y=88
 FIRE S X=047F Y=9D
 LAND X=047F Y=A8 PEAK=88
-HIT S HP=02
+HIT H HP=02
 FIRE S X=0483 Y=B2
-HIT S HP=01
+HIT H HP=01
 FIRE S X=0483 Y=B2
-KILL S X=0493 SCORE=000950
+KILL H X=0493 SCORE=000950
 FIRE S X=0483 Y=B2
 STATUS E=08 L=03 BOLTS=05 SCORE=000950 LAG=04 X=0484 Y=A8
 HURT E=07 X=054F Y=A8

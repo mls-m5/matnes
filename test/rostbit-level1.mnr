@@ -50,7 +50,7 @@ frames 3881
 1120 00 00
 1126 02 00
 1128 00 00
-# past the crate: shoot the Krypare, jump the pit at column 91
+# past the crate: shoot the Crawler, jump the pit at column 91
 1150 80 00
 1225 00 00
 1227 02 00
@@ -73,7 +73,7 @@ frames 3881
 1275 80 00
 1398 81 00
 1428 80 00
-# up the staircase, four sparks for the Tornet on the block
+# up the staircase, four sparks for the Turret on the block
 1680 81 00
 1700 80 00
 1720 81 00
@@ -101,7 +101,7 @@ frames 3881
 1871 00 00
 1876 02 00
 1877 00 00
-# drop onto the battery, shoot a Krypare, checkpoint 2
+# drop onto the battery, shoot a Crawler, checkpoint 2
 1882 80 00
 1936 00 00
 1994 80 00
@@ -133,7 +133,7 @@ frames 3881
 2404 81 00
 2432 80 00
 2438 00 00
-# land beside a Studsare (HURT) and shoot it
+# land beside a Hopper (HURT) and shoot it
 2494 80 00
 2506 81 00
 2534 80 00
@@ -166,7 +166,7 @@ frames 3881
 2613 00 00
 2618 02 00
 2619 00 00
-# charge, jump and release: the charged shot ends the second Tornet
+# charge, jump and release: the charged shot ends the second Turret
 2622 02 00
 2686 03 00
 2690 01 00
@@ -180,7 +180,7 @@ frames 3881
 2855 80 00
 2990 84 00
 2991 80 00
-# drop into the boss room; Borren starts
+# drop into the boss room; The Drill starts
 2998 00 00
 3108 80 00
 # jump over the charging drill, then sparks while it is stuck left

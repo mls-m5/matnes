@@ -54,7 +54,7 @@ oam_ptr = $0F         ; Next free byte in shadow OAM.
 
 frame = $10
 nmi_ready = $11
-state = $12           ; 0 title, 1 playing, 2 victory
+state = $12           ; 0 title, 1 playing, 2 end screen (victory, game over)
 buttons = $13
 prev_buttons = $14
 pressed = $15
@@ -181,7 +181,7 @@ BUL_Y = $058C
 BUL_DX = $0590        ; Signed pixels per frame.
 BUL_DY = $0594
 SPAWNF = $0600        ; Flags per spawn-list entry (SPAWN_ACTIVE/WAIT/GONE).
-BOSS_STATE = $0700    ; Borren (boss.asm).
+BOSS_STATE = $0700    ; The Drill (boss.asm).
 BOSS_XL = $0701
 BOSS_XH = $0702
 BOSS_DIR = $0703
