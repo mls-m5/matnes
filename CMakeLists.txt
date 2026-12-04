@@ -150,7 +150,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(assembler_rom PROPERTIES FIXTURES_REQUIRED assembled_rom)
 
     # TROM: CC0 per-feature test programs in examples/tests/.
-    foreach(trom IN ITEMS apu)
+    foreach(trom IN ITEMS apu controller)
         add_test(NAME trom_${trom} COMMAND ${CMAKE_COMMAND}
             -DASM=$<TARGET_FILE:matnes-asm> -DCHECK=$<TARGET_FILE:matnes-check> -DNAME=${trom}
             -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm
@@ -173,6 +173,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/dbg-cli
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/dbg_cli.cmake)
     set_tests_properties(dbg_cli PROPERTIES TIMEOUT 120)
+    target_compile_definitions(controller_test PRIVATE
+        MATNES_TROM_CONTROLLER="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/controller.asm")
     target_compile_definitions(apu2a03_test PRIVATE
         MATNES_TROM_APU="${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/apu.asm")
 endif()
