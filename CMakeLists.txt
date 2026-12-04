@@ -38,6 +38,9 @@ add_library(matnes_core STATIC
     src/cartridge.cpp
     src/board_profile.cpp
     src/mapper69.cpp
+    src/mapper_mmc1.cpp
+    src/mapper_discrete.cpp
+    src/mapper_mmc3.cpp
     src/apu2a03.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
@@ -198,6 +201,9 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             cartridge
             machine
             mapper69
+            mapper_mmc1
+            mapper_discrete
+            mapper_mmc3
             board_profile
             nes2_header
             apu2a03

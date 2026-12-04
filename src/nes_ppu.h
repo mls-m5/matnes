@@ -201,12 +201,13 @@ private:
     // PI3: CHR blocks and nametable offsets cached from the cartridge while
     // its mapGeneration() stays the same (null: no cache, ask the mapper).
     const uint32_t *_mapGeneration = nullptr;
+    bool _watchAddress = false; // The mapper wants every PPU bus address.
     uint32_t _windowGeneration = 0;
     std::array<const uint8_t *, 8> _chrWindows{};
     std::array<uint16_t, 4> _nametableOffsets{};
     void transferLineSprites();
     uint32_t _pendingDots = 0;
-    uint8_t readVram(uint16_t address);
+    uint8_t readVram(uint16_t address, bool report = true);
     void writeVram(uint16_t address, uint8_t value);
     uint16_t ciramOffset(uint16_t address) const;
     uint8_t readPalette(uint16_t address) const;
