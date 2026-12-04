@@ -1,0 +1,16 @@
+# Optional: start the matnes ROM list when the desktop session starts.
+# Not enabled by default. Enable for your user with
+#   systemctl --user enable matnes-console.service
+# (or use `matnes-autostart tty1` on a Pi without a desktop).
+[Unit]
+Description=matnes ROM list (console mode)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/matnes --console
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target

@@ -121,3 +121,44 @@ jobs:
           test -s build/wasm/site/index.html
           node --check build/wasm/site/app.js
           node tools/web-smoke.cjs trom
+
+  windows:
+    # Windows x64 smoke test (the release zip is built the same way in
+    # release.yml): MinGW-w64 GCC from the runner's MSYS2 with SDL2 and ANGLE
+    # (OpenGL ES on Windows). Runs CTest without the window (no display):
+    # matnes-check, the assembler and the headless TROM programs.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+    env:
+      MSYSTEM: MINGW64
+      CHERE_INVOKING: 1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install MinGW-w64 GCC, CMake, SDL2 and ANGLE
+        run: |
+          pacman -S --noconfirm --needed git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
+            mingw-w64-x86_64-SDL2 mingw-w64-x86_64-angleproject
+          git config --global --add safe.directory "$(pwd)"
+          git submodule update --init --depth 1 test/mls-unit-test
+
+      - name: Release build and CTest (no window)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          build/matnes-check.exe --version
+          build/matnes.exe --version
+          ctest --test-dir build --output-on-failure -j 4 -E native_cli
+
+      - name: The installed tools run on their own (DLLs next to them)
+        run: |
+          cmake --install build --prefix dist
+          PATH=/c/Windows/system32 dist/bin/matnes-check.exe frames --rom "dist/share/matnes/roms/TROM controller.nes" \
+            --frames 30 --ppm controller.ppm

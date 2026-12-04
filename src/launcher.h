@@ -20,8 +20,10 @@ namespace matnes::launcher {
 // path per entry (rom_file.h reads those).
 std::vector<std::filesystem::path> findRoms(const std::vector<std::filesystem::path> &directories);
 
-// Default places: ~/roms, ~/ROMs, /media/<user>/* and /mnt/* (USB sticks).
-std::vector<std::filesystem::path> defaultDirectories();
+// Default places: ~/roms, ~/ROMs, /media/<user>/* and /mnt/* (USB sticks),
+// %USERPROFILE%\roms on Windows, and `bundled` (the program's own ROMs from a
+// release package, share/matnes/roms next to bin/) when given.
+std::vector<std::filesystem::path> defaultDirectories(const std::filesystem::path &bundled = {});
 
 enum class Action { None, Start, Rescan, Shutdown, Quit };
 struct Command {
