@@ -41,6 +41,7 @@ struct Status {
     int runAhead = 0;
     bool lowLatencyAudio = false;
     double latencyMs = 0;     // Measured input poll to finished swap.
+    bool console = false;     // PI4 console mode: QUIT goes back to the ROM list.
     std::string message;   // One line of feedback ("SAVED IN SLOT 3").
     std::string buildType; // Release, Debug, ...
     std::string warning;   // Shown in red, e.g. the emulation cannot keep up.
