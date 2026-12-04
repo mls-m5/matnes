@@ -172,6 +172,30 @@ metatile(0x50, lamp)
 metatile(0x54, plank)
 metatile(0x58, wall)
 
+
+def magnet_plate(x, y):
+    if y == 0 or x in (0, 15):
+        return 'a'
+    if y >= 14:
+        return 'c'                          # Bright underside: Bitt sticks here.
+    if y in (4, 9):
+        return 'a'
+    if 5 <= y <= 8 and (x + y) % 4 == 0:
+        return 'c'                          # Field lines.
+    return 'b'
+
+
+def gate(x, y):
+    if x in (0, 1, 14, 15):
+        return 'a' if y % 4 else 'b'        # Frame with bolts.
+    if x in (5, 10):
+        return 'a'                          # Bars.
+    return 'c' if (x + y // 2) % 5 == 0 else ('b' if (y + x) % 3 else '.')
+
+
+metatile(0x5c, magnet_plate)
+metatile(0x60, gate)
+
 # --- Bitt, 16x24 in 2x3 sprite tiles: frames stand, run, jump --------------
 HEAD = [
     '......cc........',
@@ -261,6 +285,8 @@ put_tile(1, 0x42, ['........', '.aa.aa..', '.aa.aa..', '.aa.aa..', '.aa.aa..', '
 put_tile(1, 0x14, ['aaaaaaaa', 'abbbbbbb', 'abcbbcbb', 'abbbbbbb', 'aaaaaaaa', '.a......', '.a......', '........'])
 put_tile(1, 0x15, ['aaaaaaaa', 'bbbbbbbb', 'bcbbcbbc', 'bbbbbbbb', 'aaaaaaaa', '........', '........', '........'])
 put_tile(1, 0x16, ['aaaaaaaa', 'bbbbbbba', 'bbcbbcba', 'bbbbbbba', 'aaaaaaaa', '......a.', '......a.', '........'])
+# Magnet boots item ($39): a horseshoe magnet.
+put_tile(1, 0x39, ['........', '.cc..cc.', '.bb..bb.', '.aa..aa.', '.aa..aa.', '.aaaaaa.', '..aaaa..', '........'])
 # Falling rock, 16x16 ($44-$47).
 ROCK = []
 for y in range(16):

@@ -1,11 +1,10 @@
 ; Rostbit: metatiles, column streaming, camera and collision lookup.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
 
-MAX_CAM = LEVEL_COLUMNS * 16 - 256
 VISIBLE_COLUMNS = 17
 
 ; Metatile ids: 0 air, 1 rock, 2 moss rock, 3 metal, 4 crate, 5 lamp,
-; 6 plank, 7 wall texture. Tiles are TL, TR, BL, BR in pattern table 0.
+; 6 plank, 7 wall texture, 8 magnet plate, 9 gate. Tiles are TL, TR, BL, BR in pattern table 0.
 mt_tiles:
     .byte $00, $00, $00, $00
     .byte $40, $41, $42, $43
@@ -15,12 +14,15 @@ mt_tiles:
     .byte $50, $51, $52, $53
     .byte $54, $55, $56, $57
     .byte $58, $59, $5A, $5B
+    .byte $5C, $5D, $5E, $5F   ; 8 magnet plate (level 2 ceilings)
+    .byte $60, $61, $62, $63   ; 9 the Core's gate (level 2 exit)
 mt_palette:
-    .byte 0, 0, 1, 2, 0, 3, 0, 0
+    .byte 0, 0, 1, 2, 0, 3, 0, 0, 2, 3
 mt_solid:
-    .byte 0, 1, 1, 1, 1, 0, 1, 0
+    .byte 0, 1, 1, 1, 1, 0, 1, 0, 1, 0
+MT_MAGNET = 8
 
-; A = metatile column (0..LEVEL_COLUMNS-1). Fills COLBUF/ATTRBUF and the
+; A = metatile column (0..lvl_cols-1). Fills COLBUF/ATTRBUF and the
 ; nametable/attribute addresses for upload_column; updates ATTRSHADOW.
 build_column:
     STA tmp0
@@ -36,10 +38,10 @@ build_column:
     ASL A
     ROL ptr0+1
     CLC
-    ADC #<level_data
+    ADC lvl_data
     STA ptr0
     LDA ptr0+1
-    ADC #>level_data
+    ADC lvl_data+1
     STA ptr0+1
     LDA tmp0          ; Nametable: (column >> 4) & 1; tile column (column & 15) * 2.
     AND #$0F
@@ -213,7 +215,7 @@ redraw_level:
     STA right_col
 @column:
     LDA right_col
-    CMP #LEVEL_COLUMNS
+    CMP lvl_cols
     BCS @done
     JSR build_column
     JSR upload_column
@@ -261,17 +263,17 @@ camera_follow:
     STA tmp1
 @not_negative:
     LDA tmp1
-    CMP #>MAX_CAM
+    CMP lvl_max_cam+1
     BCC @store
     BNE @clamp
     LDA tmp0
-    CMP #<MAX_CAM
+    CMP lvl_max_cam
     BCC @store
     BEQ @store
 @clamp:
-    LDA #<MAX_CAM
+    LDA lvl_max_cam
     STA tmp0
-    LDA #>MAX_CAM
+    LDA lvl_max_cam+1
     STA tmp1
 @store:
     LDA tmp0
@@ -298,7 +300,7 @@ stream_columns:
     CMP right_col
     BCC @left
     LDA right_col
-    CMP #LEVEL_COLUMNS
+    CMP lvl_cols
     BCS @left
     JSR build_column
     INC right_col
@@ -332,6 +334,15 @@ stream_columns:
 ; A = pixel y (0..255), probe_x = pixel x. Carry set when the metatile there
 ; is solid. Below the 15 rows counts as air (pits).
 solid_at:
+    JSR tile_at
+    TAX
+    LDA mt_solid,X
+    LSR A
+    RTS
+
+; A = pixel y, probe_x = pixel x: A = metatile id there (0 below the map).
+; Clobbers X, Y, tmp1 and ptr1.
+tile_at:
     CMP #240
     BCS @air
     LSR A
@@ -364,16 +375,36 @@ solid_at:
     ASL A
     ROL ptr1+1
     CLC
-    ADC #<level_data
+    ADC lvl_data
     STA ptr1
     LDA ptr1+1
-    ADC #>level_data
+    ADC lvl_data+1
     STA ptr1+1
     LDA (ptr1),Y
-    TAX
-    LDA mt_solid,X
-    LSR A
     RTS
 @air:
+    LDA #0
+    RTS
+
+; A = level (0-based): copies its level_table entry to lvl_*.
+load_level:
+    STA level
+    TAX
+    LDA #0
+@times:
+    DEX
+    BMI @copy
     CLC
+    ADC #LEVEL_ENTRY
+    JMP @times
+@copy:
+    TAX
+    LDY #0
+@byte:
+    LDA level_table,X
+    STA lvl_data,Y
+    INX
+    INY
+    CPY #LEVEL_ENTRY
+    BNE @byte
     RTS

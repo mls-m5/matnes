@@ -2,7 +2,7 @@
 ; window and enemy bullets.
 ; Copyright (c) Mattias Lasersköld. All rights reserved.
 ;
-; The level's spawn list (level1.inc: spawn_col/row/type) is scanned every
+; The level's spawn list (levels.inc, lvl_spawns) is scanned every
 ; frame. An entry spawns when its column is within one column of the screen,
 ; and an actor is culled 64 pixels outside it. A killed or culled entry waits
 ; until its column has left the window before it can spawn again; collected
@@ -18,6 +18,7 @@ ACT_BATTERY = 7
 ACT_LAMP = 8          ; Checkpoint.
 ACT_PUFF = 9          ; Explosion.
 ACT_PLAT = 10         ; Moving platform, 32x8, Bitt can ride it.
+ACT_BOOTS = 11        ; The magnet boots (level 2).
 FIRST_ITEM = ACT_BOLT ; Types below this are enemies (shootable, harmful).
 
 HOPPER_WAIT = 70        ; Frames on the ground between jumps.
@@ -28,36 +29,38 @@ FLYER_DIVE = 2
 TURRET_PERIOD = 110
 PUFF_FRAMES = 20
 
-; Per type 0..10: hit points, contact damage, score (digit, amount).
+; Per type 0..11: hit points, contact damage, score (digit, amount).
 type_hp:
-    .byte 0, 2, 3, 2, 4, 1, 0, 0, 0, 0, 0
+    .byte 0, 2, 3, 2, 4, 1, 0, 0, 0, 0, 0, 0
 type_damage:
-    .byte 0, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0
+    .byte 0, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0
 type_score_digit:
-    .byte 0, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0
+    .byte 0, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0, 0
 type_score_amount:
-    .byte 0, 1, 2, 3, 5, 1, 0, 0, 0, 0, 0   ; Hundreds; the rock 10.
+    .byte 0, 1, 2, 3, 5, 1, 0, 0, 0, 0, 0, 0 ; Hundreds; the rock 10.
 ; Hit boxes relative to the actor's top-left corner.
 type_box_x:
-    .byte 0, 2, 2, 2, 2, 2, 4, 4, 4, 0, 0
+    .byte 0, 2, 2, 2, 2, 2, 4, 4, 4, 0, 0, 4
 type_box_y:
-    .byte 0, 4, 4, 1, 1, 2, 4, 4, 0, 0, 0
+    .byte 0, 4, 4, 1, 1, 2, 4, 4, 0, 0, 0, 4
 type_box_w:
-    .byte 0, 12, 12, 12, 12, 12, 8, 8, 8, 0, 32
+    .byte 0, 12, 12, 12, 12, 12, 8, 8, 8, 0, 32, 8
 type_box_h:
-    .byte 0, 9, 11, 9, 13, 12, 8, 8, 16, 0, 8
+    .byte 0, 9, 11, 9, 13, 12, 8, 8, 16, 0, 8, 8
 
 spawn_update:
     JSR camera_column
     STA cam_col
     LDX #0
+    STX spawn_off
 @loop:
-    CPX #SPAWN_COUNT
+    CPX lvl_spawn_count
     BEQ @done
     LDA SPAWNF,X
     AND #SPAWN_GONE | SPAWN_ACTIVE
     BNE @next
-    LDA spawn_col,X   ; t = column + 1 - cam_col; window is t = 0..18.
+    LDY spawn_off     ; t = column + 1 - cam_col; window is t = 0..18.
+    LDA (lvl_spawns),Y
     CLC
     ADC #1
     SEC
@@ -78,17 +81,33 @@ spawn_update:
     LDA tmp4
     CMP #19
     BCS @next
-    STX tmp5
+    TXA
+    PHA
     JSR spawn_actor
-    LDX tmp5
+    PLA
+    TAX
 @next:
+    CLC
+    LDA spawn_off
+    ADC #3
+    STA spawn_off
     INX
     JMP @loop
 @done:
     RTS
 
-; X = spawn index. Takes the first free actor slot, if any.
+; X = spawn index, spawn_off its (column, row, kind) entry. Takes the first
+; free actor slot, if any.
 spawn_actor:
+    LDY spawn_off     ; Column into tmp6, row into tmp5, kind into tmp4.
+    LDA (lvl_spawns),Y
+    STA tmp6
+    INY
+    LDA (lvl_spawns),Y
+    STA tmp5
+    INY
+    LDA (lvl_spawns),Y
+    STA tmp4
     LDY #0
 @find:
     LDA ACT_TYPE,Y
@@ -102,11 +121,9 @@ spawn_actor:
     STA SPAWNF,X
     TXA
     STA ACT_SPAWN,Y
-    LDA spawn_type,X
+    LDA tmp4
     STA ACT_TYPE,Y
-    LDA spawn_col,X   ; x = column * 16.
-    STA tmp6
-    LDA #0
+    LDA #0            ; x = column * 16.
     STA tmp7
     ASL tmp6
     ROL tmp7
@@ -120,7 +137,7 @@ spawn_actor:
     STA ACT_XL,Y
     LDA tmp7
     STA ACT_XH,Y
-    LDA spawn_row,X
+    LDA tmp5
     ASL A
     ASL A
     ASL A
@@ -178,13 +195,27 @@ actors_update:
 actor_handlers:
     .word actor_idle - 1, crawler_update - 1, hopper_update - 1, flyer_update - 1
     .word turret_update - 1, rock_update - 1, actor_idle - 1, actor_idle - 1
-    .word lamp_update - 1, puff_update - 1, plat_update - 1
+    .word lamp_update - 1, puff_update - 1, plat_update - 1, actor_idle - 1
 
 actor_idle:
     RTS
 
 ; Removes actor X when it is more than 64 pixels outside the screen.
 actor_cull:
+    LDA ACT_TYPE,X    ; Platforms stay while within 512 pixels of the camera.
+    CMP #ACT_PLAT
+    BNE @near
+    SEC
+    LDA ACT_XL,X
+    SBC cam_lo
+    LDA ACT_XH,X
+    SBC cam_hi
+    CLC
+    ADC #2            ; High byte -2..1 -> 0..3.
+    CMP #4
+    BCS actor_remove
+    RTS
+@near:
     SEC
     LDA ACT_XL,X
     SBC cam_lo
@@ -225,8 +256,11 @@ actor_touch:
     LDA dead_timer
     BNE @done
     LDA ACT_TYPE,X
+    CMP #ACT_BOOTS
+    BEQ @touchable
     CMP #ACT_LAMP
     BCS @done
+@touchable:
     JSR player_box_a
     JSR actor_box_b
     JSR boxes_overlap
@@ -237,12 +271,16 @@ actor_touch:
     BEQ @bolt
     CPY #ACT_BATTERY
     BEQ @battery
+    CPY #ACT_BOOTS
+    BEQ @boots
     LDA type_damage,Y
     JMP hurt_player
 @bolt:
     JMP pick_bolt
 @battery:
     JMP pick_battery
+@boots:
+    JMP pick_boots
 @done:
     RTS
 
@@ -656,41 +694,65 @@ rock_update:
 @done:
     RTS
 
-; Moving platform: 1 pixel per frame, PLAT_RANGE pixels right, then back.
-; Carries Bitt when he stands on it.
-PLAT_RANGE = 64
+; Moving platform: sways PLAT_RANGE pixels right of its spawn point and back,
+; one pixel per frame. The offset comes from tick (frames since the level or
+; the last restart), not from when the platform spawned, so all platforms move
+; in step, the gaps between them stay the same and they are always where the
+; level design expects them. Carries Bitt when he stands on it. Home x is kept
+; in ACT_TIMER (low) and ACT_HP (high), which platforms do not use otherwise.
+PLAT_RANGE = 32
 plat_update:
     LDA ACT_STATE,X
     BNE @moving
-    LDA #1            ; First frame: start towards the right.
+    LDA #1            ; First frame: remember home.
     STA ACT_STATE,X
-    LDA #0
-    STA ACT_DIR,X
-@moving:
-    JSR plat_carries
-    PHP
-    LDX act_i
-    JSR actor_walk
-    INC ACT_TIMER,X
-    LDA ACT_TIMER,X
-    CMP #PLAT_RANGE
-    BNE @carry
-    LDA #0
+    LDA ACT_XL,X
     STA ACT_TIMER,X
-    LDA ACT_DIR,X
-    EOR #1
-    STA ACT_DIR,X
-    PLP               ; The step already taken still carries Bitt.
-    BCC @done
-    LDA ACT_DIR,X
-    EOR #1
-    JMP plat_push
-@carry:
-    PLP
-    BCC @done
-    LDA ACT_DIR,X
-    JMP plat_push
+    LDA ACT_XH,X
+    STA ACT_HP,X
+@moving:
+    JSR plat_carries  ; Before moving: is Bitt on it?
+    ROR tmp7          ; Bit 7 = carried.
+    LDX act_i
+    LDA tick          ; Offset = triangle wave of tick, 0..31..0 over 64.
+    AND #2 * PLAT_RANGE - 1
+    CMP #PLAT_RANGE
+    BCC @offset
+    EOR #2 * PLAT_RANGE - 1
+@offset:
+    CLC
+    ADC ACT_TIMER,X
+    STA tmp4
+    LDA ACT_HP,X
+    ADC #0
+    STA tmp5
+    SEC               ; dx = new x - old x (a small signed step).
+    LDA tmp4
+    SBC ACT_XL,X
+    STA tmp6
+    LDA tmp4
+    STA ACT_XL,X
+    LDA tmp5
+    STA ACT_XH,X
+    BIT tmp7
+    BPL @done
+    LDA tmp6          ; Carry Bitt by dx.
+    BMI @left
+    CLC
+    ADC px_lo
+    STA px_lo
+    LDA px_hi
+    ADC #0
+    STA px_hi
 @done:
+    RTS
+@left:
+    CLC
+    ADC px_lo
+    STA px_lo
+    LDA px_hi
+    ADC #$FF
+    STA px_hi
     RTS
 
 ; Carry set if Bitt stands on platform X (feet on its top, inside its width).
@@ -732,22 +794,6 @@ plat_overlaps:
     RTS
 @no:
     CLC
-    RTS
-
-; Moves Bitt one pixel: A = 0 right, 1 left.
-plat_push:
-    BNE @left
-    INC px_lo
-    BNE @done
-    INC px_hi
-@done:
-    RTS
-@left:
-    LDA px_lo
-    BNE @low
-    DEC px_hi
-@low:
-    DEC px_lo
     RTS
 
 ; For landing: carry set and A = top y if a platform is under Bitt's feet at
@@ -947,7 +993,7 @@ draw_actors:
 draw_handlers:
     .word actor_idle - 1, draw_crawler - 1, draw_hopper - 1, draw_flyer - 1
     .word draw_turret - 1, draw_rock - 1, draw_bolt - 1, draw_battery - 1
-    .word draw_lamp - 1, draw_puff - 1, draw_plat - 1
+    .word draw_lamp - 1, draw_puff - 1, draw_plat - 1, draw_boots - 1
 
 draw_crawler:
     LDA frame
@@ -1014,6 +1060,9 @@ draw_puff:
     STA spr_tile
     JMP put_block16
 
+draw_boots:
+    LDA #$39
+    BNE draw_item
 draw_bolt:
     LDA #$35
     BNE draw_item

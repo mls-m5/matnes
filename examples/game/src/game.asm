@@ -20,9 +20,8 @@ start_game:
     LDA #1
     STA state
     JSR new_game
-    JSR respawn
-    LDA #SONG_MINE
-    JSR music_play
+    LDA #0
+    JSR begin_level
     LDA #<event_play
     LDX #>event_play
     LDY demo_mode
@@ -32,17 +31,34 @@ start_game:
 @print:
     JMP dbg_print
 
+; From a level-clear screen: the next level, keeping score and lives.
+next_level:
+    LDA #1
+    STA state
+    LDA level
+    CLC
+    ADC #1
+    JSR begin_level
+    JMP event_level
+
 new_game:
     LDA #START_LIVES
     STA lives
     LDA #0
     STA bolts
-    STA check_x_hi
+    STA boots
     LDX #5
 @score:
     STA score,X
     DEX
     BPL @score
+    RTS
+
+; A = level: its map and spawns, Bitt at the start, the music.
+begin_level:
+    JSR load_level
+    LDA #0
+    STA check_x_hi
     LDX #0
 @spawns:
     STA SPAWNF,X
@@ -52,6 +68,25 @@ new_game:
     STA check_x_lo
     LDA #START_Y
     STA check_y
+    JSR respawn
+    LDA #SONG_MINE
+    JMP music_play
+
+; Bitt reached the level's exit (lvl_exit): the last level is won.
+check_exit:
+    LDA lvl_exit+1
+    ORA lvl_exit
+    BEQ @done
+    LDA dead_timer
+    BNE @done
+    LDA px_lo
+    CMP lvl_exit
+    LDA px_hi
+    SBC lvl_exit+1
+    BCC @done
+    JSR event_exit
+    JMP enter_level_end
+@done:
     RTS
 
 ; Full energy at the last checkpoint; enemies and bullets return to their
@@ -62,6 +97,7 @@ respawn:
     LDA #0
     STA tick
     STA paused
+    STA magnet
     STA BOSS_STATE
     STA invuln
     STA charge
@@ -130,6 +166,10 @@ game_update:
     JSR event_status
 @no_status:
     JSR player_update
+    JSR check_exit
+    LDA state
+    CMP #1
+    BNE @left_play    ; The level is over.
     JSR update_camera
     JSR gun_update
 @objects:
@@ -182,6 +222,14 @@ hurt_player:
     STA vy_lo
     LDA #>(65536 - KNOCK_JUMP)
     STA vy_hi
+    LDA magnet        ; Knocked off a magnet plate: just fall.
+    BEQ @push
+    LDA #0
+    STA magnet
+    STA vy_lo
+    STA vy_hi
+    JSR event_magnet
+@push:
     LDA facing        ; Pushed backwards, away from where Bitt looks.
     BNE @push_right
     LDA #<(65536 - KNOCK_SPEED)
@@ -287,6 +335,12 @@ pick_battery:
 @store:
     STA energy
     JMP event_pick_energy
+
+pick_boots:
+    JSR collect_actor
+    LDA #1
+    STA boots
+    JMP event_pick_boots
 
 ; Removes item act_i for the rest of the game.
 collect_actor:

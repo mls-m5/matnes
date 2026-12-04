@@ -22,7 +22,7 @@ sudo apt install g++-aarch64-linux-gnu qemu-user-static
 cmake -S . -B build/pi -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
   -DMATNES_BUILD_GUI=OFF -DMATNES_STATIC=ON
 cmake --build build/pi --parallel
-ctest --test-dir build/pi -j4        # runs in qemu on x86
+ctest --test-dir build/pi -j4        # runs in qemu on x86, no binfmt needed
 scp build/pi/matnes-check pi@raspberrypi.local:
 ```
 
