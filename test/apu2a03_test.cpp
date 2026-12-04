@@ -1,8 +1,10 @@
 #include "apu2a03.h"
 #include "assembler_rom.h"
+#include "diagnostics.h"
 #include "machine.h"
 #include "mls-unit-test/unittest.h"
 
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -358,6 +360,18 @@ irq:
         EXPECT_EQ(machine.peek(0x10).value(), 2);
         EXPECT_TRUE(!machine.apuClock().irqPending());
     }
+}
+
+TEST_CASE("TROM apu detects an APU without length counters or frame IRQ") {
+    std::ifstream source(MATNES_TROM_APU);
+    EXPECT_TRUE(static_cast<bool>(source));
+    // The counting test double answers $4015 with zero: check 2 must fail.
+    Machine stub(std::make_unique<Cartridge>(assembleNrom(source)), std::make_unique<PpuClockCounter>(),
+                 std::make_unique<ApuClockCounter>());
+    const auto result = diagnostics::runBlargg(stub, 1000000);
+    EXPECT_TRUE(result.outcome == diagnostics::Outcome::Fail);
+    EXPECT_EQ(result.message, std::string("Blargg status 2"));
+    EXPECT_TRUE(result.text.find("Failed") != std::string::npos);
 }
 
 TEST_SUIT_END

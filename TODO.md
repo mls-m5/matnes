@@ -1,6 +1,6 @@
 # TODO – matnes
 
-**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (USA, NTSC) i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
+**Mål:** Spela *Mr. Gimmick* (Skandinavien, PAL) och *Batman: Return of the Joker* (Europa, PAL) – bara de europeiska utgåvorna i respektive originalhastighet med bild, ljud och handkontroll på en Raspberry Pi Zero 2 W. Utvärdera ESP32-S3 när kärnan fungerar.
 
 **Implementeringsplan för Sol:** Följ [spelroadmapen](docs/sunsoft-roadmap.md) från A1. Varje etapp beskriver implementation, testfall och godkännandekrav.
 
@@ -33,7 +33,7 @@
 ## 4. Spela Batman och Gimmick!
 
 - [ ] Implementera [mapper 69 (Sunsoft FME-7)](https://www.nesdev.org/wiki/Sunsoft_FME-7): PRG/CHR-bankväxling, styrbar nametable-spegling och IRQ-räknare baserad på CPU-cykler. Testa bankväxling och IRQ separat.
-- [ ] Gör första banan i *Batman: Return of the Joker* (USA) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
+- [ ] Gör första banan i *Batman: Return of the Joker* (Europa) spelbar med korrekt bild, ljud och handkontroll. Använd en etablerad emulator som jämförelse vid avvikelser.
 - [ ] Implementera PAL-klockning för CPU/PPU/APU. Verifiera *Mr. Gimmick* mot den skandinaviska utgåvan med korrekt bild, ljud och spelfart (cirka 50 Hz); inget expansionsljud krävs.
 - [ ] För båda spelen: genomför slutspels-, replay- och prestandagrindarna G/H i spelroadmapen.
 - [ ] Valfritt därefter: lägg till [Sunsoft 5B-expansionsljud](https://www.nesdev.org/wiki/Sunsoft_5B_audio) för japanska *Gimmick!* (NTSC).
@@ -43,7 +43,7 @@
 Se [roadmap för bild och bildrytm](docs/rendering-roadmap.md) för ordningsföljd och hur varje steg verifieras.
 
 - [ ] Använd en gemensam OpenGL-renderare i C++ (WebGL 2 via Emscripten). Testa med ett rullande mönster som ritas rad för rad i en arbetsbuffert. Byt buffert vid emulerad vblank och visa bara kompletta bilder.
-- [ ] Standard: prioritera jämn bildrytm. Anpassa emuleringens fart marginellt till skärmens uppdateringstakt eller en heltalsdelare (t.ex. 60 NES-bilder/s vid 60 eller 120 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
+- [ ] Standard: lås bildtakten till skärmen utan jitter, en emulerad bild per skärmuppdatering (PAL-spel går då cirka 20 % snabbare på 60 Hz, exakt fart på 50/100 Hz). Behåll antal CPU-/PPU-cykler per emulerad bild och anpassa ljudutmatningen med omsampling.
 - [ ] Erbjud exakt NES-hastighet som alternativ. Om skärmens frekvens inte passar inom den tillåtna fartjusteringen, behåll NES-hastigheten i stället för att ändra spelfarten markant. Mät presentationsintervall och tappade bilder på både desktop och webb.
 
 ## Webbversion

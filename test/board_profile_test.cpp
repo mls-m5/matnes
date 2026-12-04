@@ -10,6 +10,7 @@ using namespace matnes;
 
 constexpr uint32_t batmanCrc = 0x03ec46afu;
 constexpr uint32_t gimmickCrc = 0xa713dd30u;
+constexpr uint32_t batmanEuropeCrc = 0xba327fd9u;
 
 std::array<uint32_t, 256> crcTable() {
     std::array<uint32_t, 256> table{};
@@ -88,6 +89,18 @@ TEST_CASE("Forced Batman hash selects FME-7 NTSC with 8 KiB work RAM") {
     cartridge.write(0x6123, 0x42);
     EXPECT_EQ(cartridge.peek(0x6123).value(), 0x42);
     EXPECT_EQ(cartridge.peek(0xe000).value(), 15); // Last 8 KiB PRG bank.
+}
+
+TEST_CASE("Forced European Batman hash selects FME-7 PAL with 8 KiB work RAM") {
+    auto rom = syntheticDump(128, 256, batmanEuropeCrc);
+    rom.header.flags7 = 0x48; // NES 2.0 like the real dump; the known hash decides.
+    const auto profile = selectBoardProfile(rom);
+    EXPECT_TRUE(profile.type == BoardType::Fme7);
+    EXPECT_TRUE(profile.region == Region::Pal);
+    EXPECT_EQ(profile.prgRamSize, 8192u);
+    EXPECT_TRUE(!profile.battery);
+    EXPECT_TRUE(profile.source == ProfileSource::KnownDump);
+    EXPECT_TRUE(contains(describeBoard(profile, rom), "Batman: Return of the Joker (Europe)"));
 }
 
 TEST_CASE("Forced Mr Gimmick hash selects FME-7 PAL without work RAM") {
