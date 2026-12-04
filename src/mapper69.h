@@ -32,6 +32,12 @@ public:
     bool write(uint16_t address, uint8_t value) override;
     std::optional<uint8_t> read(uint16_t address) override { return peek(address); }
     std::optional<uint8_t> peek(uint16_t address) const override;
+    bool mappingFollowsWrites() const override { return true; }
+    const uint8_t *chrWindow(uint16_t address) const override {
+        const auto offset = _chrOffset[(address >> 10) & 7u];
+        if (_chrIsRam) return _chrRam.data() + offset;
+        return reinterpret_cast<const uint8_t *>(_rom.charRomData.data()) + offset;
+    }
     std::optional<uint8_t> ppuRead(uint16_t address) override { return ppuPeek(address); }
     bool ppuWrite(uint16_t address, uint8_t value) override;
     std::optional<uint8_t> ppuPeek(uint16_t address) const override;

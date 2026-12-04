@@ -84,12 +84,34 @@ uint8_t NesPpu::peekVram(uint16_t address) const {
     return readPalette(address);
 }
 
+void NesPpu::refreshWindows() {
+    _windowGeneration = *_mapGeneration;
+    for (unsigned i = 0; i < 8; ++i) _chrWindows[i] = _cartridge->chrWindow(static_cast<uint16_t>(i * 0x400u));
+    for (unsigned i = 0; i < 4; ++i)
+        _nametableOffsets[i] = static_cast<uint16_t>(_cartridge->ciramPage(static_cast<uint16_t>(0x2000u + i * 0x400u)) * 0x400u);
+}
+
+void NesPpu::useCartridge(Cartridge &cartridge) {
+    _cartridge = &cartridge;
+    _chrWindows = {};
+    _mapGeneration = cartridge.mappingFollowsWrites() ? &cartridge.mapGeneration() : nullptr;
+    if (_mapGeneration) refreshWindows();
+}
+
 uint8_t NesPpu::readVram(uint16_t address) {
     address &= 0x3fffu;
     if (!_cartridge) throw std::logic_error("PPU has no cartridge attached");
-    // Every CHR fetch reaches the mapper: a bank switch mid-frame takes effect.
-    if (address < 0x2000) return _cartridge->ppuRead(address).value_or(0);
-    if (address < 0x3f00) return _ciram[ciramOffset(address)];
+    // A bank switch mid-frame takes effect on the next fetch: the windows
+    // are refreshed whenever the cartridge's mapping may have changed.
+    if (_mapGeneration && *_mapGeneration != _windowGeneration) refreshWindows();
+    if (address < 0x2000) {
+        if (const uint8_t *window = _chrWindows[address >> 10]) return window[address & 0x3ffu];
+        return _cartridge->ppuRead(address).value_or(0);
+    }
+    if (address < 0x3f00) {
+        if (_mapGeneration) return _ciram[_nametableOffsets[(address >> 10) & 3u] + (address & 0x3ffu)];
+        return _ciram[ciramOffset(address)];
+    }
     return readPalette(address);
 }
 
@@ -259,7 +281,7 @@ void NesPpu::fetchSprite(unsigned slot) {
 }
 
 void NesPpu::clockDot(Cartridge &cartridge) {
-    if (!_cartridge) _cartridge = &cartridge;
+    if (!_cartridge) useCartridge(cartridge);
     sync();
     stepDot();
 }
@@ -271,10 +293,18 @@ void NesPpu::stepDot() {
 }
 
 unsigned NesPpu::clockDots(Cartridge &cartridge, unsigned count) {
-    if (!_cartridge) _cartridge = &cartridge;
-    // Defer while every dot, pending ones included, stays on visible lines.
-    const uint32_t position = static_cast<uint32_t>(_scanline * dotsPerLine + _dot) + _pendingDots + count;
-    if (_scanline < visibleLines && position < static_cast<uint32_t>(visibleLines * dotsPerLine)) {
+    if (!_cartridge) useCartridge(cartridge);
+    // Defer dots while the NMI output cannot change: it is constant between
+    // these live points (register access, which can change it, syncs first):
+    // 241/1 sets the flag and publishes the picture, the output rises
+    // nmiDelayDots later, pre-render dot 1 clears it, and from pre-render
+    // dot 338 the odd-frame skip breaks the linear dot count.
+    const uint32_t next = static_cast<uint32_t>(_scanline * dotsPerLine + _dot); // Next dot to run.
+    const uint32_t end = next + _pendingDots + count;
+    const uint32_t vblankStart = static_cast<uint32_t>(vblankLine * dotsPerLine + 1);
+    const uint32_t preRender = static_cast<uint32_t>((_lines - 1) * dotsPerLine);
+    if (end <= vblankStart || (next >= vblankStart + nmiDelayDots + 1 && end <= preRender + 1) ||
+        (next >= preRender + 2 && end <= preRender + 338)) {
         _pendingDots += count;
         return nmiAsserted() ? (1u << count) - 1u : 0u;
     }
@@ -292,6 +322,20 @@ void NesPpu::catchUp() {
         if (_dot == 1 && _pendingDots >= 256 && _scanline < visibleLines && renderingEnabled()) {
             renderVisibleSpan();
             _pendingDots -= 256;
+        } else if (_dot == 257 && _pendingDots >= 84 && _scanline < visibleLines && renderingEnabled()) {
+            renderLineTail();
+            _pendingDots -= 84;
+        } else if ((_scanline > vblankLine && _scanline < _lines - 1) || (_scanline == vblankLine && _dot >= 2)) {
+            // Idle vblank dots up to the pre-render line: only counters move.
+            const uint32_t here = static_cast<uint32_t>(_scanline * dotsPerLine + _dot);
+            const uint32_t steps = std::min(_pendingDots, static_cast<uint32_t>((_lines - 1) * dotsPerLine) - here);
+            if (_status & statusVblank) _vblankAge += steps;
+            _dataReadCooldown = static_cast<uint8_t>(_dataReadCooldown > steps ? _dataReadCooldown - steps : 0);
+            _lineSpriteCount = 0; // Dot 321 of a non-rendering line (already 0 after line 240).
+            _extraLineCount = 0;
+            _scanline = static_cast<int>((here + steps) / dotsPerLine);
+            _dot = static_cast<int>((here + steps) % dotsPerLine);
+            _pendingDots -= steps;
         } else {
             stepDot();
             --_pendingDots;
@@ -320,6 +364,60 @@ void NesPpu::renderVisibleSpan() {
         outputPixel();
     }
     _dot = 257;
+}
+
+void NesPpu::transferLineSprites() {
+    _lineSprites = _nextSprites;
+    _lineSpriteCount = _pendingCount;
+    _extraLineCount = 0;
+    for (std::size_t i = 0; i < _extraPendingCount; ++i) {
+        const Pending &p = _extraPending[i];
+        const auto row = static_cast<unsigned>(_scanline - p.y);
+        const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
+        uint8_t low = peekVram(address), high = peekVram(static_cast<uint16_t>(address + 8u));
+        if (p.attributes & 0x40u) {
+            low = reverseBits(low);
+            high = reverseBits(high);
+        }
+        _extraLine[_extraLineCount++] = {p.x, p.attributes, low, high, false};
+    }
+}
+
+// Dots 257-340 of a visible line with rendering on, as renderDot() runs
+// them one by one; ends at dot 0 of the next line.
+void NesPpu::renderLineTail() {
+    const bool shiftBackground = (_mask & maskBackground) != 0;
+    const auto shift = [this] {
+        _patternLow = static_cast<uint16_t>(_patternLow << 1);
+        _patternHigh = static_cast<uint16_t>(_patternHigh << 1);
+        _attributeLow = static_cast<uint16_t>(_attributeLow << 1);
+        _attributeHigh = static_cast<uint16_t>(_attributeHigh << 1);
+    };
+    _dot = 257;
+    if (shiftBackground) shift();
+    loadShifters();
+    _scroll.v = copyHorizontal(_scroll.v, _scroll.t);
+    evaluateSprites();
+    _oamAddress = 0; // Held at 0 through dot 320.
+    for (unsigned slot = 0; slot < 8; ++slot) {
+        _dot = static_cast<int>(264 + 8 * slot);
+        fetchSprite(slot);
+    }
+    for (int dot = 321; dot <= 336; ++dot) {
+        _dot = dot;
+        if (dot >= 322 && shiftBackground) shift();
+        fetchBackground();
+        if (dot == 321) transferLineSprites();
+    }
+    _dot = 337;
+    if (shiftBackground) shift();
+    readVram(static_cast<uint16_t>(0x2000u | (_scroll.v & 0x0fffu))); // Dummy.
+    _dot = 339;
+    readVram(static_cast<uint16_t>(0x2000u | (_scroll.v & 0x0fffu)));
+    _dataReadCooldown = static_cast<uint8_t>(_dataReadCooldown > 84 ? _dataReadCooldown - 84 : 0);
+    if (_status & statusVblank) _vblankAge += 84;
+    _dot = 0;
+    ++_scanline; // A visible line is never the last one.
 }
 
 void NesPpu::loadShifters() {
@@ -386,22 +484,7 @@ void NesPpu::renderDot() {
             _oamAddress = 0;
             if ((_dot - 257) % 8 == 7) fetchSprite(static_cast<unsigned>(_dot - 257) / 8u);
         }
-        if (_dot == 321) {
-            _lineSprites = _nextSprites;
-            _lineSpriteCount = _pendingCount;
-            _extraLineCount = 0;
-            for (std::size_t i = 0; i < _extraPendingCount; ++i) {
-                const Pending &p = _extraPending[i];
-                const auto row = static_cast<unsigned>(_scanline - p.y);
-                const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
-                uint8_t low = peekVram(address), high = peekVram(static_cast<uint16_t>(address + 8u));
-                if (p.attributes & 0x40u) {
-                    low = reverseBits(low);
-                    high = reverseBits(high);
-                }
-                _extraLine[_extraLineCount++] = {p.x, p.attributes, low, high, false};
-            }
-        }
+        if (_dot == 321) transferLineSprites();
     } else if (_dot == 321) {
         _lineSpriteCount = 0; // Rendering off: nothing carried to the next line.
         _extraLineCount = 0;
