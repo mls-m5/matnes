@@ -242,3 +242,74 @@ ignorerade `build/external/`. De finns inte i Git eller CI.
 
 `test/ppu_render_test.cpp` har även tester för NMI-fördröjningen och
 undertryckningen.
+
+## C4: handkontroll och första vertikala testet
+
+### Handkontroller
+
+`StandardControllers` (`src/machine_devices.h`) är två standardpads med
+4021-skiftregister. Den är standard i `Machine`.
+
+- Hög strobe (`$4016` bit 0) laddar om registren hela tiden, så läsningar ger
+  aktuell A-knapp.
+- Övergången hög→låg låser knapparna.
+- Varje läsning av `$4016`/`$4017` skiftar ut A, B, Select, Start, Up, Down,
+  Left, Right och därefter ettor.
+- Bara D0 drivs av paden; D1..D4 är 0 och D5..D7 öppen buss (B2), så en typisk
+  läsning ger `$40`/`$41`.
+- `peek` skiftar aldrig.
+
+Frontender och replay sätter **bara** en knappmask per port:
+`Machine::setButtons(port, mask)` med `button::a … button::right`
+(`IControllerPorts::setButtons`). Knapparna i SDL och webben, och
+nollställning vid tappat fokus, kopplas in i D1 när frontenderna kör `Machine`.
+
+### `matnes-check frames --hold`
+
+`--hold F1-F2:a,b,select,start,up,down,left,right` håller knapparna på
+handkontroll 1 medan bild F1..F2 emuleras (1-baserat räknat i publicerade
+bilder). Flaggan kan upprepas. `--hold2` gäller handkontroll 2. Exempel: Batman
+(Europa) i 60 Hz-läge når första banan med
+`--region ntsc --hold 320-330:start --hold 450-460:start` vid bild 700.
+
+`--region` utan `--board` skriver nu bara över maskinens klocka och behåller
+den upptäckta kortprofilen (känd dump, bankantal, RAM). Detta är standardläget
+60 Hz för de europeiska utgåvorna.
+
+### TROM `controller` och replay
+
+`examples/tests/controller.asm` (CC0) är en NROM-128 med CHR-RAM:
+
+- Reset laddar upp tiles och en liten font till CHR-RAM, skriver
+  "CONTROLLER" och etiketterna `A B SL ST U D L R` för P1 och P2, och sätter
+  palett och OAM.
+- NMI räknar bilder (`$12`), gör OAM-DMA, ritar en ruta per knapp (grön
+  `$2A` = nedtryckt, grå ram `$10` = släppt) och läser båda handkontrollerna
+  (`$10`/`$11`, med A i bit 7).
+- B på handkontroll 1 flyttar spriten (`$13`, start 120) en pixel per bild.
+- Självtest enligt Blarggs RAM-protokoll: efter 8 knappar ska båda portarna
+  läsa 1. CTest `trom_controller` bygger ROM:en med `matnes-asm` och kör
+  den i NTSC och PAL.
+
+`test/controller_test.cpp` spelar upp en förinspelad sekvens: B under bild
+11–40, sedan A+Up på P1 och Start+Right på P2 under bild 50–60. Efter 60
+bilder kontrolleras RAM (`$88`, `$11`, sprite-X 150) och utvalda pixlar:
+spriten `$27`, och P1 A/Up samt P2 Start/Right gröna medan övriga är grå.
+Kontrollen görs i både NTSC och PAL. Samma test kompilerat med Emscripten
+ger identiskt resultat i Node, utan GPU:
+
+```sh
+em++ -std=c++20 -O2 -fexceptions -sENVIRONMENT=node -sEXIT_RUNTIME=1 -Isrc -Itest \
+  -DMATNES_TROM_CONTROLLER='"/controller.asm"' \
+  --embed-file examples/tests/controller.asm@/controller.asm \
+  test/controller_test.cpp test/mls-unit-test/test_main.cpp <matnes_core-källor> -o controller-test.cjs
+node controller-test.cjs   # Failed: 0 Passed: 5
+```
+
+### Palett
+
+Den genererade NTSC-paletten hade nyansfasen 120° fel, så rött blev grönt.
+Den avkodas nu med burst-förskjutningen 3,9 faser (samma som Bisqwits
+generator). `ppu_render_test` kontrollerar dominerande kanal för
+referensfärgerna `$16`/`$27` (röd/orange), `$1A`/`$2A` (grön) och `$01`/`$21`
+(blå), samt svart, vitt och grått.
