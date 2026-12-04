@@ -134,3 +134,16 @@ execute_process(COMMAND "${MATNES}" "${WORK}/native-fme7.nes" --exit-after 30
 if(NOT status EQUAL 0 OR NOT err MATCHES "board fme7 pal \\(chosen for this game\\)")
     message(FATAL_ERROR "the chosen board was not remembered: ${status}: ${out}${err}")
 endif()
+# A 30 Hz display (MATNES_SIMULATE_HZ paces the loop like one): two pictures
+# per refresh, so 60 pictures take about 30 presentations, not 60.
+set(ENV{MATNES_SIMULATE_HZ} 30)
+execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --region 60hz --exit-after 60
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+unset(ENV{MATNES_SIMULATE_HZ})
+if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=60 " OR NOT err MATCHES "presentations ([0-9]+) new")
+    message(FATAL_ERROR "simulated 30 Hz run failed: ${status}: ${out}${err}")
+endif()
+string(REGEX MATCH "presentations ([0-9]+) new" match "${err}")
+if(CMAKE_MATCH_1 GREATER 36)
+    message(FATAL_ERROR "30 Hz display: ${CMAKE_MATCH_1} presentations for 60 pictures (expected about 30)")
+endif()

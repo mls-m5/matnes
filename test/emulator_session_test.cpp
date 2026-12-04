@@ -74,7 +74,7 @@ TEST_CASE("A late callback or hidden tab never causes a catch-up storm") {
     FramePacer pacer(60.0);
     EXPECT_EQ(pacer.picturesFor(0.0), 1);
     EXPECT_EQ(pacer.picturesFor(1.0 / 60), 1);
-    EXPECT_EQ(pacer.picturesFor(5.0), FramePacer::maxPerCallback); // Five seconds hidden.
+    EXPECT_EQ(pacer.picturesFor(5.0), 1); // Five seconds hidden: counted as one refresh.
     EXPECT_EQ(pacer.picturesFor(5.0 + 1.0 / 60), 1);
     pacer.reset();
     EXPECT_EQ(pacer.picturesFor(100.0), 1); // Resume after pause: fresh start.

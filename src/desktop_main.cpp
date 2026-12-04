@@ -3,6 +3,7 @@
 #include "frontend_menu.h"
 #include "input_config.h"
 #include "battery_saver.h"
+#include "display_modes.h"
 #include "launcher.h"
 #include "rom_file.h"
 #include "matnes_version.h"
@@ -166,6 +167,8 @@ struct Options {
     std::vector<std::string> romDirectories;  // --console DIR...: where to look for ROMs.
     std::optional<std::string> play;          // Recording (.mnr) to play from the start.
     std::optional<matnes::BoardType> board;   // --board fme7|5b for an unknown mapper 69 dump.
+    std::optional<std::string> displayMode;   // --display-mode auto|desktop|WxH@Hz (saved).
+    std::optional<std::string> blend;         // --blend auto|on|off (saved).
 };
 
 Options parse(int argc, char **argv) {
@@ -193,6 +196,16 @@ Options parse(int argc, char **argv) {
             const std::string_view value(argv[++i]);
             if (value != "on" && value != "off") throw std::invalid_argument("--sprite-limit must be on or off");
             options.spriteLimit = value == "on";
+        } else if (arg == "--display-mode" && i + 1 < argc) {
+            const std::string value(argv[++i]);
+            if (value != "auto" && value != "desktop" && !matnes::display::parse(value)) {
+                throw std::invalid_argument("--display-mode must be auto, desktop or WIDTHxHEIGHT@HZ, e.g. 1920x1080@60");
+            }
+            options.displayMode = value;
+        } else if (arg == "--blend" && i + 1 < argc) {
+            const std::string value(argv[++i]);
+            if (value != "auto" && value != "on" && value != "off") throw std::invalid_argument("--blend must be auto, on or off");
+            options.blend = value;
         } else if (arg == "--launcher-snapshot" && i + 1 < argc) {
             options.launcherSnapshot = std::string(argv[++i]);
         } else if (arg == "--menu-snapshot" && i + 1 < argc) {
@@ -210,7 +223,7 @@ Options parse(int argc, char **argv) {
             options.rom = std::string(arg);
         } else {
             throw std::invalid_argument("usage: matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--board fme7|5b] [--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
+                                        "[--board fme7|5b] [--display-mode auto|desktop|WxH@Hz] [--blend auto|on|off] [--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
                                         "[--screen-snapshot OUT.ppm]");
         }
     }
@@ -417,6 +430,8 @@ struct DisplaySettings {
     bool integerScale = true;
     int runAhead = 0;
     bool lowLatencyAudio = false;
+    std::string displayMode = "auto"; // Fullscreen mode: auto, desktop or WxH@Hz (this computer).
+    std::string blend = "auto";       // auto, on, off.
 };
 DisplaySettings loadDisplaySettings() {
     DisplaySettings settings;
@@ -426,13 +441,18 @@ DisplaySettings loadDisplaySettings() {
         if (key == "scale") settings.integerScale = value != "fill";
         if (key == "run-ahead") settings.runAhead = std::clamp(std::atoi(value.c_str()), 0, 2);
         if (key == "audio") settings.lowLatencyAudio = value == "low";
+        if (key == "display-mode" && (value == "auto" || value == "desktop" || matnes::display::parse(value))) {
+            settings.displayMode = value;
+        }
+        if (key == "blend" && (value == "auto" || value == "on" || value == "off")) settings.blend = value;
     }
     return settings;
 }
 void saveDisplaySettings(const DisplaySettings &settings) {
     saveText("display.txt", std::string("scale ") + (settings.integerScale ? "integer" : "fill") + "\nrun-ahead " +
                                 std::to_string(settings.runAhead) + "\naudio " +
-                                (settings.lowLatencyAudio ? "low" : "normal") + "\n");
+                                (settings.lowLatencyAudio ? "low" : "normal") + "\ndisplay-mode " + settings.displayMode +
+                                "\nblend " + settings.blend + "\n");
 }
 std::map<std::string, std::string> readChoices() {
     std::map<std::string, std::string> choices;
@@ -637,6 +657,15 @@ int run(const Options &options) {
     if (!context) throw std::runtime_error(std::string("No OpenGL ES 2.0 context: ") + SDL_GetError());
     std::fprintf(stderr, "matnes: %s\n", matnes::ScreenRenderer::contextDescription().c_str());
     SDL_GL_SetSwapInterval(1); // Present once per display refresh; the pacer follows it.
+    {
+        // What the picture goes out on (diagnosing slow presentation on a TV).
+        SDL_DisplayMode current{};
+        const int index = SDL_GetWindowDisplayIndex(window.get());
+        if (index >= 0 && SDL_GetCurrentDisplayMode(index, &current) == 0) {
+            std::fprintf(stderr, "matnes: display %dx%d@%d Hz (%s), swap interval %d\n", current.w, current.h,
+                         current.refresh_rate, SDL_GetCurrentVideoDriver(), SDL_GL_GetSwapInterval());
+        }
+    }
 
     matnes::ScreenTestPattern pattern;
     auto renderer = std::make_unique<matnes::ScreenRenderer>(session.frames() ? *session.frames() : pattern.frames());
@@ -651,13 +680,23 @@ int run(const Options &options) {
         display.runAhead = *options.runAhead;
         saveDisplaySettings(display);
     }
+    if (options.displayMode || options.blend) {
+        if (options.displayMode) display.displayMode = *options.displayMode;
+        if (options.blend) display.blend = *options.blend;
+        saveDisplaySettings(display);
+    }
+    const auto blendMode = [](const std::string &value) {
+        return value == "on" ? matnes::BlendMode::On : value == "off" ? matnes::BlendMode::Off : matnes::BlendMode::Auto;
+    };
+    session.setBlend(blendMode(display.blend));
     bool integerScale = display.integerScale;
     session.setRunAhead(display.runAhead);
     renderer->setIntegerScale(integerScale);
     menuRenderer->setIntegerScale(integerScale);
     std::string menuMessage;
     bool menuChord = false;
-    // H: warn when the emulation cannot keep up (e.g. a Debug build).
+    // H: warn when the game does not run at full speed: the emulation is too
+    // slow, or the display/presentation is (see the 1 s check below).
     std::string slowWarning;
     int slowSeconds = 0;
     double lastSlowReport = -100;
@@ -674,8 +713,21 @@ int run(const Options &options) {
     double lastDebug = 0;
     bool debugDirty = false;
     struct {
-        matnes::StageTiming emulate, draw, swap;
+        matnes::StageTiming emulate, draw, swap, finish;
     } timing;
+    // LAT: glFinish after the swap keeps at most one picture queued. On a slow
+    // GL stack it can cost more than a refresh, so it is turned off when it
+    // does (MATNES_GL_FINISH=1 keeps it, =0 never uses it).
+    const char *finishEnv = std::getenv("MATNES_GL_FINISH");
+    const bool finishForced = finishEnv && (std::string(finishEnv) == "0" || std::string(finishEnv) == "1");
+    bool glFinishOn = !finishEnv || std::string(finishEnv) != "0";
+    double windowSwapMs = 0, windowFinishMs = 0;
+    int windowRefreshes = 0;
+    // Test aid: MATNES_SIMULATE_HZ=30 paces the loop like a display at that
+    // rate (offscreen SDL has no vsync), to check slow-display handling.
+    const char *simulateEnv = std::getenv("MATNES_SIMULATE_HZ");
+    const double simulateHz = simulateEnv ? std::atof(simulateEnv) : 0.0;
+    double nextSimulatedRefresh = 0;
     matnes::PresentationLog log;
     double lastSwap = 0, lastInfo = seconds(), displayInterval = 1.0 / 60;
     uint64_t infoPictures = 0;
@@ -688,6 +740,7 @@ int run(const Options &options) {
         line("emulate", timing.emulate);
         line("draw", timing.draw);
         line("swap", timing.swap);
+        if (timing.finish.count()) line("glFinish", timing.finish);
         const auto &p = log.stats();
         std::fprintf(stderr, "matnes: presentations %llu new %llu repeated %llu skipped %llu display ~%.2f Hz\n",
                      static_cast<unsigned long long>(p.presentations), static_cast<unsigned long long>(p.newPictures),
@@ -781,10 +834,59 @@ int run(const Options &options) {
             setTitle(std::string("mode ") + modeName(mode) + " (restarted, saved)");
         }
     };
+    // Fullscreen display modes: SDL's list for the window's display, the
+    // desktop mode, and what the saved choice means right now.
+    const auto availableModes = [&] {
+        std::vector<matnes::display::Mode> modes;
+        const int index = std::max(0, SDL_GetWindowDisplayIndex(window.get()));
+        for (int i = 0; i < SDL_GetNumDisplayModes(index); ++i) {
+            SDL_DisplayMode mode{};
+            if (SDL_GetDisplayMode(index, i, &mode) == 0) modes.push_back({mode.w, mode.h, mode.refresh_rate});
+        }
+        return modes;
+    };
+    const auto desktopMode = [&] {
+        SDL_DisplayMode mode{};
+        SDL_GetDesktopDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(window.get())), &mode);
+        return matnes::display::Mode{mode.w, mode.h, mode.refresh_rate};
+    };
+    // nullopt = keep the desktop mode (borderless fullscreen, no mode switch).
+    const auto chosenMode = [&]() -> std::optional<matnes::display::Mode> {
+        if (display.displayMode == "desktop") return std::nullopt;
+        if (display.displayMode == "auto") return matnes::display::autoMode(availableModes(), desktopMode());
+        return matnes::display::parse(display.displayMode);
+    };
+    const auto displayModeLabel = [&] {
+        const auto mode = chosenMode();
+        const std::string shown = matnes::display::name(mode ? *mode : desktopMode());
+        return display.displayMode == shown ? shown : display.displayMode + " (" + shown + ")";
+    };
+    const auto applyFullscreen = [&] {
+        const auto mode = fullscreen ? chosenMode() : std::nullopt;
+        if (fullscreen && mode) {
+            SDL_DisplayMode wanted{0, mode->width, mode->height, mode->refresh, nullptr}, closest{};
+            const int index = std::max(0, SDL_GetWindowDisplayIndex(window.get()));
+            if (SDL_GetClosestDisplayMode(index, &wanted, &closest) && SDL_SetWindowDisplayMode(window.get(), &closest) == 0 &&
+                SDL_SetWindowFullscreen(window.get(), SDL_WINDOW_FULLSCREEN) == 0) {
+                std::fprintf(stderr, "matnes: fullscreen %dx%d@%d Hz (%s)\n", closest.w, closest.h, closest.refresh_rate,
+                             display.displayMode.c_str());
+            } else {
+                std::fprintf(stderr, "matnes: display mode %s not available (%s); using the desktop mode\n",
+                             matnes::display::name(*mode).c_str(), SDL_GetError());
+                SDL_SetWindowFullscreen(window.get(), SDL_WINDOW_FULLSCREEN_DESKTOP);
+            }
+        } else {
+            SDL_SetWindowFullscreen(window.get(), fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        }
+        SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+    };
     const auto toggleFullscreen = [&] {
         fullscreen = !fullscreen;
-        SDL_SetWindowFullscreen(window.get(), fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-        SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+        applyFullscreen();
+    };
+    const auto blendLabel = [&] {
+        if (display.blend != "auto") return display.blend;
+        return std::string(session.loaded() && session.blendPictures() ? "auto (on)" : "auto (off)");
     };
     const auto toggleSpriteLimit = [&] {
         session.setSpriteLimit(!session.spriteLimit());
@@ -826,6 +928,8 @@ int run(const Options &options) {
         status.slotUsed = session.hasSlot(slot) || (!romPath.empty() && std::filesystem::exists(slotPath(slot)));
         status.fullscreen = fullscreen;
         status.integerScale = integerScale;
+        status.displayMode = displayModeLabel();
+        status.blend = blendLabel();
         status.spriteLimit = session.spriteLimit();
         status.runAhead = session.runAhead();
         status.lowLatencyAudio = display.lowLatencyAudio;
@@ -850,6 +954,28 @@ int run(const Options &options) {
         case K::CycleMode: cycleMode(); session.setPaused(true); break;
         case K::ToggleFullscreen: toggleFullscreen(); break;
         case K::ToggleScale: toggleScale(); break;
+        case K::CycleDisplayMode: {
+            const auto list = matnes::display::choices(availableModes());
+            const auto at = std::find(list.begin(), list.end(), display.displayMode);
+            const auto index = at == list.end() ? 0 : static_cast<long>(at - list.begin());
+            const auto size = static_cast<long>(list.size());
+            display.displayMode = list[static_cast<std::size_t>(((index + command.step) % size + size) % size)];
+            saveDisplaySettings(display);
+            if (fullscreen) applyFullscreen();
+            std::string text = "DISPLAY " + displayModeLabel();
+            for (char &c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            menuMessage = text;
+            break;
+        }
+        case K::CycleBlend: {
+            static const char *order[] = {"auto", "on", "off"};
+            int index = display.blend == "on" ? 1 : display.blend == "off" ? 2 : 0;
+            index = ((index + command.step) % 3 + 3) % 3;
+            display.blend = order[index];
+            session.setBlend(blendMode(display.blend));
+            saveDisplaySettings(display);
+            break;
+        }
         case K::ToggleSpriteLimit: toggleSpriteLimit(); break;
         case K::CycleRunAhead:
             display.runAhead = (display.runAhead + 1) % 3;
@@ -1311,18 +1437,29 @@ int run(const Options &options) {
             menuFrames.publish();
             menuRenderer->draw(width, height);
         } else {
+            // Slow display (2+ pictures per refresh): mix the last two, so flicker stays visible.
+            renderer->setBlend(session.loaded() && session.blendPictures());
             renderer->draw(width, height); // Uploads the texture only for a new picture.
         }
         const double swapStart = seconds();
         timing.draw.add((swapStart - drawStart) * 1000);
         SDL_GL_SwapWindow(window.get()); // Present; blocks until the next refresh with vsync.
-        matnes::ScreenRenderer::finish();  // LAT: at most one picture queued in the driver.
+        if (simulateHz > 0) {
+            nextSimulatedRefresh = std::max(nextSimulatedRefresh + 1.0 / simulateHz, seconds());
+            while (seconds() < nextSimulatedRefresh) SDL_Delay(1);
+        }
+        const double finishStart = seconds();
+        if (glFinishOn) matnes::ScreenRenderer::finish(); // LAT: at most one picture queued in the driver.
         const double swapEnd = seconds();
+        windowSwapMs += (finishStart - swapStart) * 1000;
+        windowFinishMs += (swapEnd - finishStart) * 1000;
+        ++windowRefreshes;
+        if (glFinishOn) timing.finish.add((swapEnd - finishStart) * 1000);
         if (inputPolled > 0 && !menu.open()) {
             const double ms = (swapEnd - inputPolled) * 1000;
             latencyMs = latencyMs == 0 ? ms : latencyMs + 0.05 * (ms - latencyMs);
         }
-        timing.swap.add((swapEnd - swapStart) * 1000);
+        timing.swap.add((finishStart - swapStart) * 1000);
         if (lastSwap > 0) {
             const double interval = swapEnd - lastSwap;
             if (interval > 0.002 && interval < 0.1) displayInterval += 0.05 * (interval - displayInterval);
@@ -1332,43 +1469,81 @@ int run(const Options &options) {
         report(battery.tick(swapEnd)); // Only writes when the game changed its RAM.
         if (swapEnd - lastInfo >= 1.0 && session.loaded()) {
             // Speed factor: new pictures per second against the machine's own rate.
-            const double rate = static_cast<double>(log.stats().newPictures - infoPictures) / (swapEnd - lastInfo);
-            const uint64_t pictures = log.stats().newPictures - infoPictures;
+            // Emulated pictures: shown ones plus those in between (several per
+            // refresh on a slow display, blended or not shown).
+            const uint64_t emulatedTotal = log.stats().newPictures + log.stats().skipped;
+            const double rate = static_cast<double>(emulatedTotal - infoPictures) / (swapEnd - lastInfo);
+            const uint64_t pictures = emulatedTotal - infoPictures;
             const bool running = !session.paused() && !menu.open() && !rewinding && pictures > 0;
             const double msPerPicture = pictures > 0 ? windowEmulateMs / static_cast<double>(pictures) : 0;
             // Target: the machine's own rate, or for PAL locked the display's
             // nominal refresh (the measured interval would follow the slowness).
+            SDL_DisplayMode current{};
+            const int displayIndex = SDL_GetWindowDisplayIndex(window.get());
+            const double nominalHz = displayIndex >= 0 && SDL_GetCurrentDisplayMode(displayIndex, &current) == 0 &&
+                                             current.refresh_rate > 0
+                                         ? current.refresh_rate
+                                         : 60.0;
             double target = matnes::picturesPerSecond(session.machine()->timing());
             if (session.mode() == matnes::RegionMode::PalLocked) {
-                SDL_DisplayMode display{};
-                const int index = SDL_GetWindowDisplayIndex(window.get());
-                const double refresh = index >= 0 && SDL_GetCurrentDisplayMode(index, &display) == 0 &&
-                                               display.refresh_rate > 0
-                                           ? display.refresh_rate
-                                           : 60.0;
-                target = refresh > 75.0 ? refresh / 2 : refresh;
+                target = nominalHz * matnes::FramePacer::lockedPicturesPerRefresh(nominalHz);
             }
-            const bool slowNow = rate / target < 0.98 || msPerPicture > 0.98 * 1000.0 / target;
+            const double measuredHz = 1.0 / displayInterval;
+            const double presentMs = windowRefreshes ? (windowSwapMs + windowFinishMs) / windowRefreshes : 0;
+            const double budgetMs = 1000.0 / target;
+            // Two different problems: the emulation itself is too slow (over its
+            // budget per picture), or the pictures do not reach the display in
+            // time (a 30 Hz mode, or slow presentation by the GL stack).
+            const bool emulationSlow = msPerPicture > 0.9 * budgetMs;
+            const bool slowNow = rate / target < 0.98 || emulationSlow;
             slowSeconds = running && slowNow ? slowSeconds + 1 : (running ? 0 : slowSeconds);
             if (slowSeconds >= 2) {
-                char text[96];
-                std::snprintf(text, sizeof text, "Emulation cannot keep up (Debug build?) %.1f ms per picture",
-                              msPerPicture);
+                char text[120];
+                if (emulationSlow) {
+                    std::snprintf(text, sizeof text, "Emulation too slow: %.1f ms per picture, budget %.1f ms%s",
+                                  msPerPicture, budgetMs,
+                                  std::string_view(matnes::buildType) == "Debug" ? " (Debug build)" : "");
+                } else if (measuredHz < matnes::FramePacer::slowDisplayHz) {
+                    std::snprintf(text, sizeof text, "Display gives %.0f Hz; set it to 60 Hz (1080p60)", measuredHz);
+                } else {
+                    std::snprintf(text, sizeof text, "Presenting takes %.1f ms per refresh at %.0f Hz", presentMs,
+                                  measuredHz);
+                }
                 slowWarning = text;
                 if (swapEnd - lastSlowReport > 10) {
-                    std::fprintf(stderr, "matnes: %s, speed %.3f, build %s\n", slowWarning.c_str(), rate / target,
-                                 matnes::buildType);
+                    std::fprintf(stderr,
+                                 "matnes: %s (speed %.3f, emulation %.1f ms/picture, present %.1f ms, display %.1f Hz "
+                                 "measured / %.0f Hz mode, glFinish %s, build %s)\n",
+                                 slowWarning.c_str(), rate / target, msPerPicture, presentMs, measuredHz, nominalHz,
+                                 glFinishOn ? "on" : "off", matnes::buildType);
                     lastSlowReport = swapEnd;
                 }
             } else if (slowSeconds == 0) {
                 slowWarning.clear();
             }
+            // glFinish that makes presenting miss refreshes is not worth its latency gain.
+            if (!finishForced && glFinishOn && windowRefreshes > 20 && windowFinishMs / windowRefreshes > 2.0 &&
+                presentMs > 1.1 * 1000.0 / nominalHz) {
+                glFinishOn = false;
+                std::fprintf(stderr,
+                             "matnes: glFinish after the swap costs %.1f ms per refresh (present %.1f ms at %.0f Hz); "
+                             "turned off (MATNES_GL_FINISH=1 keeps it)\n",
+                             windowFinishMs / windowRefreshes, presentMs, nominalHz);
+            }
+            windowSwapMs = windowFinishMs = 0;
+            windowRefreshes = 0;
             windowEmulateMs = 0;
             windowPictures = pictures;
+            const double perRefresh = session.pacer().picturesPerRefresh();
+            char display[64] = "";
+            if (perRefresh >= 1.5) {
+                std::snprintf(display, sizeof display, ": %.0f pictures per refresh%s", perRefresh,
+                              session.blendPictures() ? ", blended" : "");
+            }
             info = std::string(session.region() == matnes::Region::Pal ? "PAL" : "NTSC") + " machine " +
-                   modeName(mode) + " | display " + std::to_string(1.0 / displayInterval).substr(0, 5) +
-                   " Hz | speed " + std::to_string(rate / session.picturesPerSecond()).substr(0, 5);
-            infoPictures = log.stats().newPictures;
+                   modeName(mode) + " | display " + std::to_string(measuredHz).substr(0, 5) + " Hz" + display +
+                   " | speed " + std::to_string(rate / session.picturesPerSecond()).substr(0, 5);
+            infoPictures = emulatedTotal;
             lastInfo = swapEnd;
             setTitle("");
         }

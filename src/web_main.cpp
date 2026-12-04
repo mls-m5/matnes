@@ -76,6 +76,8 @@ const char *draw() {
             rendererGeneration = generation;
         }
         renderer->setIntegerScale(integerScale);
+        // Slow display (2+ pictures per refresh, e.g. a 30 Hz TV): mix the last two.
+        renderer->setBlend(session.loaded() && session.blendPictures());
         renderer->draw(screenWidth, screenHeight);
         return nullptr;
     } catch (const std::exception &e) {
@@ -255,6 +257,14 @@ EMSCRIPTEN_KEEPALIVE double matnes_rom_crc(const char *data, unsigned size) {
 // Battery saves (docs/save-ram.md): the page keeps the bytes in IndexedDB keyed
 // by the PRG+CHR CRC, loads them right after matnes_load*, and writes them back
 // when matnes_battery_dirty() says the game changed its RAM.
+// Slow displays: pictures per refresh (pacer) and the blend setting
+// (0 auto, 1 off, 2 on; see BlendMode).
+EMSCRIPTEN_KEEPALIVE double matnes_pictures_per_refresh() { return session.pacer().picturesPerRefresh(); }
+EMSCRIPTEN_KEEPALIVE int matnes_blending() { return session.loaded() && session.blendPictures() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE void matnes_set_blend(int mode) {
+    session.setBlend(mode == 2 ? matnes::BlendMode::On : mode == 1 ? matnes::BlendMode::Off : matnes::BlendMode::Auto);
+}
+
 EMSCRIPTEN_KEEPALIVE int matnes_has_battery() { return session.hasBatteryRam() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int matnes_battery_dirty() { return session.batteryRamDirty() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE const uint8_t *matnes_battery_ram() { return session.batteryRam().data(); }

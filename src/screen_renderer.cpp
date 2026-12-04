@@ -26,8 +26,10 @@ constexpr auto fragmentSource = R"(#version 100
 precision mediump float;
 varying vec2 uv;
 uniform sampler2D screenTexture;
+uniform sampler2D previousTexture;
+uniform float blend; // 0: newest picture only; 0.5: the last two mixed (slow displays).
 void main() {
-    gl_FragColor = texture2D(screenTexture, uv);
+    gl_FragColor = mix(texture2D(screenTexture, uv), texture2D(previousTexture, uv), blend);
 }
 )";
 
@@ -84,20 +86,28 @@ ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
     glGenBuffers(1, &_vertices);
     glBindBuffer(GL_ARRAY_BUFFER, _vertices);
     glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STATIC_DRAW);
-    glGenTextures(1, &_texture);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, _texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    // ES 2.0 has no immutable storage: allocate once, upload with SubImage.
-    // A 256x240 texture is fine without mipmaps and with CLAMP_TO_EDGE.
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    const GLuint units[2] = {GL_TEXTURE0, GL_TEXTURE1};
+    unsigned *textures[2] = {&_texture, &_previousTexture};
+    for (int i = 0; i < 2; ++i) {
+        glGenTextures(1, textures[i]);
+        glActiveTexture(units[i]);
+        glBindTexture(GL_TEXTURE_2D, *textures[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        // ES 2.0 has no immutable storage: allocate once, upload with SubImage.
+        // A 256x240 texture is fine without mipmaps and with CLAMP_TO_EDGE.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
+    glActiveTexture(GL_TEXTURE0);
     glUseProgram(_program);
     glUniform1i(glGetUniformLocation(_program, "screenTexture"), 0);
+    glUniform1i(glGetUniformLocation(_program, "previousTexture"), 1);
+    _blendLocation = glGetUniformLocation(_program, "blend");
     if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &_previousTexture);
         glDeleteTextures(1, &_texture);
         glDeleteBuffers(1, &_vertices);
         glDeleteProgram(_program);
@@ -106,6 +116,7 @@ ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
 }
 
 ScreenRenderer::~ScreenRenderer() {
+    glDeleteTextures(1, &_previousTexture);
     glDeleteTextures(1, &_texture);
     glDeleteBuffers(1, &_vertices);
     glDeleteProgram(_program);
@@ -129,16 +140,25 @@ void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     glBindBuffer(GL_ARRAY_BUFFER, _vertices);
     glEnableVertexAttribArray(cornerAttribute);
     glVertexAttribPointer(cornerAttribute, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, _texture);
     const auto number = _frames.number();
     if (number == 0) return;
+    // The previous picture only while blending, once per new picture.
+    const bool blend = _blend && number > 1;
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, _previousTexture);
+    if (blend && _previousFor != number) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, _frames.previous().data());
+        _previousFor = number;
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _texture);
     if (number != _uploadedFrame) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,
                         GL_UNSIGNED_BYTE, _frames.completed().data());
         _uploadedFrame = number;
         ++_uploadCount;
     }
+    glUniform1f(_blendLocation, blend ? 0.5f : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 

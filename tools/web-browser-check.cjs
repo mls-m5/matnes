@@ -2,10 +2,11 @@
 // drawer, an unsupported-mapper message, a dropped ROM, "Your ROMs" kept over a
 // reload (IndexedDB) and removed again, zipped ROMs (single game, and the
 // chooser for several), the board chooser for an unknown mapper 69 dump
-// (remembered), battery saves (export, kept over a reload, import), and the
-// phone layout. Screenshots go to
+// (remembered), battery saves (export, kept over a reload, import), pausing
+// while the page is hidden (sound suspended, the tap-to-continue overlay), and
+// the phone layout. Screenshots go to
 // OUT_DIR. No game ROM is needed: SMOKE is the CC0 web/examples/ram-smoke.nes and
-// the mapper-5 file is a generated empty header.
+// the mapper-85 file is a generated empty header.
 //
 //   node tools/web-browser-check.cjs build/wasm/site build/screenshots web/examples/ram-smoke.nes
 //
@@ -21,8 +22,8 @@ if (!root || !out || !smoke) {
 }
 fs.mkdirSync(out, {recursive: true});
 const types = {'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.ttf':'font/ttf'};
-// A valid iNES header with mapper 5 (MMC5, not implemented), 128 KiB PRG, CHR-RAM.
-const mmc5 = Buffer.alloc(16 + 131072); Buffer.from('NES\x1a').copy(mmc5); mmc5[4] = 8; mmc5[5] = 0; mmc5[6] = 0x50;
+// A valid iNES header with mapper 85 (VRC7, not implemented), 128 KiB PRG, CHR-RAM.
+const mmc5 = Buffer.alloc(16 + 131072); Buffer.from('NES\x1a').copy(mmc5); mmc5[4] = 8; mmc5[5] = 0; mmc5[6] = 0x50; mmc5[7] = 0x50;
 // Zips written here with Node's zlib (real deflate), CRC-32 by table.
 const zlib = require('zlib');
 const crcTable = Array.from({length: 256}, (_, n) => { let c = n; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -65,7 +66,7 @@ const server = http.createServer((q, r) => {
   await page.waitForTimeout(800);
   const errorText = await page.textContent('#load-error-text');
   console.log('error box:', await page.isVisible('#load-error'), errorText);
-  if (!/mapper 5 \(MMC5\)/.test(errorText)) fail('no MMC5 message');
+  if (!/mapper 85 \(VRC7\)/.test(errorText)) fail('no VRC7 message');
   await page.screenshot({path: `${out}/desktop-unsupported.png`});
   await page.click('#load-error-close');
   // Drop a working ROM.
@@ -163,6 +164,41 @@ const server = http.createServer((q, r) => {
   const after = await page.$$eval('#rom-list .play', b => b.map(x => x.textContent));
   console.log('after remove:', after);
   if (after.length !== 4) fail('remove did not work');
+  // Hiding the page pauses the game and suspends the sound; showing it resumes.
+  const setVisibility = (hidden) => page.evaluate((h) => {
+    Object.defineProperty(document, 'hidden', {value: h, configurable: true});
+    Object.defineProperty(document, 'visibilityState', {value: h ? 'hidden' : 'visible', configurable: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await page.click('#screen'); // A gesture: the AudioContext exists and runs.
+  await page.waitForTimeout(300);
+  const picture = () => page.evaluate(() => wasm._matnes_picture_number());
+  await setVisibility(true);
+  await page.waitForTimeout(200);
+  const hiddenAt = await picture();
+  await page.waitForTimeout(700);
+  const hiddenState = await page.evaluate(() => ({audio: audioContext && audioContext.state, paused}));
+  console.log('hidden:', hiddenAt, await picture(), hiddenState);
+  if (await picture() !== hiddenAt || !hiddenState.paused) fail('the game ran while the page was hidden');
+  if (hiddenState.audio && hiddenState.audio !== 'suspended') fail('sound kept playing while hidden');
+  await setVisibility(false);
+  await page.waitForTimeout(700);
+  const shown = await page.evaluate(() => ({audio: audioContext && audioContext.state, paused}));
+  const resumedAt = await picture();
+  console.log('shown again:', resumedAt, shown);
+  if (shown.paused || resumedAt <= hiddenAt || resumedAt > hiddenAt + 60) fail('no clean resume after the page came back');
+  // A browser that wants a tap before sound resumes: the overlay asks for it.
+  await page.evaluate(() => { audioContext.resume = () => Promise.resolve(); });
+  await setVisibility(true);
+  await page.waitForTimeout(200);
+  await setVisibility(false);
+  await page.waitForTimeout(300);
+  const overlay = await page.isVisible('#resume-overlay');
+  await page.evaluate(() => { delete audioContext.resume; });
+  if (!overlay) fail('no "tap to continue" overlay');
+  await page.screenshot({path: `${out}/desktop-resume-overlay.png`});
+  await page.click('#resume-overlay'); await page.waitForTimeout(300);
+  if (await page.isVisible('#resume-overlay') || await page.evaluate(() => paused)) fail('the overlay did not resume');
   // Phone
   const phone = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
   const p2 = await phone.newPage();

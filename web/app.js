@@ -223,7 +223,10 @@ function describe() {
     const region = wasm._matnes_region() === 1 ? "PAL" : "NTSC";
     const rate = wasm._matnes_pictures_per_second().toFixed(2);
     const mode = modeLabels[wasm._matnes_mode()] ?? "";
-    screenStatus.textContent = `${region} machine (${mode}) ${rate} pictures/s · display ${(1 / displayInterval).toFixed(1)} Hz · ` +
+    const perRefresh = wasm._matnes_pictures_per_refresh();
+    const slowDisplay = perRefresh >= 1.5
+        ? ` (${perRefresh.toFixed(0)} pictures per refresh${wasm._matnes_blending() ? ", blended" : ""})` : "";
+    screenStatus.textContent = `${region} machine (${mode}) ${rate} pictures/s · display ${(1 / displayInterval).toFixed(1)} Hz${slowDisplay} · ` +
         `speed ${speedFactor.toFixed(3)} · emulation ${emulateMs.toFixed(2)} ms · picture ${wasm._matnes_picture_number()}` +
         (paused ? " (paused)" : "");
 }
@@ -264,7 +267,7 @@ window.addEventListener("pointerdown", startAudio);
 window.addEventListener("keydown", startAudio);
 
 function pumpAudio() {
-    if (!audioContext || !running) return;
+    if (!audioContext || !running || pausedByHiding) return; // Hidden: stay suspended.
     if (audioContext.state === "suspended") audioContext.resume();
     const rate = audioContext.sampleRate;
     const now = audioContext.currentTime;
@@ -526,13 +529,20 @@ function frame(timestamp) {
         }
         lastPicture = picture;
         lastPictureTime = timestamp;
-        // H: say so when the emulation cannot keep up.
-        slowSeconds = !paused && speedFactor < 0.98 ? slowSeconds + 1 : 0;
+        // H: say so when the game does not run at full speed, and why: the
+        // emulation itself (over its time per refresh) or the display.
+        const refreshMs = displayInterval * 1000;
+        const emulationSlow = emulateMs > 0.9 * refreshMs;
+        slowSeconds = !paused && (speedFactor < 0.98 || emulationSlow) ? slowSeconds + 1 : 0;
         const warning = byId("warning");
         warning.hidden = slowSeconds < 2;
         if (!warning.hidden) {
-            warning.textContent = `Emulation cannot keep up (Debug build?) ${emulateMs.toFixed(1)} ms per picture, ` +
-                `speed ${speedFactor.toFixed(2)}`;
+            const hz = 1 / displayInterval;
+            warning.textContent = emulationSlow
+                ? `Emulation too slow: ${emulateMs.toFixed(1)} ms per refresh of ${refreshMs.toFixed(1)} ms, ` +
+                  `speed ${speedFactor.toFixed(2)}`
+                : hz < 45 ? `The display gives ${hz.toFixed(0)} Hz; set it to 60 Hz. Speed ${speedFactor.toFixed(2)}`
+                : `The browser presents too slowly (${hz.toFixed(0)} Hz), speed ${speedFactor.toFixed(2)}`;
         }
     }
     pumpAudio();
@@ -574,7 +584,8 @@ function started(name) {
 
 // ---- A ROM that does not start says so on top of the screen ---------------
 const mapperNames = {1: "MMC1", 2: "UxROM", 3: "CNROM", 4: "MMC3", 5: "MMC5", 7: "AxROM", 9: "MMC2", 10: "MMC4",
-                     11: "Color Dreams", 66: "GxROM", 71: "Camerica", 206: "Namco 108"};
+                     11: "Color Dreams", 19: "Namco 163", 24: "VRC6", 26: "VRC6", 66: "GxROM", 71: "Camerica",
+                     85: "VRC7", 206: "Namco 108"};
 function friendlyError(message) {
     return message.replace(/Unsupported mapper (\d+)/, (text, number) =>
         mapperNames[number] ? `${text} (${mapperNames[number]})` : text);
@@ -1006,7 +1017,11 @@ function setMenu(open) {
 menuButton.addEventListener("click", () => setMenu(drawer.hidden));
 byId("menu-close").addEventListener("click", () => setMenu(false));
 
-pauseButton.addEventListener("click", () => setPaused(!paused));
+pauseButton.addEventListener("click", () => {
+    pausedByHiding = false;
+    byId("resume-overlay").hidden = true;
+    setPaused(!paused);
+});
 
 resetButton.addEventListener("click", () => {
     wasm._matnes_reset();
@@ -1042,12 +1057,58 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keyup", (event) => pressed.delete(event.code));
 // No stuck buttons when the page loses focus or is hidden.
 window.addEventListener("blur", () => setButtons(0));
-document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) return;
+// A hidden page (another tab, a minimised window, a phone switching apps)
+// pauses the game and silences the sound; coming back resumes it with no
+// catch-up (the session restarts its pacer on unpause). If the browser wants
+// a tap before sound may play again, an overlay asks for one.
+let pausedByHiding = false;
+function pageHidden() {
     setButtons(0);
     flushBattery(); // A hidden tab may be closed without another chance.
+    if (wasm && running && !paused) {
+        pausedByHiding = true;
+        setPaused(true);
+    }
+    if (audioContext && audioContext.state === "running") audioContext.suspend();
+}
+async function pageShown() {
+    if (!pausedByHiding) return;
+    if (audioContext && audioContext.state !== "running") {
+        try {
+            await audioContext.resume();
+        } catch (error) {
+            // Needs a gesture: the overlay below.
+        }
+    }
+    if (audioContext && audioContext.state !== "running") {
+        byId("resume-overlay").hidden = false; // "Paused - tap to continue".
+        return;
+    }
+    resumeAfterHiding();
+}
+function resumeAfterHiding() {
+    byId("resume-overlay").hidden = true;
+    if (!pausedByHiding) return;
+    pausedByHiding = false;
+    if (wasm && running && paused) setPaused(false);
+    screenCanvas.focus();
+}
+document.addEventListener("visibilitychange", () => (document.hidden ? pageHidden() : pageShown()));
+window.addEventListener("pagehide", pageHidden);
+document.addEventListener("freeze", pageHidden); // Page Lifecycle: a backgrounded mobile page.
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) pageShown(); // Back from the back/forward cache.
 });
-window.addEventListener("pagehide", flushBattery);
+byId("resume-overlay").addEventListener("click", async () => {
+    if (audioContext) {
+        try {
+            await audioContext.resume(); // Inside the tap, so the browser allows it.
+        } catch (error) {
+            // Play silently rather than stay stuck.
+        }
+    }
+    resumeAfterHiding();
+});
 
 // ---- Fullscreen, scaling and the sprite limit -----------------------------
 function toggleFullscreen() {
@@ -1096,6 +1157,22 @@ byId("sprite-limit").addEventListener("change", () => {
     if (wasm) wasm._matnes_set_sprite_limit(hardware ? 1 : 0);
     try {
         localStorage.setItem("matnes-sprites-" + (currentRom ? currentRom.crc : "demo"), hardware ? "on" : "off");
+    } catch (error) {
+        // Not remembered.
+    }
+});
+function loadBlend() {
+    try {
+        return localStorage.getItem("matnes-blend") || "0";
+    } catch (error) {
+        return "0";
+    }
+}
+byId("blend").value = loadBlend();
+byId("blend").addEventListener("change", () => {
+    if (wasm) wasm._matnes_set_blend(Number(byId("blend").value));
+    try {
+        localStorage.setItem("matnes-blend", byId("blend").value);
     } catch (error) {
         // Not remembered.
     }
@@ -1167,6 +1244,7 @@ async function init() {
     byId("version").appendChild(buildType);
     wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
     wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
+    wasm._matnes_set_blend(Number(byId("blend").value));
     renderBindings();
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     new ResizeObserver(fitScreen).observe(document.querySelector(".stage"));

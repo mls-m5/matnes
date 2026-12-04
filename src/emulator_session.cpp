@@ -25,14 +25,21 @@ int FramePacer::picturesFor(double now) {
         _callbacks = 1;
         return 1;
     }
-    const double elapsed = std::max(0.0, now - *_last);
+    double elapsed = std::max(0.0, now - *_last);
     _last = now;
-    if (elapsed > 0.002 && elapsed < 0.1) { // Ignore pauses and hidden tabs.
+    // The cap comes from the rate measured so far, so one late refresh at
+    // 60 Hz never counts as a slow display.
+    const int cap = displayHz() < slowDisplayHz ? maxPerCallback : maxPerNormalRefresh;
+    if (elapsed > 0.002 && elapsed < 0.2) { // Ignore pauses and hidden tabs.
         _interval = _measured++ == 0 ? elapsed : _interval + 0.1 * (elapsed - _interval);
     }
-    if (_locked) return (_callbacks++ % divider()) == 0 ? 1 : 0;
+    if (elapsed >= 0.2) elapsed = _interval; // A pause or hidden tab counts as one refresh: no catch-up.
+    if (_locked) {
+        if (divider() > 1) return (_callbacks++ % divider()) == 0 ? 1 : 0;
+        return static_cast<int>(multiple()); // 1, or 2-3 on a slow display (full speed).
+    }
     _debt += elapsed * _rate;
-    const auto pictures = static_cast<int>(std::clamp(std::lround(_debt), 0L, static_cast<long>(maxPerCallback)));
+    const auto pictures = static_cast<int>(std::clamp(std::lround(_debt), 0L, static_cast<long>(cap)));
     // Keep only a small remainder: drift is absorbed (display lock) and a
     // long pause or hidden tab never turns into a burst of pictures.
     _debt = std::clamp(_debt - pictures, -0.45, 0.45);
@@ -404,14 +411,13 @@ double EmulatorSession::lockedAudioSpeed() {
     _audioSamples = std::min<uint32_t>(_audioSamples + 1, 500);
     _audioDisplayHz += (measured - _audioDisplayHz) / _audioSamples;
     double hz = _audioDisplayHz;
-    static constexpr double standard[] = {50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
+    static constexpr double standard[] = {24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
     double best = 0.0;
     for (const double rate : standard) {
         if (std::abs(hz / rate - 1.0) < 0.01 && (best == 0.0 || std::abs(hz - rate) < std::abs(hz - best))) best = rate;
     }
     if (best != 0.0) hz = best;
-    const unsigned divider = hz > 75.0 ? 2u : 1u;
-    return hz / divider / matnes::picturesPerSecond(_machine->timing());
+    return hz * FramePacer::lockedPicturesPerRefresh(hz) / matnes::picturesPerSecond(_machine->timing());
 }
 
 int EmulatorSession::advance(double nowSeconds, int limit) {

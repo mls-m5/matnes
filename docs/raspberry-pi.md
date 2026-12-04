@@ -123,6 +123,50 @@ via an autostart entry.
 - **Overscan:** if the picture edges are missing, turn off "overscan" or choose
   "Just scan"/"Screen fit" on the TV.
 
+### When the game is slow or a warning shows
+
+The window and the pause menu tell the two problems apart:
+
+- **"Emulation too slow: X ms per picture, budget Y ms"**: the emulation
+  itself does not fit (a Debug build says so). A Release build needs about
+  9 ms per picture on a Pi 4, well under the 16.7 ms at 60 Hz.
+- **"Display gives 30 Hz; set it to 60 Hz (1080p60)"** or **"Presenting takes
+  X ms per refresh"**: the pictures do not reach the TV in time.
+
+Causes and fixes for the second kind:
+
+- **4K TVs:** a Pi 4 drives a 4K TV at 3840×2160 **30 Hz** by default. matnes
+  then runs two pictures per refresh, so the game keeps full speed, and the
+  title says `display 30 Hz: 2 pictures per refresh, blended`. *Blend* (pause
+  menu, `--blend auto|on|off`) mixes the two pictures so flicker and
+  transparency still show. A 60 Hz mode looks smoother, though:
+  - In fullscreen and in `--console`, the pause menu row **DISPLAY** (or
+    `--display-mode`) picks the mode. **auto** (the default) keeps the
+    desktop mode if it is 50 Hz or more at 1080p or lower; otherwise it picks
+    the largest 60 Hz mode at 1080p or lower, so it never keeps 4K@30 when
+    the TV offers 1080p60. **desktop** never switches, and `1920x1080@60`,
+    `1280x720@60` and so on are listed as the TV reports them. The choice is
+    saved for this computer (`display.txt`); scaling stays integer.
+  - For the whole system: add `video=HDMI-A-1:1920x1080@60` to
+    `/boot/firmware/cmdline.txt` (on the same line), or choose 1920x1080 60 Hz
+    in the desktop's screen settings.
+- **Desktop compositor:** under the Wayland desktop every picture goes
+  through the compositor. `matnes --console` started on tty1 with
+  `SDL_VIDEODRIVER=kmsdrm` (see *Starting directly without a desktop* and
+  `matnes-autostart tty1`) draws straight to the display and is the
+  fastest path.
+- **glFinish:** after each swap matnes waits for the GPU (`glFinish`), so at
+  most one picture is queued (lower latency). If that wait makes presenting
+  miss refreshes (more than 2 ms and more than 1.1 refreshes per present),
+  matnes turns it off and says so on stderr. `MATNES_GL_FINISH=1` keeps it,
+  and `=0` never uses it.
+
+At start matnes prints the GL renderer, the display mode, the video driver
+and the swap interval, e.g. `matnes: display 1920x1080@60 Hz (KMSDRM), swap
+interval 1`. Every 10 s while slow it prints speed, emulation ms, present ms,
+measured and nominal Hz and whether glFinish is on. Send those lines when
+reporting a problem.
+
 ### Status
 
 Everything above is built and tested without a display (the ROM list, the pause menu and

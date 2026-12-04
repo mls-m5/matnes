@@ -21,6 +21,7 @@ cartrige::RomData controllerRom() {
 struct Run {
     PresentationStats stats;
     int maxPerRefresh = 0;
+    bool blended = false; // session.blendPictures() at the end (Auto).
 };
 Run simulate(RegionMode mode, double displayHz, double seconds, double lateAt = -1, double lateBy = 0) {
     EmulatorSession session;
@@ -36,6 +37,7 @@ Run simulate(RegionMode mode, double displayHz, double seconds, double lateAt = 
         log.present(session.pictureNumber());
     }
     run.stats = log.stats();
+    run.blended = session.blendPictures();
     return run;
 }
 }
@@ -100,6 +102,31 @@ TEST_CASE("PAL locked to the display: one PAL picture per refresh at 50/60 Hz, e
     EXPECT_EQ(r120.maxPerRefresh, 1);
     const Run r100 = simulate(RegionMode::PalLocked, 100.0, 2.0);
     EXPECT_TRUE(r100.stats.newPictures >= 99 && r100.stats.newPictures <= 101);
+}
+
+TEST_CASE("Slow displays (30, 29.97, 25 Hz) keep full speed with several pictures per refresh, blended") {
+    // A 4K TV at 30 Hz on a Pi 4 used to run the game at half speed.
+    // Emulated pictures = shown ones + the ones in between (blended, logged as skipped).
+    const auto emulated = [](const Run &run) { return static_cast<double>(run.stats.newPictures + run.stats.skipped); };
+    for (const double hz : {30.0, 29.97, 25.0}) {
+        const Run ntsc = simulate(RegionMode::Hz60, hz, 4.0);
+        EXPECT_TRUE(emulated(ntsc) >= 234 && emulated(ntsc) <= 242); // 60.1 pictures/s * 4 s: full speed.
+        EXPECT_TRUE(ntsc.maxPerRefresh <= 3);                        // 2, or 2-3 at 25 Hz: no storm.
+        EXPECT_TRUE(ntsc.blended);
+        const Run locked = simulate(RegionMode::PalLocked, hz, 4.0);
+        EXPECT_EQ(locked.maxPerRefresh, 2); // Exactly two PAL pictures per refresh.
+        EXPECT_TRUE(std::abs(emulated(locked) - 2 * hz * 4.0) <= 3.0);
+        EXPECT_TRUE(locked.blended);
+    }
+    const Run pal = simulate(RegionMode::Pal50, 25.0, 4.0);
+    EXPECT_TRUE(emulated(pal) >= 196 && emulated(pal) <= 201);
+    EXPECT_EQ(pal.maxPerRefresh, 2);
+    // At 60 Hz nothing changes: one picture per refresh, never blended.
+    const Run normal = simulate(RegionMode::Hz60, 60.0, 2.0);
+    EXPECT_EQ(normal.maxPerRefresh, 1);
+    EXPECT_TRUE(!normal.blended);
+    const Run palAt60 = simulate(RegionMode::PalLocked, 60.0, 2.0);
+    EXPECT_TRUE(!palAt60.blended);
 }
 
 TEST_CASE("Presentation defaults come from the board profile hint; unknown PAL dumps get PAL locked") {
