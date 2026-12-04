@@ -7,7 +7,7 @@ bild för bild, från kallstart eller från ett inbäddat savestate.
 MATNES-RECORDING 1
 rom-crc D30B494C        CRC32 över PRG följt av CHR (som kortprofilerna)
 region ntsc             ntsc | pal
-emulator matnes-dev     informativt
+emulator 0.1.0.fc21cef  informativt: matnes-versionen som skrev filen
 start cold              cold | state <savestate i base64 på en rad>
 frames 300              antal bilder som inspelningen täcker
 # frame pad1 pad2

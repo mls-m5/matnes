@@ -113,7 +113,8 @@ public:
 
     // Emulates the pictures due at `nowSeconds` (paced) and returns how many.
     // Paused or unloaded sessions emulate nothing; errors unload the machine.
-    int advance(double nowSeconds);
+    // `limit` caps the pictures of this call (e.g. a fixed --exit-after count).
+    int advance(double nowSeconds, int limit = FramePacer::maxPerCallback);
     // Exactly one picture, ignoring time (tests, single stepping).
     bool stepPicture();
     // Debugger single step: run CPU cycles until the next instruction boundary.

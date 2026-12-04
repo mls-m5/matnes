@@ -31,6 +31,15 @@ add_library(matnes_core STATIC
     src/recording.cpp
 )
 target_include_directories(matnes_core PUBLIC src)
+# Version from git describe, regenerated on every build (see the script).
+set(MATNES_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/matnes_version.h")
+add_custom_target(matnes_version
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DOUTPUT=${MATNES_VERSION_HEADER}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/matnes_version.cmake
+    BYPRODUCTS ${MATNES_VERSION_HEADER}
+    COMMENT "Checking the matnes version")
+add_dependencies(matnes_core matnes_version)
+target_include_directories(matnes_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(matnes_core PUBLIC cxx_std_20)
 
 if(NOT EMSCRIPTEN)
@@ -160,6 +169,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             audio_output
             session_state
             presentation
+            version
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)

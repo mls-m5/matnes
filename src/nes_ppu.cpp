@@ -168,7 +168,9 @@ uint8_t NesPpu::readRegister(uint8_t index) {
         if ((_oamAddress & 3u) == 2u) value = static_cast<uint8_t>(value & 0xe3u); // Unimplemented attribute bits.
         break;
     case 7: {
-        value = dataRead();
+        value = _dataReadCooldown > 0 ? _lastDataValue : dataRead();
+        _lastDataValue = value;
+        _dataReadCooldown = 6;
         const auto address = static_cast<uint16_t>(_scroll.v & 0x3fffu);
         // A palette read refills the buffer from the nametable underneath.
         _readBuffer = readVram(address < 0x3f00 ? address : static_cast<uint16_t>(address - 0x1000u));
@@ -186,7 +188,7 @@ std::optional<uint8_t> NesPpu::peekRegister(uint8_t index) const {
     case 2: return statusRead();
     case 4:
         return (_oamAddress & 3u) == 2u ? static_cast<uint8_t>(_oam[_oamAddress] & 0xe3u) : _oam[_oamAddress];
-    case 7: return dataRead();
+    case 7: return _dataReadCooldown > 0 ? _lastDataValue : dataRead();
     default: return _ioLatch;
     }
 }
@@ -246,6 +248,7 @@ void NesPpu::fetchSprite(unsigned slot) {
 
 void NesPpu::clockDot(Cartridge &cartridge) {
     if (!_cartridge) _cartridge = &cartridge;
+    if (_dataReadCooldown > 0) --_dataReadCooldown;
     renderDot();
     advance();
 }
@@ -451,6 +454,8 @@ void NesPpu::saveState(StateWriter &out) const {
     out.boolean(_skipDot);
     out.u32(_vblankAge);
     out.boolean(_suppressVblank);
+    out.u8(_dataReadCooldown);
+    out.u8(_lastDataValue);
     out.bytes(_working);
     out.bytes(_completed);
     out.u64(_frames.number());
@@ -516,6 +521,8 @@ void NesPpu::loadState(StateReader &in) {
     next->_skipDot = in.boolean();
     next->_vblankAge = in.u32();
     next->_suppressVblank = in.boolean();
+    next->_dataReadCooldown = StateReader::bounded<uint8_t>(in.u8(), 6, "PPU $2007 read cooldown");
+    next->_lastDataValue = in.u8();
     in.bytes(next->_working);
     in.bytes(next->_completed);
     for (const auto *frame : {&next->_working, &next->_completed}) {

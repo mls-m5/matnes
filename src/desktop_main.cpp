@@ -1,5 +1,6 @@
 #include "debug_view.h"
 #include "emulator_session.h"
+#include "matnes_version.h"
 #include "nes_ppu.h"
 #include "screen_renderer.h"
 
@@ -184,6 +185,7 @@ matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const st
         dv::drawText(image, 8, y, text, c);
         y += 8 * static_cast<int>(std::count(text.begin(), text.end(), '\n') + 1) + 6;
     };
+    dv::drawText(image, 8, DebugWindow::height - 10, std::string("MATNES ") + matnes::version, yellow);
     section(std::string("CPU") + (session.paused() ? "  (PAUSED)" : ""), dv::cpuText(*machine), white);
     section("PPU", dv::ppuText(ppu), white);
     std::string mapper = dv::mapperText(*machine);
@@ -369,7 +371,7 @@ int run(const Options &options) {
     setAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     setAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     setAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    const std::string title = options.rom ? "matnes – " + *options.rom : "matnes – screen test";
+    const std::string title = std::string("matnes ") + matnes::version + " – " + (options.rom ? *options.rom : "screen test");
     const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                          3 * matnes::ScreenFrames::width, 3 * matnes::ScreenFrames::height,
@@ -599,7 +601,14 @@ int run(const Options &options) {
                     audioOut.clear();
                 }
             } else {
-                session.advance(seconds()); // Emulate first, then present the newest whole picture.
+                // Emulate first, then present the newest whole picture. With
+                // --exit-after the count is exact: never run past it.
+                const int limit = options.exitAfter == 0
+                                      ? matnes::FramePacer::maxPerCallback
+                                      : static_cast<int>(std::min<uint64_t>(
+                                            matnes::FramePacer::maxPerCallback,
+                                            options.exitAfter - std::min(options.exitAfter, session.pictureNumber())));
+                session.advance(seconds(), limit);
             }
             timing.emulate.add((seconds() - emulateStart) * 1000);
             if (!session.loaded()) throw std::runtime_error("emulation stopped: " + session.error());
@@ -662,6 +671,10 @@ int run(const Options &options) {
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::printf("matnes %s\n", matnes::version);
+        return 0;
+    }
     try {
         return run(parse(argc, argv));
     } catch (const std::exception &error) {

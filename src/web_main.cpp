@@ -1,6 +1,7 @@
 #include "assembler_rom.h"
 #include "debug_view.h"
 #include "emulator_session.h"
+#include "matnes_version.h"
 #include "recording.h"
 #include "screen_renderer.h"
 #include "web_demo_rom.h" // Generated: the embedded demo program's assembly source.
@@ -217,6 +218,7 @@ EMSCRIPTEN_KEEPALIVE double matnes_picture_checksum() {
     for (const auto &pixel : frames->completed()) sum += pixel[0] + pixel[1] + pixel[2];
     return sum;
 }
+EMSCRIPTEN_KEEPALIVE const char *matnes_version() { return matnes::version; }
 EMSCRIPTEN_KEEPALIVE const char *matnes_description() { return session.description().c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_error() { return error.c_str(); }
 EMSCRIPTEN_KEEPALIVE const char *matnes_render_error() { return renderError.c_str(); }
