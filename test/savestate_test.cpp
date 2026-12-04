@@ -201,7 +201,7 @@ TEST_CASE("Wrong ROM, region, version or corrupt data fail and leave the machine
     // machine sections load first, then the rollback must undo them.
     auto corrupt = before;
     const auto ppu = corrupt.find("PPU ");
-    const std::size_t scanline = ppu + 8 + 2 + 2 + 1 + 1 + 6 + 256 + 32 + 2048 + 4 + 1;
+    const std::size_t scanline = ppu + 8 + 2 + 2 + 1 + 1 + 6 + 8 * 8 + 256 + 32 + 2048 + 4 + 1; // 8 * 8: latch decay stamps.
     corrupt[scanline + 3] = 0x40;
     expectError(corrupt, "raster position");
 }

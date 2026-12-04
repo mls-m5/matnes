@@ -46,28 +46,28 @@ wanted; for now everything is fetched.
 
 ## Result (main at the time of writing)
 
-299 ROMs: **98 pass**, 15 fail (blargg), **56 run**, 115 static, 10 black,
-3 load errors, 2 mapper missing, **0 crashes, 0 timeouts**.
+299 ROMs: **105 pass**, 8 fail (blargg), **57 run**, 118 static, 10 black,
+1 load error, **0 mapper missing, 0 crashes, 0 timeouts**.
 
 | Mapper | Result |
 |---|---|
-| 0 NROM | 82 pass, 10 fail, 34 run, 94 static, 6 black, 1 load error |
+| 0 NROM | 89 pass, 3 fail, 34 run, 95 static, 6 black |
 | 1 MMC1 | 8 pass, 1 fail, 5 run, 5 static, 3 black |
 | 2 UxROM | 3 run |
 | 3 CNROM | 4 run, 5 static |
 | 4 MMC3 | 8 pass, 4 fail, 4 run, 7 static, 1 black |
 | 5 MMC5 | 3 run, 1 static |
-| 7 AxROM | 1 load error |
+| 7 AxROM | 1 static |
 | 11 Color Dreams | 1 run, 3 static |
 | 22 VRC2 | 1 run |
-| 28 Action 53 | 2 mapper missing |
+| 28 Action 53 | 1 run, 1 static |
 | 34 BNROM | 1 run |
 | ? | 1 load error (not an iNES file) |
 
 All nine homebrew titles start and animate (allpads and sfxed wait on a
 static screen for input, as expected).
 
-## Top failures (for routing; no core files changed here)
+## Top failures (for routing)
 
 Core (agent3):
 
@@ -76,35 +76,33 @@ Core (agent3):
    hijacking order, IRQ during OAM DMA, and the one-instruction IRQ delay
    after a taken branch. Proposal: compare the interrupt polling point with
    nesdev's "CPU interrupts" and the branch-delay rule.
-2. **APU soft reset** – all five `apu_reset` failures (4015_cleared,
-   4017_timing, 4017_written, irq_flag_cleared, works_immediately): on reset
-   `$4015` must be cleared, `$4017` rewritten with its last value, the frame
-   IRQ flag cleared and the frame counter delay restarted. Proposal: an
-   explicit `Apu2A03::reset()` used by the machine's reset path.
-3. **MMC3 IRQ** – `mmc3_test` / `mmc3_test_2` 4-scanline_timing #12
+2. **MMC3 IRQ** – `mmc3_test` / `mmc3_test_2` 4-scanline_timing #12
    ("Scanline 239 IRQ should occur later when $2000=$10"): probably A12
    clocking when sprites use `$1000` comes a little early. The 6-MMC6 / 6-MMC3_alt failures are
    expected for a revision B MMC3 (each board revision fails one of them).
-4. **Open bus** – `ppu_open_bus` #3 (the PPU I/O latch must decay to zero
-   within about a second) and `cpu_exec_space_apu` #2 (executing from the
-   APU register area must read open bus).
-5. **Black screens worth a look**: `stars_se/StarsSE.NES` sits in an IRQ storm
+3. **Open bus**: `ppu_open_bus` and `cpu_exec_space_apu` now pass (and the
+   `apu_reset` tests).
+4. **Black screens worth a look**: `stars_se/StarsSE.NES` sits in an IRQ storm
    (the IRQ handler is a bare RTI and the APU frame IRQ, enabled at power-on,
    is never acknowledged; check against hardware whether the frame IRQ flag
-   or the I flag should keep this demo running); `blargg_litewall-9/-10c`
-   (likely draws with rendering off through the palette backdrop: the PPU
-   shows the colour at `v` when `v` points into `$3F00-$3FFF` during forced
-   blank); `other/high-hopes.nes` (MMC3 demo, black for 3000 pictures).
+   or the I flag should keep this demo running).
    `dmc_tests/*` and `volume_tests/volumes.nes` are sound-only tests, so
    black is expected.
 
-Cartridge loader (core, agent3):
+Investigated, not emulator bugs:
 
-6. **Mapper 28 (Action 53)** is missing (`other/test28.nes`,
-   `Streemerz_bundle.nes`); many homebrew multicarts use it.
-7. `nrom368/test1.nes`: NROM-368 (PRG mapped from `$4800`) is rejected;
-   `other/oam3.nes`: AxROM with less than 32 KiB PRG should be mirrored rather
-   than rejected; `other/LINUSMUS.NES` is not an iNES file (expected).
+- `blargg_litewall-9/-10c` are interactive: the wall starts dark and lights
+  up with the D-pad (`matnes-check frames --hold 30-250:right` shows it).
+  The harness holds only Start, so they stay black.
+- `other/high-hopes.nes` is a PAL demo with an iNES 1 header (no region).
+  Its NMI runs a 208-line raster loop timed for PAL lines (106.5 CPU cycles);
+  on NTSC the handler outlasts the frame, NMIs nest and the stack wraps, so
+  the palette is never faded in. With `--region pal` it plays.
+
+Cartridge loader: mapper 28 (Action 53), NROM-368 and AxROM with one
+mirrored 16 KiB bank now load. `other/test28.nes` stops at test 2 ("This
+mapper has a bus conflict"; see [mappers](mappers.md)); `other/LINUSMUS.NES`
+is not an iNES file (expected).
 
 No frontend issues were found headlessly; the web build runs the same core.
 
@@ -122,24 +120,24 @@ differ.
 | 4 | 0 | homebrew/thwaite/thwaite.nes | runs | 3 distinct of 3 pictures |
 | 5 | 0 | homebrew/zap-ruder/ruder.nes | runs | 3 distinct of 3 pictures |
 | 6 | 0 | nes-test-roms/PaddleTest3/PaddleTest.nes | static | 1 distinct of 3 pictures |
-| 7 | 0 | nes-test-roms/apu_mixer/dmc.nes | pass | PASS: Blargg status 0 dmc channel mixing test 1. Should play short ... |
-| 8 | 0 | nes-test-roms/apu_mixer/noise.nes | pass | PASS: Blargg status 0 noise channel mixing test 1. Should play shor... |
-| 9 | 0 | nes-test-roms/apu_mixer/square.nes | pass | PASS: Blargg status 0 square channel mixing test 1. Should play sho... |
-| 10 | 0 | nes-test-roms/apu_mixer/triangle.nes | pass | PASS: Blargg status 0 triangle channel mixing test 1. Should play s... |
-| 11 | 0 | nes-test-roms/apu_reset/4015_cleared.nes | fail | FAIL: Blargg status 3 At reset, $4015 should be cleared 4015_cleare... |
-| 12 | 0 | nes-test-roms/apu_reset/4017_timing.nes | fail | FAIL: Blargg status 2 Delay after effective $4017 write: 14 Frame I... |
-| 13 | 0 | nes-test-roms/apu_reset/4017_written.nes | fail | FAIL: Blargg status 3 At reset, $4017 should should be rewritten wi... |
-| 14 | 0 | nes-test-roms/apu_reset/irq_flag_cleared.nes | fail | FAIL: Blargg status 3 At reset, flag should be clear irq_flag_clear... |
-| 15 | 0 | nes-test-roms/apu_reset/len_ctrs_enabled.nes | pass | PASS: Blargg status 0 len_ctrs_enabled Passed |
-| 16 | 0 | nes-test-roms/apu_reset/works_immediately.nes | fail | FAIL: Blargg status 3 At reset, writes should work immediately work... |
-| 17 | 0 | nes-test-roms/apu_test/rom_singles/1-len_ctr.nes | pass | PASS: Blargg status 0 1-len_ctr Passed |
-| 18 | 0 | nes-test-roms/apu_test/rom_singles/2-len_table.nes | pass | PASS: Blargg status 0 2-len_table Passed |
-| 19 | 0 | nes-test-roms/apu_test/rom_singles/3-irq_flag.nes | pass | PASS: Blargg status 0 3-irq_flag Passed |
-| 20 | 0 | nes-test-roms/apu_test/rom_singles/4-jitter.nes | pass | PASS: Blargg status 0 4-jitter Passed |
-| 21 | 0 | nes-test-roms/apu_test/rom_singles/5-len_timing.nes | pass | PASS: Blargg status 0 5-len_timing Passed |
-| 22 | 0 | nes-test-roms/apu_test/rom_singles/6-irq_flag_timing.nes | pass | PASS: Blargg status 0 6-irq_flag_timing Passed |
-| 23 | 0 | nes-test-roms/apu_test/rom_singles/7-dmc_basics.nes | pass | PASS: Blargg status 0 7-dmc_basics Passed |
-| 24 | 0 | nes-test-roms/apu_test/rom_singles/8-dmc_rates.nes | pass | PASS: Blargg status 0 8-dmc_rates Passed |
+| 7 | 0 | nes-test-roms/apu_mixer/dmc.nes | pass | PASS: Blargg status 0 cycles=21413685 resets=0 dmc channel mixing test 1. Should play short tone. 2. Should be nearly silent. 3. Should play short tone. Some cl |
+| 8 | 0 | nes-test-roms/apu_mixer/noise.nes | pass | PASS: Blargg status 0 cycles=34517174 resets=0 noise channel mixing test 1. Should play short tone. 2. Should fade noise in, and out, without any tone. 3. Shoul |
+| 9 | 0 | nes-test-roms/apu_mixer/square.nes | pass | PASS: Blargg status 0 cycles=28918412 resets=0 square channel mixing test 1. Should play short tone. 2. Should be nearly silent. 3. Should play short tone. Some |
+| 10 | 0 | nes-test-roms/apu_mixer/triangle.nes | pass | PASS: Blargg status 0 cycles=18108027 resets=0 triangle channel mixing test 1. Should play short tone. 2. Should be nearly silent. 3. Should play short tone. So |
+| 11 | 0 | nes-test-roms/apu_reset/4015_cleared.nes | pass | PASS: Blargg status 0 cycles=894837 resets=1 4015_cleared Passed |
+| 12 | 0 | nes-test-roms/apu_reset/4017_timing.nes | pass | PASS: Blargg status 0 cycles=1371327 resets=1 Delay after effective $4017 write: 8 4017_timing Passed |
+| 13 | 0 | nes-test-roms/apu_reset/4017_written.nes | pass | PASS: Blargg status 0 cycles=1639347 resets=2 4017_written Passed |
+| 14 | 0 | nes-test-roms/apu_reset/irq_flag_cleared.nes | pass | PASS: Blargg status 0 cycles=924618 resets=1 irq_flag_cleared Passed |
+| 15 | 0 | nes-test-roms/apu_reset/len_ctrs_enabled.nes | pass | PASS: Blargg status 0 cycles=1043740 resets=1 len_ctrs_enabled Passed |
+| 16 | 0 | nes-test-roms/apu_reset/works_immediately.nes | pass | PASS: Blargg status 0 cycles=1073521 resets=1 works_immediately Passed |
+| 17 | 0 | nes-test-roms/apu_test/rom_singles/1-len_ctr.nes | pass | PASS: Blargg status 0 cycles=626809 resets=0 1-len_ctr Passed |
+| 18 | 0 | nes-test-roms/apu_test/rom_singles/2-len_table.nes | pass | PASS: Blargg status 0 cycles=448130 resets=0 2-len_table Passed |
+| 19 | 0 | nes-test-roms/apu_test/rom_singles/3-irq_flag.nes | pass | PASS: Blargg status 0 cycles=597029 resets=0 3-irq_flag Passed |
+| 20 | 0 | nes-test-roms/apu_test/rom_singles/4-jitter.nes | pass | PASS: Blargg status 0 cycles=567248 resets=0 4-jitter Passed |
+| 21 | 0 | nes-test-roms/apu_test/rom_singles/5-len_timing.nes | pass | PASS: Blargg status 0 cycles=3366635 resets=0 5-len_timing Passed |
+| 22 | 0 | nes-test-roms/apu_test/rom_singles/6-irq_flag_timing.nes | pass | PASS: Blargg status 0 cycles=626810 resets=0 6-irq_flag_timing Passed |
+| 23 | 0 | nes-test-roms/apu_test/rom_singles/7-dmc_basics.nes | pass | PASS: Blargg status 0 cycles=716154 resets=0 7-dmc_basics Passed |
+| 24 | 0 | nes-test-roms/apu_test/rom_singles/8-dmc_rates.nes | pass | PASS: Blargg status 0 cycles=865053 resets=0 8-dmc_rates Passed |
 | 25 | 0 | nes-test-roms/blargg_apu_2005.07.30/01.len_ctr.nes | static | 1 distinct of 3 pictures |
 | 26 | 0 | nes-test-roms/blargg_apu_2005.07.30/02.len_table.nes | static | 1 distinct of 3 pictures |
 | 27 | 0 | nes-test-roms/blargg_apu_2005.07.30/03.irq_flag.nes | static | 1 distinct of 3 pictures |
@@ -162,17 +160,17 @@ differ.
 | 44 | 0 | nes-test-roms/branch_timing_tests/1.Branch_Basics.nes | static | 1 distinct of 3 pictures |
 | 45 | 0 | nes-test-roms/branch_timing_tests/2.Backward_Branch.nes | static | 1 distinct of 3 pictures |
 | 46 | 0 | nes-test-roms/branch_timing_tests/3.Forward_Branch.nes | static | 1 distinct of 3 pictures |
-| 47 | 0 | nes-test-roms/cpu_dummy_writes/cpu_dummy_writes_oam.nes | pass | PASS: Blargg status 0 TEST: cpu_dummy_writes_oam This program verif... |
-| 48 | 0 | nes-test-roms/cpu_dummy_writes/cpu_dummy_writes_ppumem.nes | pass | PASS: Blargg status 0 TEST: cpu_dummy_writes_ppumem This program ve... |
-| 49 | 0 | nes-test-roms/cpu_exec_space/test_cpu_exec_space_apu.nes | fail | FAIL: Blargg status 2 TEST: test_cpu_exec_space_apu This program ve... |
-| 50 | 0 | nes-test-roms/cpu_exec_space/test_cpu_exec_space_ppuio.nes | pass | PASS: Blargg status 0 TEST:test_cpu_exec_space_ppuio This program v... |
-| 51 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/1-cli_latency.nes | pass | PASS: Blargg status 0 1-cli_latency Passed |
-| 52 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/2-nmi_and_brk.nes | pass | PASS: Blargg status 0 NMI BRK 00 27  36  00  26  36  00  26  36  00... |
-| 53 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/3-nmi_and_irq.nes | fail | FAIL: Blargg status 1 NMI BRK 23  00  21  00  21  00  20  00  21  0... |
-| 54 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes | fail | FAIL: Blargg status 1 0 +0 0 +1 1 +2 1 +3 2 +4 2 +5 4 +6 4 +7 7 +8 ... |
-| 55 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes | fail | FAIL: Blargg status 1 test_jmp T+ CK PC 00 00 03  01 01 04  02 00 0... |
-| 56 | 0 | nes-test-roms/cpu_reset/ram_after_reset.nes | pass | PASS: Blargg status 0 ram_after_reset Passed |
-| 57 | 0 | nes-test-roms/cpu_reset/registers.nes | pass | PASS: Blargg status 0 A  X  Y  P  S 34 56 78 FF 0F  registers Passed |
+| 47 | 0 | nes-test-roms/cpu_dummy_writes/cpu_dummy_writes_oam.nes | pass | PASS: Blargg status 0 cycles=9885058 resets=0 [0;37mTEST: cpu_dummy_writes_oam [0;33mThis program verifies that the CPU does 2x writes properly. Any read-modi |
+| 48 | 0 | nes-test-roms/cpu_dummy_writes/cpu_dummy_writes_ppumem.nes | pass | PASS: Blargg status 0 cycles=7055892 resets=0 [0;37mTEST: cpu_dummy_writes_ppumem [0;33mThis program verifies that the CPU does 2x writes properly. Any read-m |
+| 49 | 0 | nes-test-roms/cpu_exec_space/test_cpu_exec_space_apu.nes | pass | PASS: Blargg status 0 cycles=8991627 resets=0 [0;37mTEST: test_cpu_exec_space_apu [0;33mThis program verifies that the CPU can execute code from any possible  |
+| 50 | 0 | nes-test-roms/cpu_exec_space/test_cpu_exec_space_ppuio.nes | pass | PASS: Blargg status 0 cycles=1367817 resets=0 [0;37mTEST:test_cpu_exec_space_ppuio [0;33mThis program verifies that the CPU can execute code from any possible |
+| 51 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/1-cli_latency.nes | pass | PASS: Blargg status 0 cycles=477905 resets=0 1-cli_latency Passed |
+| 52 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/2-nmi_and_brk.nes | pass | PASS: Blargg status 0 cycles=3217732 resets=0 NMI BRK 00 27  36  00  26  36  00  26  36  00  36  00  00  36  00  00  36  00  00  36  00  00  36  00  00  27  36  |
+| 53 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/3-nmi_and_irq.nes | fail | FAIL: Blargg status 1 cycles=4111150 resets=0 NMI BRK 23  00  21  00  21  00  20  00  21  00  20  00  21  00  20  00  25  21  20  00  25  21  25  20  A29766A7 3 |
+| 54 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/4-irq_and_dma.nes | fail | FAIL: Blargg status 1 cycles=2175393 resets=0 0 +0 0 +1 1 +2 1 +3 2 +4 2 +5 4 +6 4 +7 7 +8 7 +9 7 +10 7 +11 8 +12 8 +13 ... 8 +524 8 +525 8 +526 9 +527 60DD7EBF |
+| 55 | 0 | nes-test-roms/cpu_interrupts_v2/rom_singles/5-branch_delays_irq.nes | fail | FAIL: Blargg status 1 cycles=3604858 resets=0 test_jmp T+ CK PC 00 00 03  01 01 04  02 00 04  03 02 07  04 01 07  05 00 07  06 01 08  07 00 08  08 02 08  09 01  |
+| 56 | 0 | nes-test-roms/cpu_reset/ram_after_reset.nes | pass | PASS: Blargg status 0 cycles=4464976 resets=1 ram_after_reset Passed |
+| 57 | 0 | nes-test-roms/cpu_reset/registers.nes | pass | PASS: Blargg status 0 cycles=4673441 resets=1 A  X  Y  P  S 34 56 78 FF 0F  registers Passed |
 | 58 | 0 | nes-test-roms/cpu_timing_test6/cpu_timing_test.nes | runs | 2 distinct of 3 pictures |
 | 59 | 0 | nes-test-roms/dmc_dma_during_read4/dma_2007_read.nes | static | 1 distinct of 3 pictures |
 | 60 | 0 | nes-test-roms/dmc_dma_during_read4/dma_2007_write.nes | static | 1 distinct of 3 pictures |
@@ -187,63 +185,63 @@ differ.
 | 69 | 0 | nes-test-roms/full_palette/flowing_palette.nes | runs | 2 distinct of 3 pictures |
 | 70 | 0 | nes-test-roms/full_palette/full_palette.nes | static | 1 distinct of 3 pictures |
 | 71 | 0 | nes-test-roms/full_palette/full_palette_smooth.nes | static | 1 distinct of 3 pictures |
-| 72 | 0 | nes-test-roms/instr_misc/rom_singles/01-abs_x_wrap.nes | pass | PASS: Blargg status 0 01-abs_x_wrap Passed |
-| 73 | 0 | nes-test-roms/instr_misc/rom_singles/02-branch_wrap.nes | pass | PASS: Blargg status 0 02-branch_wrap Passed |
-| 74 | 0 | nes-test-roms/instr_misc/rom_singles/03-dummy_reads.nes | pass | PASS: Blargg status 0 03-dummy_reads Passed |
-| 75 | 0 | nes-test-roms/instr_misc/rom_singles/04-dummy_reads_apu.nes | pass | PASS: Blargg status 0 04-dummy_reads_apu Passed |
-| 76 | 0 | nes-test-roms/instr_test-v3/rom_singles/01-implied.nes | pass | PASS: Blargg status 0 01-implied Passed |
-| 77 | 0 | nes-test-roms/instr_test-v3/rom_singles/02-immediate.nes | pass | PASS: Blargg status 0 02-immediate Passed |
-| 78 | 0 | nes-test-roms/instr_test-v3/rom_singles/03-zero_page.nes | pass | PASS: Blargg status 0 03-zero_page Passed |
-| 79 | 0 | nes-test-roms/instr_test-v3/rom_singles/04-zp_xy.nes | pass | PASS: Blargg status 0 04-zp_xy Passed |
-| 80 | 0 | nes-test-roms/instr_test-v3/rom_singles/05-absolute.nes | pass | PASS: Blargg status 0 05-absolute Passed |
-| 81 | 0 | nes-test-roms/instr_test-v3/rom_singles/06-abs_xy.nes | pass | PASS: Blargg status 0 06-abs_xy Passed |
-| 82 | 0 | nes-test-roms/instr_test-v3/rom_singles/07-ind_x.nes | pass | PASS: Blargg status 0 07-ind_x Passed |
-| 83 | 0 | nes-test-roms/instr_test-v3/rom_singles/08-ind_y.nes | pass | PASS: Blargg status 0 08-ind_y Passed |
-| 84 | 0 | nes-test-roms/instr_test-v3/rom_singles/09-branches.nes | pass | PASS: Blargg status 0 09-branches Passed |
-| 85 | 0 | nes-test-roms/instr_test-v3/rom_singles/10-stack.nes | pass | PASS: Blargg status 0 10-stack Passed |
-| 86 | 0 | nes-test-roms/instr_test-v3/rom_singles/11-jmp_jsr.nes | pass | PASS: Blargg status 0 11-jmp_jsr Passed |
-| 87 | 0 | nes-test-roms/instr_test-v3/rom_singles/12-rts.nes | pass | PASS: Blargg status 0 12-rts Passed |
-| 88 | 0 | nes-test-roms/instr_test-v3/rom_singles/13-rti.nes | pass | PASS: Blargg status 0 13-rti Passed |
-| 89 | 0 | nes-test-roms/instr_test-v3/rom_singles/14-brk.nes | pass | PASS: Blargg status 0 14-brk Passed |
-| 90 | 0 | nes-test-roms/instr_test-v3/rom_singles/15-special.nes | pass | PASS: Blargg status 0 15-special Passed |
-| 91 | 0 | nes-test-roms/instr_test-v5/rom_singles/01-basics.nes | pass | PASS: Blargg status 0 01-basics Passed |
-| 92 | 0 | nes-test-roms/instr_test-v5/rom_singles/02-implied.nes | pass | PASS: Blargg status 0 02-implied Passed |
-| 93 | 0 | nes-test-roms/instr_test-v5/rom_singles/03-immediate.nes | pass | PASS: Blargg status 0 03-immediate Passed |
-| 94 | 0 | nes-test-roms/instr_test-v5/rom_singles/04-zero_page.nes | pass | PASS: Blargg status 0 04-zero_page Passed |
-| 95 | 0 | nes-test-roms/instr_test-v5/rom_singles/05-zp_xy.nes | pass | PASS: Blargg status 0 05-zp_xy Passed |
-| 96 | 0 | nes-test-roms/instr_test-v5/rom_singles/06-absolute.nes | pass | PASS: Blargg status 0 06-absolute Passed |
-| 97 | 0 | nes-test-roms/instr_test-v5/rom_singles/07-abs_xy.nes | pass | PASS: Blargg status 0 07-abs_xy Passed |
-| 98 | 0 | nes-test-roms/instr_test-v5/rom_singles/08-ind_x.nes | pass | PASS: Blargg status 0 08-ind_x Passed |
-| 99 | 0 | nes-test-roms/instr_test-v5/rom_singles/09-ind_y.nes | pass | PASS: Blargg status 0 09-ind_y Passed |
-| 100 | 0 | nes-test-roms/instr_test-v5/rom_singles/10-branches.nes | pass | PASS: Blargg status 0 10-branches Passed |
-| 101 | 0 | nes-test-roms/instr_test-v5/rom_singles/11-stack.nes | pass | PASS: Blargg status 0 11-stack Passed |
-| 102 | 0 | nes-test-roms/instr_test-v5/rom_singles/12-jmp_jsr.nes | pass | PASS: Blargg status 0 12-jmp_jsr Passed |
-| 103 | 0 | nes-test-roms/instr_test-v5/rom_singles/13-rts.nes | pass | PASS: Blargg status 0 13-rts Passed |
-| 104 | 0 | nes-test-roms/instr_test-v5/rom_singles/14-rti.nes | pass | PASS: Blargg status 0 14-rti Passed |
-| 105 | 0 | nes-test-roms/instr_test-v5/rom_singles/15-brk.nes | pass | PASS: Blargg status 0 15-brk Passed |
-| 106 | 0 | nes-test-roms/instr_test-v5/rom_singles/16-special.nes | pass | PASS: Blargg status 0 16-special Passed |
-| 107 | 0 | nes-test-roms/instr_timing/rom_singles/1-instr_timing.nes | pass | PASS: Blargg status 0 Instruction timing test Takes about 25 second... |
-| 108 | 0 | nes-test-roms/instr_timing/rom_singles/2-branch_timing.nes | pass | PASS: Blargg status 0 2-branch_timing Passed |
+| 72 | 0 | nes-test-roms/instr_misc/rom_singles/01-abs_x_wrap.nes | pass | PASS: Blargg status 0 cycles=355274 resets=0 01-abs_x_wrap Passed |
+| 73 | 0 | nes-test-roms/instr_misc/rom_singles/02-branch_wrap.nes | pass | PASS: Blargg status 0 cycles=325489 resets=0 02-branch_wrap Passed |
+| 74 | 0 | nes-test-roms/instr_misc/rom_singles/03-dummy_reads.nes | pass | PASS: Blargg status 0 cycles=1665623 resets=0 03-dummy_reads Passed |
+| 75 | 0 | nes-test-roms/instr_misc/rom_singles/04-dummy_reads_apu.nes | pass | PASS: Blargg status 0 cycles=4167195 resets=0 04-dummy_reads_apu Passed |
+| 76 | 0 | nes-test-roms/instr_test-v3/rom_singles/01-implied.nes | pass | PASS: Blargg status 0 cycles=2886643 resets=0 01-implied Passed |
+| 77 | 0 | nes-test-roms/instr_test-v3/rom_singles/02-immediate.nes | pass | PASS: Blargg status 0 cycles=2588839 resets=0 02-immediate Passed |
+| 78 | 0 | nes-test-roms/instr_test-v3/rom_singles/03-zero_page.nes | pass | PASS: Blargg status 0 cycles=3452475 resets=0 03-zero_page Passed |
+| 79 | 0 | nes-test-roms/instr_test-v3/rom_singles/04-zp_xy.nes | pass | PASS: Blargg status 0 cycles=7740894 resets=0 04-zp_xy Passed |
+| 80 | 0 | nes-test-roms/instr_test-v3/rom_singles/05-absolute.nes | pass | PASS: Blargg status 0 cycles=3273796 resets=0 05-absolute Passed |
+| 81 | 0 | nes-test-roms/instr_test-v3/rom_singles/06-abs_xy.nes | pass | PASS: Blargg status 0 cycles=10897644 resets=0 06-abs_xy Passed |
+| 82 | 0 | nes-test-roms/instr_test-v3/rom_singles/07-ind_x.nes | pass | PASS: Blargg status 0 cycles=4345897 resets=0 07-ind_x Passed |
+| 83 | 0 | nes-test-roms/instr_test-v3/rom_singles/08-ind_y.nes | pass | PASS: Blargg status 0 cycles=4107652 resets=0 08-ind_y Passed |
+| 84 | 0 | nes-test-roms/instr_test-v3/rom_singles/09-branches.nes | pass | PASS: Blargg status 0 cycles=1218924 resets=0 09-branches Passed |
+| 85 | 0 | nes-test-roms/instr_test-v3/rom_singles/10-stack.nes | pass | PASS: Blargg status 0 cycles=4881947 resets=0 10-stack Passed |
+| 86 | 0 | nes-test-roms/instr_test-v3/rom_singles/11-jmp_jsr.nes | pass | PASS: Blargg status 0 cycles=504191 resets=0 11-jmp_jsr Passed |
+| 87 | 0 | nes-test-roms/instr_test-v3/rom_singles/12-rts.nes | pass | PASS: Blargg status 0 cycles=414846 resets=0 12-rts Passed |
+| 88 | 0 | nes-test-roms/instr_test-v3/rom_singles/13-rti.nes | pass | PASS: Blargg status 0 cycles=474411 resets=0 13-rti Passed |
+| 89 | 0 | nes-test-roms/instr_test-v3/rom_singles/14-brk.nes | pass | PASS: Blargg status 0 cycles=772218 resets=0 14-brk Passed |
+| 90 | 0 | nes-test-roms/instr_test-v3/rom_singles/15-special.nes | pass | PASS: Blargg status 0 cycles=448129 resets=0 15-special Passed |
+| 91 | 0 | nes-test-roms/instr_test-v5/rom_singles/01-basics.nes | pass | PASS: Blargg status 0 cycles=567252 resets=0 01-basics Passed |
+| 92 | 0 | nes-test-roms/instr_test-v5/rom_singles/02-implied.nes | pass | PASS: Blargg status 0 cycles=2916437 resets=0 02-implied Passed |
+| 93 | 0 | nes-test-roms/instr_test-v5/rom_singles/03-immediate.nes | pass | PASS: Blargg status 0 cycles=2618628 resets=0 03-immediate Passed |
+| 94 | 0 | nes-test-roms/instr_test-v5/rom_singles/04-zero_page.nes | pass | PASS: Blargg status 0 cycles=3512049 resets=0 04-zero_page Passed |
+| 95 | 0 | nes-test-roms/instr_test-v5/rom_singles/05-zp_xy.nes | pass | PASS: Blargg status 0 cycles=7800466 resets=0 05-zp_xy Passed |
+| 96 | 0 | nes-test-roms/instr_test-v5/rom_singles/06-absolute.nes | pass | PASS: Blargg status 0 cycles=3303582 resets=0 06-absolute Passed |
+| 97 | 0 | nes-test-roms/instr_test-v5/rom_singles/07-abs_xy.nes | pass | PASS: Blargg status 0 cycles=10927435 resets=0 07-abs_xy Passed |
+| 98 | 0 | nes-test-roms/instr_test-v5/rom_singles/08-ind_x.nes | pass | PASS: Blargg status 0 cycles=4375691 resets=0 08-ind_x Passed |
+| 99 | 0 | nes-test-roms/instr_test-v5/rom_singles/09-ind_y.nes | pass | PASS: Blargg status 0 cycles=4107662 resets=0 09-ind_y Passed |
+| 100 | 0 | nes-test-roms/instr_test-v5/rom_singles/10-branches.nes | pass | PASS: Blargg status 0 cycles=1248718 resets=0 10-branches Passed |
+| 101 | 0 | nes-test-roms/instr_test-v5/rom_singles/11-stack.nes | pass | PASS: Blargg status 0 cycles=4911740 resets=0 11-stack Passed |
+| 102 | 0 | nes-test-roms/instr_test-v5/rom_singles/12-jmp_jsr.nes | pass | PASS: Blargg status 0 cycles=533981 resets=0 12-jmp_jsr Passed |
+| 103 | 0 | nes-test-roms/instr_test-v5/rom_singles/13-rts.nes | pass | PASS: Blargg status 0 cycles=474421 resets=0 13-rts Passed |
+| 104 | 0 | nes-test-roms/instr_test-v5/rom_singles/14-rti.nes | pass | PASS: Blargg status 0 cycles=444641 resets=0 14-rti Passed |
+| 105 | 0 | nes-test-roms/instr_test-v5/rom_singles/15-brk.nes | pass | PASS: Blargg status 0 cycles=772225 resets=0 15-brk Passed |
+| 106 | 0 | nes-test-roms/instr_test-v5/rom_singles/16-special.nes | pass | PASS: Blargg status 0 cycles=448129 resets=0 16-special Passed |
+| 107 | 0 | nes-test-roms/instr_timing/rom_singles/1-instr_timing.nes | pass | PASS: Blargg status 0 cycles=30135766 resets=0 Instruction timing test Takes about 25 seconds. Doesn't time the 8 branches and 12 illegal instructions. Official |
+| 108 | 0 | nes-test-roms/instr_timing/rom_singles/2-branch_timing.nes | pass | PASS: Blargg status 0 cycles=4167192 resets=0 2-branch_timing Passed |
 | 109 | 0 | nes-test-roms/nes15-1.0.0/nes15-NTSC.nes | static | 2 distinct of 3 pictures |
 | 110 | 0 | nes-test-roms/nes15-1.0.0/nes15-PAL.nes | static | 2 distinct of 3 pictures |
-| 111 | 0 | nes-test-roms/nes_instr_test/rom_singles/01-implied.nes | pass | PASS: Blargg status 0 01-implied Passed |
-| 112 | 0 | nes-test-roms/nes_instr_test/rom_singles/02-immediate.nes | pass | PASS: Blargg status 0 02-immediate Passed |
-| 113 | 0 | nes-test-roms/nes_instr_test/rom_singles/03-zero_page.nes | pass | PASS: Blargg status 0 03-zero_page Passed |
-| 114 | 0 | nes-test-roms/nes_instr_test/rom_singles/04-zp_xy.nes | pass | PASS: Blargg status 0 04-zp_xy Passed |
-| 115 | 0 | nes-test-roms/nes_instr_test/rom_singles/05-absolute.nes | pass | PASS: Blargg status 0 05-absolute Passed |
-| 116 | 0 | nes-test-roms/nes_instr_test/rom_singles/06-abs_xy.nes | pass | PASS: Blargg status 0 06-abs_xy Passed |
-| 117 | 0 | nes-test-roms/nes_instr_test/rom_singles/07-ind_x.nes | pass | PASS: Blargg status 0 07-ind_x Passed |
-| 118 | 0 | nes-test-roms/nes_instr_test/rom_singles/08-ind_y.nes | pass | PASS: Blargg status 0 08-ind_y Passed |
-| 119 | 0 | nes-test-roms/nes_instr_test/rom_singles/09-branches.nes | pass | PASS: Blargg status 0 09-branches Passed |
-| 120 | 0 | nes-test-roms/nes_instr_test/rom_singles/10-stack.nes | pass | PASS: Blargg status 0 10-stack Passed |
-| 121 | 0 | nes-test-roms/nes_instr_test/rom_singles/11-special.nes | pass | PASS: Blargg status 0 11-special Passed |
+| 111 | 0 | nes-test-roms/nes_instr_test/rom_singles/01-implied.nes | pass | PASS: Blargg status 0 cycles=1874076 resets=0 01-implied Passed |
+| 112 | 0 | nes-test-roms/nes_instr_test/rom_singles/02-immediate.nes | pass | PASS: Blargg status 0 cycles=1695393 resets=0 02-immediate Passed |
+| 113 | 0 | nes-test-roms/nes_instr_test/rom_singles/03-zero_page.nes | pass | PASS: Blargg status 0 cycles=2231447 resets=0 03-zero_page Passed |
+| 114 | 0 | nes-test-roms/nes_instr_test/rom_singles/04-zp_xy.nes | pass | PASS: Blargg status 0 cycles=5179732 resets=0 04-zp_xy Passed |
+| 115 | 0 | nes-test-roms/nes_instr_test/rom_singles/05-absolute.nes | pass | PASS: Blargg status 0 cycles=2112324 resets=0 05-absolute Passed |
+| 116 | 0 | nes-test-roms/nes_instr_test/rom_singles/06-abs_xy.nes | pass | PASS: Blargg status 0 cycles=7234597 resets=0 06-abs_xy Passed |
+| 117 | 0 | nes-test-roms/nes_instr_test/rom_singles/07-ind_x.nes | pass | PASS: Blargg status 0 cycles=3095083 resets=0 07-ind_x Passed |
+| 118 | 0 | nes-test-roms/nes_instr_test/rom_singles/08-ind_y.nes | pass | PASS: Blargg status 0 cycles=2916398 resets=0 08-ind_y Passed |
+| 119 | 0 | nes-test-roms/nes_instr_test/rom_singles/09-branches.nes | pass | PASS: Blargg status 0 cycles=980658 resets=0 09-branches Passed |
+| 120 | 0 | nes-test-roms/nes_instr_test/rom_singles/10-stack.nes | pass | PASS: Blargg status 0 cycles=3809818 resets=0 10-stack Passed |
+| 121 | 0 | nes-test-roms/nes_instr_test/rom_singles/11-special.nes | pass | PASS: Blargg status 0 cycles=295699 resets=0 11-special Passed |
 | 122 | 0 | nes-test-roms/nmi_sync/demo_ntsc.nes | static | 1 distinct of 3 pictures |
 | 123 | 0 | nes-test-roms/nmi_sync/demo_pal.nes | static | 1 distinct of 3 pictures |
 | 124 | 0 | nes-test-roms/nrom368/fail368.nes | static | 1 distinct of 3 pictures |
-| 125 | 0 | nes-test-roms/nrom368/test1.nes | load error | matnes-check: NROM requires 16 or 32 KiB of PRG data |
+| 125 | 0 | nes-test-roms/nrom368/test1.nes | static | 1 distinct of 3 pictures |
 | 126 | 0 | nes-test-roms/ny2011/ny2011.nes | runs | 3 distinct of 3 pictures |
-| 127 | 0 | nes-test-roms/oam_read/oam_read.nes | pass | PASS: Blargg status 0 ---------------- ---------------- -----------... |
-| 128 | 0 | nes-test-roms/oam_stress/oam_stress.nes | pass | PASS: Blargg status 0 ---------------- ---------------- -----------... |
+| 127 | 0 | nes-test-roms/oam_read/oam_read.nes | pass | PASS: Blargg status 0 cycles=831753 resets=0 ---------------- ---------------- ---------------- ---------------- ---------------- ---------------- ------------- |
+| 128 | 0 | nes-test-roms/oam_stress/oam_stress.nes | pass | PASS: Blargg status 0 cycles=50773931 resets=0 ---------------- ---------------- ---------------- ---------------- ---------------- ---------------- ----------- |
 | 129 | 0 | nes-test-roms/other/2003-test.nes | static | 1 distinct of 3 pictures |
 | 130 | 0 | nes-test-roms/other/BLOCKS.NES | runs | 3 distinct of 3 pictures |
 | 131 | 0 | nes-test-roms/other/Duelito.nes | runs | 2 distinct of 3 pictures |
@@ -294,22 +292,22 @@ differ.
 | 176 | 0 | nes-test-roms/pal_apu_tests/08.irq_timing.nes | static | 1 distinct of 3 pictures |
 | 177 | 0 | nes-test-roms/pal_apu_tests/10.len_halt_timing.nes | static | 1 distinct of 3 pictures |
 | 178 | 0 | nes-test-roms/pal_apu_tests/11.len_reload_timing.nes | static | 1 distinct of 3 pictures |
-| 179 | 0 | nes-test-roms/ppu_open_bus/ppu_open_bus.nes | fail | FAIL: Blargg status 3 Decay value should become zero by one second ... |
-| 180 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/01-vbl_basics.nes | pass | PASS: Blargg status 0 01-vbl_basics Passed |
-| 181 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/02-vbl_set_time.nes | pass | PASS: Blargg status 0 T+ 1 2 00 - V 01 - V 02 - V 03 - V 04 - - 05 ... |
-| 182 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/03-vbl_clear_time.nes | pass | PASS: Blargg status 0 00 V 01 V 02 V 03 V 04 V 05 V 06 - 07 - 08 - ... |
-| 183 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/04-nmi_control.nes | pass | PASS: Blargg status 0 04-nmi_control Passed |
-| 184 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/05-nmi_timing.nes | pass | PASS: Blargg status 0 00 4 01 4 02 4 03 3 04 3 05 3 06 3 07 3 08 3 ... |
-| 185 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/06-suppression.nes | pass | PASS: Blargg status 0 00 - N 01 - N 02 - N 03 - N 04 - - 05 V - 06 ... |
-| 186 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/07-nmi_on_timing.nes | pass | PASS: Blargg status 0 00 N 01 N 02 N 03 N 04 N 05 - 06 - 07 - 08 - ... |
-| 187 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/08-nmi_off_timing.nes | pass | PASS: Blargg status 0 03 - 04 - 05 - 06 - 07 N 08 N 09 N 0A N 0B N ... |
-| 188 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/09-even_odd_frames.nes | pass | PASS: Blargg status 0 00 01 01 02  09-even_odd_frames Passed |
-| 189 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/10-even_odd_timing.nes | pass | PASS: Blargg status 0 08 08 09 07  10-even_odd_timing Passed |
+| 179 | 0 | nes-test-roms/ppu_open_bus/ppu_open_bus.nes | pass | PASS: Blargg status 0 cycles=7472845 resets=0 ppu_open_bus Passed |
+| 180 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/01-vbl_basics.nes | pass | PASS: Blargg status 0 cycles=4230269 resets=0 01-vbl_basics Passed |
+| 181 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/02-vbl_set_time.nes | pass | PASS: Blargg status 0 cycles=5332158 resets=0 T+ 1 2 00 - V 01 - V 02 - V 03 - V 04 - - 05 V - 06 V - 07 V - 08 V - 02-vbl_set_time Passed |
+| 182 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/03-vbl_clear_time.nes | pass | PASS: Blargg status 0 cycles=5064128 resets=0 00 V 01 V 02 V 03 V 04 V 05 V 06 - 07 - 08 - 03-vbl_clear_time Passed |
+| 183 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/04-nmi_control.nes | pass | PASS: Blargg status 0 cycles=1043739 resets=0 04-nmi_control Passed |
+| 184 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/05-nmi_timing.nes | pass | PASS: Blargg status 0 cycles=6553166 resets=0 00 4 01 4 02 4 03 3 04 3 05 3 06 3 07 3 08 3 09 2 05-nmi_timing Passed |
+| 185 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/06-suppression.nes | pass | PASS: Blargg status 0 cycles=6642506 resets=0 00 - N 01 - N 02 - N 03 - N 04 - - 05 V - 06 V - 07 V N 08 V N 09 V N 06-suppression Passed |
+| 186 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/07-nmi_on_timing.nes | pass | PASS: Blargg status 0 cycles=5897988 resets=0 00 N 01 N 02 N 03 N 04 N 05 - 06 - 07 - 08 - 07-nmi_on_timing Passed |
+| 187 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/08-nmi_off_timing.nes | pass | PASS: Blargg status 0 cycles=6612724 resets=0 03 - 04 - 05 - 06 - 07 N 08 N 09 N 0A N 0B N 0C N 08-nmi_off_timing Passed |
+| 188 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/09-even_odd_frames.nes | pass | PASS: Blargg status 0 cycles=2086064 resets=0 00 01 01 02  09-even_odd_frames Passed |
+| 189 | 0 | nes-test-roms/ppu_vbl_nmi/rom_singles/10-even_odd_timing.nes | pass | PASS: Blargg status 0 cycles=4260049 resets=0 08 08 09 07  10-even_odd_timing Passed |
 | 190 | 0 | nes-test-roms/scanline-a1/scanline.nes | static | 1 distinct of 3 pictures |
 | 191 | 0 | nes-test-roms/scanline/scanline.nes | static | 1 distinct of 3 pictures |
 | 192 | 0 | nes-test-roms/soundtest/SNDTEST.NES | static | 1 distinct of 3 pictures |
-| 193 | 0 | nes-test-roms/sprdma_and_dmc_dma/sprdma_and_dmc_dma.nes | pass | PASS: Blargg status 0 T+ Clocks (decimal) 00 527 01 528 02 527 03 5... |
-| 194 | 0 | nes-test-roms/sprdma_and_dmc_dma/sprdma_and_dmc_dma_512.nes | pass | PASS: Blargg status 0 T+ Clocks (decimal) 00 525 01 526 02 525 03 5... |
+| 193 | 0 | nes-test-roms/sprdma_and_dmc_dma/sprdma_and_dmc_dma.nes | pass | PASS: Blargg status 0 cycles=4140931 resets=0 T+ Clocks (decimal) 00 527 01 528 02 527 03 528 04 527 05 526 06 525 07 526 08 525 09 526 0A 525 0B 526 0C 525 0D  |
+| 194 | 0 | nes-test-roms/sprdma_and_dmc_dma/sprdma_and_dmc_dma_512.nes | pass | PASS: Blargg status 0 cycles=4170711 resets=0 T+ Clocks (decimal) 00 525 01 526 02 525 03 526 04 524 05 525 06 526 07 527 08 527 09 528 0A 526 0B 527 0C 527 0D  |
 | 195 | 0 | nes-test-roms/sprite_hit_tests_2005.10.05/01.basics.nes | static | 1 distinct of 3 pictures |
 | 196 | 0 | nes-test-roms/sprite_hit_tests_2005.10.05/02.alignment.nes | static | 1 distinct of 3 pictures |
 | 197 | 0 | nes-test-roms/sprite_hit_tests_2005.10.05/03.corners.nes | static | 1 distinct of 3 pictures |
@@ -345,24 +343,24 @@ differ.
 | 227 | 1 | homebrew/nova/nova.nes | runs | 3 distinct of 3 pictures |
 | 228 | 1 | homebrew/pently/sfxed.nes | static | 1 distinct of 3 pictures |
 | 229 | 1 | nes-test-roms/MMC1_A12/mmc1_a12.nes | static | 1 distinct of 3 pictures |
-| 230 | 1 | nes-test-roms/apu_test/apu_test.nes | pass | PASS: Blargg status 0 8-dmc_rates Passed All 8 tests passed |
+| 230 | 1 | nes-test-roms/apu_test/apu_test.nes | pass | PASS: Blargg status 0 cycles=8842713 resets=0 8-dmc_rates Passed All 8 tests passed |
 | 231 | 1 | nes-test-roms/blargg_litewall/blargg_litewall-10c.nes | black | 1 distinct of 3 pictures |
 | 232 | 1 | nes-test-roms/blargg_litewall/blargg_litewall-9.nes | black | 1 distinct of 3 pictures |
 | 233 | 1 | nes-test-roms/blargg_nes_cpu_test5/cpu.nes | runs | 3 distinct of 3 pictures |
 | 234 | 1 | nes-test-roms/blargg_nes_cpu_test5/official.nes | runs | 3 distinct of 3 pictures |
-| 235 | 1 | nes-test-roms/cpu_interrupts_v2/cpu_interrupts.nes | fail | FAIL: Blargg status 1 NMI BRK 23  00  21  00  21  00  20  00  21  0... |
-| 236 | 1 | nes-test-roms/instr_misc/instr_misc.nes | pass | PASS: Blargg status 0 04-dummy_reads_apu Passed All 4 tests passed |
-| 237 | 1 | nes-test-roms/instr_test-v3/all_instrs.nes | pass | PASS: Blargg status 0 All 15 tests passed |
-| 238 | 1 | nes-test-roms/instr_test-v3/official_only.nes | pass | PASS: Blargg status 0 All 15 tests passed |
-| 239 | 1 | nes-test-roms/instr_test-v5/all_instrs.nes | pass | PASS: Blargg status 0 All 16 tests passed |
-| 240 | 1 | nes-test-roms/instr_test-v5/official_only.nes | pass | PASS: Blargg status 0 All 16 tests passed |
-| 241 | 1 | nes-test-roms/instr_timing/instr_timing.nes | pass | PASS: Blargg status 0 2-branch_timing Passed All 2 tests passed |
+| 235 | 1 | nes-test-roms/cpu_interrupts_v2/cpu_interrupts.nes | fail | FAIL: Blargg status 1 cycles=8366228 resets=0 NMI BRK 23  00  21  00  21  00  20  00  21  00  20  00  21  00  20  00  25  21  20  00  25  21  25  20  A29766A7 3 |
+| 236 | 1 | nes-test-roms/instr_misc/instr_misc.nes | pass | PASS: Blargg status 0 cycles=6698508 resets=0 04-dummy_reads_apu Passed All 4 tests passed |
+| 237 | 1 | nes-test-roms/instr_test-v3/all_instrs.nes | pass | PASS: Blargg status 0 cycles=69624971 resets=0 All 15 tests passed |
+| 238 | 1 | nes-test-roms/instr_test-v3/official_only.nes | pass | PASS: Blargg status 0 cycles=53692318 resets=0 All 15 tests passed |
+| 239 | 1 | nes-test-roms/instr_test-v5/all_instrs.nes | pass | PASS: Blargg status 0 cycles=71411801 resets=0 All 16 tests passed |
+| 240 | 1 | nes-test-roms/instr_test-v5/official_only.nes | pass | PASS: Blargg status 0 cycles=55598270 resets=0 All 16 tests passed |
+| 241 | 1 | nes-test-roms/instr_timing/instr_timing.nes | pass | PASS: Blargg status 0 cycles=38712562 resets=0 2-branch_timing Passed All 2 tests passed |
 | 242 | 1 | nes-test-roms/other/8bitpeoples_-_deadline_console_invitro.nes | runs | 3 distinct of 3 pictures |
 | 243 | 1 | nes-test-roms/other/Retrocoders - Years behind.NES | static | 1 distinct of 3 pictures |
 | 244 | 1 | nes-test-roms/other/blargg_litewall-9.nes | black | 1 distinct of 3 pictures |
 | 245 | 1 | nes-test-roms/other/midscanline.nes | static | 1 distinct of 3 pictures |
 | 246 | 1 | nes-test-roms/other/pulsar.nes | runs | 3 distinct of 3 pictures |
-| 247 | 1 | nes-test-roms/ppu_vbl_nmi/ppu_vbl_nmi.nes | pass | PASS: Blargg status 0 08 08 09 07  10-even_odd_timing Passed All 10... |
+| 247 | 1 | nes-test-roms/ppu_vbl_nmi/ppu_vbl_nmi.nes | pass | PASS: Blargg status 0 cycles=47944732 resets=0 08 08 09 07  10-even_odd_timing Passed All 10 tests passed |
 | 248 | 1 | nes-test-roms/scrolltest/scroll.nes | static | 1 distinct of 3 pictures |
 | 249 | 2 | homebrew/240p-test-mini/240pee.nes | runs | 3 distinct of 3 pictures |
 | 250 | 2 | nes-test-roms/240pee/240pee.nes | runs | 3 distinct of 3 pictures |
@@ -382,18 +380,18 @@ differ.
 | 264 | 4 | nes-test-roms/mmc3_irq_tests/4.Scanline_timing.nes | static | 2 distinct of 3 pictures |
 | 265 | 4 | nes-test-roms/mmc3_irq_tests/5.MMC3_rev_A.nes | static | 1 distinct of 3 pictures |
 | 266 | 4 | nes-test-roms/mmc3_irq_tests/6.MMC3_rev_B.nes | static | 1 distinct of 3 pictures |
-| 267 | 4 | nes-test-roms/mmc3_test/1-clocking.nes | pass | PASS: Blargg status 0 1-clocking Passed |
-| 268 | 4 | nes-test-roms/mmc3_test/2-details.nes | pass | PASS: Blargg status 0 2-details Passed |
-| 269 | 4 | nes-test-roms/mmc3_test/3-A12_clocking.nes | pass | PASS: Blargg status 0 3-A12_clocking Passed |
-| 270 | 4 | nes-test-roms/mmc3_test/4-scanline_timing.nes | fail | FAIL: Blargg status 12 Scanline 239 IRQ should occur later when $20... |
-| 271 | 4 | nes-test-roms/mmc3_test/5-MMC3.nes | pass | PASS: Blargg status 0 5-MMC3 Passed |
-| 272 | 4 | nes-test-roms/mmc3_test/6-MMC6.nes | fail | FAIL: Blargg status 3 IRQ shouldn't occur when reloading after coun... |
-| 273 | 4 | nes-test-roms/mmc3_test_2/rom_singles/1-clocking.nes | pass | PASS: Blargg status 0 1-clocking Passed |
-| 274 | 4 | nes-test-roms/mmc3_test_2/rom_singles/2-details.nes | pass | PASS: Blargg status 0 2-details Passed |
-| 275 | 4 | nes-test-roms/mmc3_test_2/rom_singles/3-A12_clocking.nes | pass | PASS: Blargg status 0 3-A12_clocking Passed |
-| 276 | 4 | nes-test-roms/mmc3_test_2/rom_singles/4-scanline_timing.nes | fail | FAIL: Blargg status 12 Scanline 239 IRQ should occur later when $20... |
-| 277 | 4 | nes-test-roms/mmc3_test_2/rom_singles/5-MMC3.nes | pass | PASS: Blargg status 0 5-MMC3 Passed |
-| 278 | 4 | nes-test-roms/mmc3_test_2/rom_singles/6-MMC3_alt.nes | fail | FAIL: Blargg status 2 IRQ shouldn't be set when reloading to 0 due ... |
+| 267 | 4 | nes-test-roms/mmc3_test/1-clocking.nes | pass | PASS: Blargg status 0 cycles=742418 resets=0 1-clocking Passed |
+| 268 | 4 | nes-test-roms/mmc3_test/2-details.nes | pass | PASS: Blargg status 0 cycles=801981 resets=0 2-details Passed |
+| 269 | 4 | nes-test-roms/mmc3_test/3-A12_clocking.nes | pass | PASS: Blargg status 0 cycles=742422 resets=0 3-A12_clocking Passed |
+| 270 | 4 | nes-test-roms/mmc3_test/4-scanline_timing.nes | fail | FAIL: Blargg status 12 cycles=8634843 resets=0 Scanline 239 IRQ should occur later when $2000=$10 4-scanline_timing Failed #12 |
+| 271 | 4 | nes-test-roms/mmc3_test/5-MMC3.nes | pass | PASS: Blargg status 0 cycles=682863 resets=0 5-MMC3 Passed |
+| 272 | 4 | nes-test-roms/mmc3_test/6-MMC6.nes | fail | FAIL: Blargg status 3 cycles=802520 resets=0 IRQ shouldn't occur when reloading after counter normally reaches 0 6-MMC6 Failed #3 |
+| 273 | 4 | nes-test-roms/mmc3_test_2/rom_singles/1-clocking.nes | pass | PASS: Blargg status 0 cycles=775714 resets=0 1-clocking Passed |
+| 274 | 4 | nes-test-roms/mmc3_test_2/rom_singles/2-details.nes | pass | PASS: Blargg status 0 cycles=865057 resets=0 2-details Passed |
+| 275 | 4 | nes-test-roms/mmc3_test_2/rom_singles/3-A12_clocking.nes | pass | PASS: Blargg status 0 cycles=775716 resets=0 3-A12_clocking Passed |
+| 276 | 4 | nes-test-roms/mmc3_test_2/rom_singles/4-scanline_timing.nes | fail | FAIL: Blargg status 12 cycles=9054734 resets=0 Scanline 239 IRQ should occur later when $2000=$10 4-scanline_timing Failed #12 |
+| 277 | 4 | nes-test-roms/mmc3_test_2/rom_singles/5-MMC3.nes | pass | PASS: Blargg status 0 cycles=745933 resets=0 5-MMC3 Passed |
+| 278 | 4 | nes-test-roms/mmc3_test_2/rom_singles/6-MMC3_alt.nes | fail | FAIL: Blargg status 2 cycles=894834 resets=0 IRQ shouldn't be set when reloading to 0 due to counter naturally reaching 0 previously 6-MMC3_alt Failed #2 |
 | 279 | 4 | nes-test-roms/other/BladeBuster.nes | runs | 3 distinct of 3 pictures |
 | 280 | 4 | nes-test-roms/other/DROPOFF7.NES | static | 1 distinct of 3 pictures |
 | 281 | 4 | nes-test-roms/other/high-hopes.nes | black | 1 distinct of 3 pictures |
@@ -404,13 +402,13 @@ differ.
 | 286 | 5 | nes-test-roms/mmc5test/mmc5test.nes | static | 2 distinct of 3 pictures |
 | 287 | 5 | nes-test-roms/mmc5test_v2/mmc5test.nes | runs | 3 distinct of 3 pictures |
 | 288 | 5 | nes-test-roms/other/firefly.nes | runs | 3 distinct of 3 pictures |
-| 289 | 7 | nes-test-roms/other/oam3.nes | load error | matnes-check: AxROM requires PRG data in whole 32 KiB banks |
+| 289 | 7 | nes-test-roms/other/oam3.nes | static | 1 distinct of 3 pictures |
 | 290 | 11 | nes-test-roms/other/fceuxd.nes | static | 1 distinct of 3 pictures |
 | 291 | 11 | nes-test-roms/other/nestopia.nes | static | 1 distinct of 3 pictures |
 | 292 | 11 | nes-test-roms/other/nintendulator.nes | static | 1 distinct of 3 pictures |
 | 293 | 11 | nes-test-roms/other/test001.nes | runs | 3 distinct of 3 pictures |
 | 294 | 22 | nes-test-roms/m22chrbankingtest/0-127.nes | runs | 3 distinct of 3 pictures |
-| 295 | 28 | nes-test-roms/other/Streemerz_bundle.nes | mapper missing | matnes-check: Unsupported mapper 28; implemented: 0, 1, 2, 3, 4, 5,... |
-| 296 | 28 | nes-test-roms/other/test28.nes | mapper missing | matnes-check: Unsupported mapper 28; implemented: 0, 1, 2, 3, 4, 5,... |
+| 295 | 28 | nes-test-roms/other/Streemerz_bundle.nes | runs | 3 distinct of 3 pictures |
+| 296 | 28 | nes-test-roms/other/test28.nes | static | 1 distinct of 3 pictures |
 | 297 | 34 | nes-test-roms/240pee/240pee-bnrom.nes | runs | 3 distinct of 3 pictures |
 | 298 | ? | nes-test-roms/other/LINUSMUS.NES | load error | matnes-check: Invalid iNES header (expected a .nes file) |

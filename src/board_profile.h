@@ -13,7 +13,7 @@ namespace matnes {
 // cartridge properties live here: never game-specific code paths.
 enum class BoardType {
     Nrom, Fme7, Sunsoft5b, Mmc1, Uxrom, Cnrom, Axrom, Mmc3,
-    Mmc2, Mmc4, ColorDreams, Mapper34, Gxrom, Camerica, Vrc24, Mmc5
+    Mmc2, Mmc4, ColorDreams, Mapper34, Gxrom, Camerica, Vrc24, Mmc5, Action53
 };
 // Region is data for the machine clock (B6); it does not select a mapper.
 enum class Region { Ntsc, Pal };

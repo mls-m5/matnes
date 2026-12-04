@@ -45,7 +45,11 @@ DiscreteMapper::DiscreteMapper(const cartrige::RomData &rom, Kind kind) : _rom(r
     const std::string name = kindName(kind);
     const auto prgSize = _rom.progRomData.size();
     if (prgSize == 0 || prgSize % bank16 != 0) throw std::runtime_error(name + " requires PRG data in whole 16 KiB banks");
-    if (needs32k(kind) && prgSize % bank32 != 0) throw std::runtime_error(name + " requires PRG data in whole 32 KiB banks");
+    // AxROM with one 16 KiB bank (e.g. blargg's oam3) mirrors it into both halves.
+    const bool axrom16 = kind == Kind::Axrom && prgSize == bank16;
+    if (needs32k(kind) && prgSize % bank32 != 0 && !axrom16) {
+        throw std::runtime_error(name + " requires PRG data in whole 32 KiB banks (AxROM: or one 16 KiB bank)");
+    }
     if (kind == Kind::Cnrom && prgSize > bank32) throw std::runtime_error("CNROM has at most 32 KiB PRG");
     if (_rom.charRomData.size() % bank8 != 0) throw std::runtime_error(name + " requires CHR data in whole 8 KiB banks");
     if (!switchesChr(kind) && _rom.charRomData.size() > bank8) throw std::runtime_error(name + " has at most 8 KiB CHR");
@@ -63,6 +67,10 @@ void DiscreteMapper::apply() {
     const auto prgSize = _rom.progRomData.size();
     const std::size_t chrSize = _chrRam.empty() ? _rom.charRomData.size() : _chrRam.size();
     const auto prg32 = [&](unsigned bank) {
+        if (prgSize < bank32) { // AxROM with 16 KiB: mirrored.
+            _prgOffset = {0, 0};
+            return;
+        }
         const std::size_t base = (bank % (prgSize / bank32)) * bank32;
         _prgOffset = {base, base + bank16};
     };

@@ -40,6 +40,7 @@ add_library(matnes_core STATIC
     src/mapper69.cpp
     src/mapper_mmc1.cpp
     src/mapper_discrete.cpp
+    src/mapper_action53.cpp
     src/mapper_mmc3.cpp
     src/mapper_mmc2.cpp
     src/mapper_vrc24.cpp
@@ -291,6 +292,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             unofficial
             chr
             assembler_nrom
+            mapper_action53
             timing
             ppu_registers
             ppu_render
