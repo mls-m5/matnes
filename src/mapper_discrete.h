@@ -13,7 +13,8 @@ namespace matnes {
 //
 // - UxROM (2): 16 KiB at $8000, last bank fixed.
 // - CNROM (3): 8 KiB CHR.
-// - AxROM (7): 32 KiB PRG, one-screen CIRAM page from bit 4.
+// - AxROM (7): 32 KiB PRG, one-screen CIRAM page from bit 4. A single 16 KiB
+//   PRG bank is mirrored into both halves.
 // - Color Dreams (11): PRG 32 KiB from bits 0-1, CHR 8 KiB from bits 4-7.
 // - BNROM (34): 32 KiB PRG from the latch.
 // - NINA-001 (34 with more than 8 KiB CHR, or NES 2.0 submapper 1): 8 KiB

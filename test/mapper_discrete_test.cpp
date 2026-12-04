@@ -66,6 +66,18 @@ TEST_CASE("CNROM switches 8 KiB CHR, mirrors 16 KiB PRG and uses header mirrorin
     EXPECT_TRUE(pages(mapper) == (std::array<uint8_t, 4>{0, 0, 1, 1}));
 }
 
+TEST_CASE("AxROM with a single 16 KiB PRG bank mirrors it into both halves") {
+    const auto rom = discreteRom(7, 16 * 1024, 16 * 1024, 0);
+    DiscreteMapper mapper(rom, Kind::Axrom);
+    EXPECT_EQ(mapper.peek(0x8000).value(), 0);
+    EXPECT_EQ(mapper.peek(0xc000).value(), 0);
+    mapper.write(0x8000, 0x13); // Bank bits are ignored; page from bit 4.
+    EXPECT_EQ(mapper.peek(0xffff).value(), 0);
+    EXPECT_TRUE(pages(mapper) == (std::array<uint8_t, 4>{1, 1, 1, 1}));
+    const auto odd = discreteRom(7, 48 * 1024, 16 * 1024, 0); // Neither 16 KiB nor whole 32 KiB banks.
+    EXPECT_THROW(DiscreteMapper(odd, Kind::Axrom), std::runtime_error);
+}
+
 TEST_CASE("AxROM switches 32 KiB PRG and picks a one-screen CIRAM page with bit 4") {
     const auto rom = discreteRom(7, 128 * 1024, 32 * 1024, 0);
     DiscreteMapper mapper(rom, Kind::Axrom);
@@ -116,7 +128,7 @@ TEST_CASE("Savestates restore the latch and CHR-RAM; mappers 2, 3 and 7 load fro
 
 TEST_CASE("Malformed discrete images are refused") {
     EXPECT_THROW(DiscreteMapper(discreteRom(3, 16 * 1024, 16 * 1024, 0), Kind::Cnrom), std::runtime_error);
-    EXPECT_THROW(DiscreteMapper(discreteRom(7, 16 * 1024, 16 * 1024, 0), Kind::Axrom), std::runtime_error);
+    EXPECT_THROW(DiscreteMapper(discreteRom(7, 48 * 1024, 16 * 1024, 0), Kind::Axrom), std::runtime_error);
     EXPECT_THROW(DiscreteMapper(discreteRom(2, 32 * 1024, 16 * 1024, 2), Kind::Uxrom), std::runtime_error);
 }
 

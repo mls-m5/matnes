@@ -33,8 +33,11 @@ MatGui demo and is not the game's PPU.
   the latch's bits 7..6, and the buffer is then filled from the nametable beneath
   (`address − $1000`). The increment is 1 or 32. The special increment during
   rendering belongs to C2.
-- Write-only registers read as the PPU's I/O latch. Latch decay is not
-  modelled.
+- Write-only registers read as the PPU's I/O latch ("decay register"). Writes
+  drive all eight bits; reads drive only the bits the PPU defines: `$2002` bits
+  7..5, `$2004` all, `$2007` all below `$3F00` and bits 5..0 for the palette.
+  Reading a write-only register drives nothing. A bit that has not been driven
+  for 36 frames (PAL 30, about 600 ms) reads as 0 (blargg `ppu_open_bus`).
 
 ### Side-effect-free views (DBG1/DBG2)
 

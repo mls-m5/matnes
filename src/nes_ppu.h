@@ -174,7 +174,10 @@ public:
     const std::array<uint8_t, 32> &paletteRam() const { return _palette; }
     const std::array<uint8_t, 2048> &ciram() const { return _ciram; }
     uint8_t readBuffer() const { return _readBuffer; }
-    uint8_t ioLatch() const { return _ioLatch; }
+    // The PPU-side data bus latch as a read would see it now (decayed bits 0).
+    uint8_t ioLatch() const { syncView(); return latch(); }
+    // Frames a latch bit holds its value without a refresh (about 600 ms).
+    int latchDecayFrames() const { return _pal ? 30 : 36; }
 
     void setStatusForTest(uint8_t status) { sync(); _status = status; }
     // Drawing option, not hardware state: with the limit off every in-range
@@ -223,7 +226,9 @@ private:
     void writeVram(uint16_t address, uint8_t value);
     uint16_t ciramOffset(uint16_t address) const;
     uint8_t readPalette(uint16_t address) const;
-    uint8_t statusRead() const { return static_cast<uint8_t>((_status & 0xe0u) | (_ioLatch & 0x1fu)); }
+    uint8_t statusRead() const { return static_cast<uint8_t>((_status & 0xe0u) | (latch() & 0x1fu)); }
+    uint8_t latch() const;
+    void refreshLatch(uint8_t value, uint8_t bits);
     uint8_t dataRead() const;
     void incrementAfterData();
     bool renderingLine() const { return _scanline < visibleLines || _scanline == _lines - 1; }
@@ -245,7 +250,10 @@ private:
     uint8_t _status = 0;
     uint8_t _oamAddress = 0;
     uint8_t _readBuffer = 0;
-    uint8_t _ioLatch = 0; // PPU-side data bus latch; decay is not modelled.
+    // PPU-side data bus latch ("decay register"). Each bit keeps its value
+    // for latchDecayFrames() after it was last driven, then reads as 0.
+    uint8_t _ioLatch = 0;
+    std::array<uint64_t, 8> _latchStamp{}; // Frame number each bit was last driven.
     std::array<uint8_t, 256> _oam{};
     std::array<uint8_t, 32> _palette{};
     std::array<uint8_t, 2048> _ciram{};
