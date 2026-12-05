@@ -90,6 +90,7 @@ function playerMask(player, pad) {
         if (pad && b.pad && padInputHeld(pad, b.pad[i])) mask |= 1 << i;
     }
     if (pad && !b.pad) mask |= standardPadMask(pad);
+    if (player === 0 && window.matnesTouch) mask |= window.matnesTouch.mask(); // On-screen controls (touch.js).
     return mask;
 }
 // The first new button press or stick push since the capture started.
@@ -1114,6 +1115,11 @@ byId("resume-overlay").addEventListener("click", async () => {
 function toggleFullscreen() {
     if (document.fullscreenElement) {
         document.exitFullscreen();
+    } else if (window.matnesTouch && window.matnesTouch.visible() && window.matnesPwa) {
+        // Phones: the whole page (picture and touch controls), locked to landscape (pwa.js).
+        window.matnesPwa.playFullscreen().catch(() => {
+            status.textContent = "Fullscreen is not allowed here.";
+        });
     } else if (screenCanvas.requestFullscreen) {
         screenCanvas.requestFullscreen().catch(() => {
             status.textContent = "Fullscreen is not allowed here.";

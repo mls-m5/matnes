@@ -131,6 +131,45 @@ the reason, for example "Could not start Mega Man 2.nes: Unsupported mapper 1
 demo. The page adds common mapper names (MMC1, UxROM, CNROM, MMC3, AxROM, ...)
 to the core's message. `OK` or `Esc` closes the box.
 
+**Phone: touch controls (`web/touch.js`).** A D-pad, B, A, Select and Start
+drawn over the page, shown on touch screens (`(pointer: coarse)`) or as chosen
+in Menu > Buttons > Touch controls (on touch screens / always / off). Pointer
+events with capture give multi-touch: a finger that starts on the D-pad picks
+one of eight 45-degree sectors around its centre (a small dead centre) and can
+slide between directions and off the pad; a finger on a button follows what is
+under it, so it slides from A to B. Pressed parts light up, and a new press
+vibrates for 12 ms where `navigator.vibrate` exists (can be turned off). Size
+(60-160 %) and opacity (15-100 %) are saved in `localStorage` (`matnes-touch`).
+The mask goes through `playerMask(0)` in `app.js`, ORed with the keyboard and
+the Gamepad API. Portrait: the controls sit under the picture (D-pad and A/B,
+Select/Start below). Landscape: the header goes, the picture is centred at the
+height that fits, the D-pad is on the left and A/B on the right (fixed, with
+the safe-area insets). Fullscreen on a touch screen takes the whole page and
+locks the screen to landscape where the browser allows it (`pwa.js`).
+
+**Installable web app (`web/manifest.json`, `web/pwa.js`, `web/sw.js`).** The
+manifest names the app matnes, `display: fullscreen`, `orientation: any`, with
+icons drawn by `tools/make_web_icons.py` (32×32 pixel art scaled up; a
+maskable variant with a safe margin). The build writes the matnes version into
+the site's `sw.js` (`cmake/web_service_worker.cmake`, after every link), so a
+new build is a new service worker with its own cache (`matnes-VERSION`). The
+worker precaches the site, answers the site's files from that cache (offline,
+and never a mix of versions) and drops older caches when it activates. The
+first install takes over silently; a later version waits and the page shows
+"A new version of matnes is ready" with Reload/Later, so it never switches
+under a running game. Builds of the same commit share a version (a `-dirty`
+build is not a new worker): clear the site data when testing local changes.
+
+**Phone check.** `tools/web-touch-check.cjs SITE OUT` runs headless Chromium
+with mobile emulation (touch, 412×915 and 915×412): controls shown, D-pad
+right, slide to up-right and up, a second finger on A, sliding it to B,
+release, Start, the size setting, the manifest, the service worker, an offline
+start, the update prompt and the switch to the new cache, both layouts, and
+no controls on a desktop. Screenshots: `touch-portrait.png`,
+`touch-landscape.png`, `touch-update.png`. Run here 2026-12-05 with the shared
+`/pis/tools/browser` Chromium (`LD_LIBRARY_PATH` must include its `runtime`
+and `runtime/al2023/lib`): passed.
+
 **Browser check.** `tools/web-browser-check.cjs SITE OUT SMOKE.nes` drives a
 real headless Chromium (Playwright; `MATNES_PLAYWRIGHT`/`MATNES_CHROMIUM`
 choose the module and binary). It covers the menu, the mapper-1 message (a
