@@ -106,7 +106,9 @@ How it works (`tools/rpi_image.py`):
   drawn by `tools/rpi-splash.py` from the project font) and makes it the
   default, then rebuilds the initramfs once (the package's own rebuild is
   skipped) so the splash starts early. Restart and power off show it too,
-  with "Restarting" / "Shutting down". If matnes fails, `start.sh` switches
+  with "Restarting" / "Shutting down". Text on the splash is drawn from
+  the theme's own glyph images (the project font), so Plymouth's label plugin
+  (Pango, cairo and a font: 13 packages, 2 MB) is not needed. If matnes fails, `start.sh` switches
   the console back to text mode and shows the messages.
 - The release workflow builds the image from the release's arm64 `.deb`,
   which is built on Debian 12 (bookworm) for the bookworm `.deb`. Raspberry
