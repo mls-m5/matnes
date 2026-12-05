@@ -38,7 +38,8 @@ PAYLOAD_SOURCES = HERE.parent / "packaging" / "rpi"
 LITE_INDEX = "https://downloads.raspberrypi.com/raspios_lite_arm64/images/"
 # Not pulled in by the Depends chain of libgles2/libsdl2 but needed to draw
 # with KMS/DRM: the Mesa EGL vendor and the V3D/VC4 drivers.
-EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1"]  # libegl1: SDL dlopens libEGL.so.1.
+# SDL dlopens libEGL.so.1 and libasound.so.2, so nothing links them.
+EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1", "libasound2t64"]
 
 
 def log(*parts):
@@ -320,9 +321,9 @@ def verify_binaries(image, rootfs_offset, debs, work, matnes_deb):
         subprocess.run(["dpkg-deb", "-x", str(deb), str(sysroot)], check=True)
     # Loaded at run time (dlopen), so running the programs does not prove them.
     libdir = sysroot / "usr" / "lib" / "aarch64-linux-gnu"
-    for needed in ("libEGL.so.1", "libEGL_mesa.so.0", "libgbm.so.1"):
+    for needed in ("libEGL.so.1", "libEGL_mesa.so.0", "libgbm.so.1", "libasound.so.2"):
         if not (libdir / needed).exists():
-            raise RuntimeError(f"{needed} is missing from the image: kmsdrm would fail with 'EGL not initialized'")
+            raise RuntimeError(f"{needed} is missing from the image (SDL loads it at run time: no picture or no sound)")
     if not (sysroot / "usr" / "share" / "glvnd" / "egl_vendor.d" / "50_mesa.json").exists():
         # Only the added packages' /usr/share is unpacked here, not the image's own.
         log("note: 50_mesa.json is not in the added packages (fine if the image already has libegl-mesa0)")

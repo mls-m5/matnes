@@ -29,6 +29,24 @@ display_mode="$(setting display_mode)"; [ -n "$display_mode" ] && args+=(--displ
 blend="$(setting blend)";               [ -n "$blend" ] && args+=(--blend "$blend")
 
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
+
+# Sound: without a desktop SDL talks to ALSA, whose default card on a Pi 4 is
+# the 3.5 mm jack. Use the HDMI port the TV is on (vc4hdmi0/1, through ALSA's
+# hdmi: device, which converts to the IEC958 format the HDMI driver wants).
+audio_device="$(setting audio_device)"
+if [ -z "$audio_device" ] && [ -z "${AUDIODEV:-}" ]; then
+    for port in 1 2; do
+        for status in "${MATNES_TEST_ROOT:-}"/sys/class/drm/card*-HDMI-A-$port/status; do
+            if [ -f "$status" ] && [ "$(cat "$status")" = connected ]; then
+                audio_device="hdmi:CARD=vc4hdmi$((port - 1)),DEV=0"
+                break 2
+            fi
+        done
+    done
+fi
+if [ -n "$audio_device" ]; then
+    export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-alsa}" AUDIODEV="$audio_device"
+fi
 command=("$matnes" --console "${args[@]}")
 rom="$(setting rom)"
 if [ -n "$rom" ]; then
