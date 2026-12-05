@@ -40,7 +40,7 @@ LITE_INDEX = "https://downloads.raspberrypi.com/raspios_lite_arm64/images/"
 # with KMS/DRM: the Mesa EGL vendor and the V3D/VC4 drivers.
 # SDL dlopens libEGL.so.1 and libasound.so.2, so nothing links them.
 EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1", "libasound2t64",
-                  "plymouth"]  # Boot splash (script plugin; our theme in packaging/rpi/plymouth).
+                  "plymouth", "fontconfig"]  # Boot splash (script plugin; our theme in packaging/rpi/plymouth).
 # Quiet boot with the splash: no kernel or systemd text, no blinking cursor;
 # plymouth ignores the serial console (console=serial0 is in the stock line).
 QUIET_BOOT = ["quiet", "splash", "loglevel=3", "logo.nologo", "vt.global_cursor_default=0",

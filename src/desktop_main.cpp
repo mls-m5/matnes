@@ -1157,7 +1157,9 @@ int run(const Options &options) {
         } else {
             SDL_SetWindowFullscreen(window.get(), fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
         }
-        SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+        const char *driver = SDL_GetCurrentVideoDriver();
+        const bool kmsdrm = driver && std::string_view(driver) == "KMSDRM";
+        SDL_ShowCursor(fullscreen || kmsdrm ? SDL_DISABLE : SDL_ENABLE);
     };
     const auto toggleFullscreen = [&] {
         fullscreen = !fullscreen;
@@ -1328,6 +1330,11 @@ int run(const Options &options) {
     std::optional<matnes::launcher::Launcher> launcher;
     bool inLauncher = false;
     std::string launcherMessage;
+    // Without a desktop (KMS/DRM) the picture always fills the screen and there
+    // is no pointer to use: hide SDL's cursor, also when one game is started directly.
+    if (const char *driver = SDL_GetCurrentVideoDriver(); driver && std::string_view(driver) == "KMSDRM") {
+        SDL_ShowCursor(SDL_DISABLE);
+    }
     if (options.console) {
         std::vector<std::filesystem::path> directories(options.romDirectories.begin(), options.romDirectories.end());
         if (directories.empty()) {
