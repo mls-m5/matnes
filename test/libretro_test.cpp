@@ -6,12 +6,17 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <dlfcn.h>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace {
 struct Host {
@@ -67,6 +72,17 @@ int16_t state(unsigned port, unsigned device, unsigned, unsigned id) {
     return port == 0 && device == RETRO_DEVICE_JOYPAD && ((host.pads >> id) & 1u);
 }
 
+#ifdef _WIN32
+struct Core {
+    HMODULE handle = LoadLibraryA(MATNES_LIBRETRO_PATH);
+    template <typename F> F fn(const char *name) {
+        return reinterpret_cast<F>(reinterpret_cast<void *>(GetProcAddress(handle, name)));
+    }
+    ~Core() {
+        if (handle) FreeLibrary(handle);
+    }
+};
+#else
 struct Core {
     void *handle = dlopen(MATNES_LIBRETRO_PATH, RTLD_NOW | RTLD_LOCAL);
     template <typename F> F fn(const char *name) { return reinterpret_cast<F>(dlsym(handle, name)); }
@@ -74,6 +90,7 @@ struct Core {
         if (handle) dlclose(handle);
     }
 };
+#endif
 
 std::vector<uint8_t> exampleRom() {
     std::ifstream in(MATNES_EXAMPLE_ROM, std::ios::binary);
