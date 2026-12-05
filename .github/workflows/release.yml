@@ -82,17 +82,22 @@ jobs:
 
           Check downloads with \`sha256sum -c SHA256SUMS\`.
           EOF
+          # Create through the REST API so the new release's id comes back directly:
+          # draft releases show up as "untagged-..." and may not be listed right away.
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "matnes $VERSION" --notes-file notes.md
             tag="$GITHUB_REF_NAME"
+            title="matnes $VERSION"
+            prerelease=false
           else
             tag="test-build-$GITHUB_RUN_NUMBER"
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" \
-              --title "matnes test build $VERSION" --notes-file notes.md
+            title="matnes test build $VERSION"
+            prerelease=true
           fi
-          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)"
-          [ -n "$id" ] || { echo "release not found"; exit 1; }
+          id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$title" \
+            -F body=@notes.md -F draft=true -F prerelease="$prerelease" --jq .id)"
+          [ -n "$id" ] || { echo "could not create the draft release"; exit 1; }
+          echo "Draft release $id for $tag"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   linux:
