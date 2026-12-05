@@ -956,7 +956,15 @@ int run(const Options &options) {
     // nullopt = keep the desktop mode (borderless fullscreen, no mode switch).
     const auto chosenMode = [&]() -> std::optional<matnes::display::Mode> {
         if (display.displayMode == "desktop") return std::nullopt;
-        if (display.displayMode == "auto") return matnes::display::autoMode(availableModes(), desktopMode());
+        if (display.displayMode == "auto") {
+            // Under a desktop (X11, Wayland) a real mode switch is fragile: on
+            // laptops it showed black or striped pictures until Alt+Tab. Only
+            // switch there when the desktop runs too slow (e.g. 4K at 30 Hz).
+            const char *driver = SDL_GetCurrentVideoDriver();
+            const bool desktopSession = driver && std::string_view(driver) != "KMSDRM";
+            if (desktopSession && desktopMode().refresh >= 50) return std::nullopt;
+            return matnes::display::autoMode(availableModes(), desktopMode());
+        }
         return matnes::display::parse(display.displayMode);
     };
     const auto displayModeLabel = [&] {

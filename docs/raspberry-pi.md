@@ -244,7 +244,9 @@ Causes and fixes for the second kind:
     `--display-mode`) picks the mode. **auto** (the default) keeps the
     desktop mode if it is 50 Hz or more at 1080p or lower; otherwise it picks
     the largest 60 Hz mode at 1080p or lower, so it never keeps 4K@30 when
-    the TV offers 1080p60. **desktop** never switches, and `1920x1080@60`,
+    the TV offers 1080p60. Under a desktop (X11, Wayland) auto keeps any
+    desktop mode of 50 Hz or more, since mode switches there can show a black
+    or striped picture. **desktop** never switches, and `1920x1080@60`,
     `1280x720@60` and so on are listed as the TV reports them. The choice is
     saved for this computer (`display.txt`); scaling stays integer.
   - For the whole system: add `video=HDMI-A-1:1920x1080@60` to
