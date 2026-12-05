@@ -11,6 +11,9 @@ holder, Mattias Lasersköld. The test programs, the pixel font and a few
 scripts are CC0, Rostbit is all rights reserved, and `libretro.h` is MIT; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+Contributions are welcome; they need the [Contributor License Agreement](CLA.md)
+(you keep your copyright). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Installing
 
 Releases on GitHub have a `.deb` for the Raspberry Pi 4/5 (`sudo apt install
