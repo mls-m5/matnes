@@ -58,6 +58,9 @@ See PI1–PI4 in the [game roadmap](docs/sunsoft-roadmap.md): aarch64 build, GLE
 
 - [ ] Measure emulation time and frame transfer separately on the Pi Zero 2 W. Aim for stable PAL and NTSC speed respectively (about 20.0 and 16.6 ms per frame) without audio dropouts. Also measure emulated frames per second without video output or speed limiting.
 - [ ] Reuse the frame buffer and texture in the Pi version instead of creating them on every redraw. Then optimize based on the measurements.
+- [ ] Native 50 Hz on a TV (owner wish 2026-12-05): when the display offers 1080p50/720p50 and a PAL game runs, offer (or choose under auto) 50 Hz with the PAL machine locked to it. Tested on the owner's Philips 436M6VBP monitor: it accepts 1080p50 but its panel converts to 60 Hz (even judder, also with the test pattern), so this needs a real 50 Hz TV to verify.
+- [ ] Variable refresh (VRR/FreeSync/G-Sync) on desktops: present at the machine's own rate.
+- [ ] Pixel smoothing measured on the Pi 4 at 1080p60 (2026-12-05): rounded 1.10 ms, smooth 3.42 ms per picture on the CPU; all 60 Hz presentations new, but smooth skipped more pictures (44 vs 13 in 600). Consider moving the 2xBR pass to the GPU or a worker thread before recommending it on the Pi.
 - [ ] Volume control (owner wish 2026-12-05): a VOLUME row in the pause menu (and keys/controller shortcut), saved per computer; scale the PCM before queueing, no clipping.
 - [ ] Try a separate ESP32-S3 frontend. Measure RAM, display bandwidth and audio on the actual board. Evaluate RGB565 and line buffers if a full frame buffer takes too much RAM.
 

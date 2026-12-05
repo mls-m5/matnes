@@ -25,3 +25,4 @@ bin/
 *.includes
 .qtc_clangd/
 *.creator.user.*
+__pycache__/
