@@ -1174,6 +1174,22 @@ function loadBlend() {
         return "0";
     }
 }
+function loadPixels() {
+    try {
+        return localStorage.getItem("matnes-pixels") || "0";
+    } catch (error) {
+        return "0";
+    }
+}
+byId("pixels").value = loadPixels();
+byId("pixels").addEventListener("change", () => {
+    if (wasm) wasm._matnes_set_pixels(Number(byId("pixels").value));
+    try {
+        localStorage.setItem("matnes-pixels", byId("pixels").value);
+    } catch (error) {
+        // Private mode: the choice lasts for this page only.
+    }
+});
 byId("blend").value = loadBlend();
 byId("blend").addEventListener("change", () => {
     if (wasm) wasm._matnes_set_blend(Number(byId("blend").value));
@@ -1251,6 +1267,7 @@ async function init() {
     wasm._matnes_set_integer_scale(byId("scale").value === "integer" ? 1 : 0);
     wasm._matnes_set_run_ahead(Number(byId("run-ahead").value));
     wasm._matnes_set_blend(Number(byId("blend").value));
+    wasm._matnes_set_pixels(Number(byId("pixels").value));
     renderBindings();
     new ResizeObserver(resizeScreen).observe(screenCanvas);
     new ResizeObserver(fitScreen).observe(document.querySelector(".stage"));

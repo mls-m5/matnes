@@ -23,10 +23,11 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_EQ(rows[8], "SCALING: INTEGER");
     EXPECT_EQ(rows[9], "DISPLAY: AUTO");
     EXPECT_EQ(rows[10], "BLEND: AUTO");
-    EXPECT_EQ(rows[11], "SPRITES: ALL (NO FLICKER)");
-    EXPECT_EQ(rows[12], "RUN-AHEAD: OFF");
-    EXPECT_EQ(rows[13], "AUDIO DELAY: 50 MS");
-    EXPECT_EQ(rows[14], "AUDIO OUT: SYSTEM DEFAULT");
+    EXPECT_EQ(rows[11], "PIXELS: SHARP");
+    EXPECT_EQ(rows[12], "SPRITES: ALL (NO FLICKER)");
+    EXPECT_EQ(rows[13], "RUN-AHEAD: OFF");
+    EXPECT_EQ(rows[14], "AUDIO DELAY: 50 MS");
+    EXPECT_EQ(rows[15], "AUDIO OUT: SYSTEM DEFAULT");
     menu.handle(MenuInput::Down, slot);
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleMode);
     menu.handle(MenuInput::Down, slot);
@@ -43,16 +44,20 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_TRUE(back.kind == CommandKind::CycleDisplayMode && back.step == -1);
     menu.handle(MenuInput::Down, slot); // BLEND
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleBlend);
+    menu.handle(MenuInput::Down, slot); // PIXELS: Left/Right and Select step through the modes.
+    const Command pixels = menu.handle(MenuInput::Left, slot);
+    EXPECT_TRUE(pixels.kind == CommandKind::CyclePixels && pixels.step == -1);
+    EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CyclePixels);
     // AUDIO OUT: Left/Right and Select step through the devices.
     for (int i = 0; i < 4; ++i) menu.handle(MenuInput::Down, slot);
     const Command audio = menu.handle(MenuInput::Left, slot);
     EXPECT_TRUE(audio.kind == CommandKind::CycleAudioOutput && audio.step == -1);
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleAudioOutput);
-    // The 17 rows scroll: the last one (QUIT) is drawn when selected.
+    // The 18 rows scroll: the last one (QUIT) is drawn when selected.
     for (int i = 0; i < 2; ++i) menu.handle(MenuInput::Down, slot);
     debugview::Image picture(256, 240);
     menu.draw(picture, status, input::defaults(), name);
-    EXPECT_EQ(menu.cursor(), 16u);
+    EXPECT_EQ(menu.cursor(), 17u);
     EXPECT_TRUE(menu.handle(MenuInput::Back, slot).kind == CommandKind::Resume);
     EXPECT_TRUE(!menu.open());
 }
