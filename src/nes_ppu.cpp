@@ -278,6 +278,7 @@ void NesPpu::evaluateSprites() {
     for (; n < 64 && _pendingCount < 8; ++n) {
         const auto base = static_cast<std::size_t>(n * 4u);
         if (!inRange(_oam[base])) continue;
+        _pendingIndex[_pendingCount] = static_cast<uint8_t>(n);
         _pending[_pendingCount++] = {_oam[base], _oam[base + 1], _oam[base + 2], _oam[base + 3], n == 0};
     }
     _extraPendingCount = 0;
@@ -286,6 +287,7 @@ void NesPpu::evaluateSprites() {
         for (unsigned k = n; k < 64; ++k) {
             const auto base = static_cast<std::size_t>(k * 4u);
             if (!inRange(_oam[base])) continue;
+            _extraIndex[_extraPendingCount] = static_cast<uint8_t>(k);
             _extraPending[_extraPendingCount++] = {_oam[base], _oam[base + 1], _oam[base + 2], _oam[base + 3], false};
         }
     }
@@ -323,11 +325,19 @@ void NesPpu::fetchSpritePattern(unsigned slot) {
     const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
     uint8_t low = readVram(address);
     uint8_t high = readVram(static_cast<uint16_t>(address + 8u));
+    if (_observer) reportSprite(_pendingIndex[slot], p.y, p.tile, p.attributes, p.x, row, low, high);
     if (p.attributes & 0x40u) {
         low = reverseBits(low);
         high = reverseBits(high);
     }
     _nextSprites[slot] = {p.x, p.attributes, low, high, p.zero};
+}
+
+void NesPpu::reportSprite(uint8_t index, uint8_t y, uint8_t tile, uint8_t attributes, uint8_t x, unsigned row,
+                          uint8_t low, uint8_t high) const {
+    const PpuObserver::SpriteRow report{index, y, tile, attributes, x, static_cast<uint8_t>(row),
+                                        static_cast<uint8_t>((_control & 0x20u) ? 16 : 8), low, high};
+    _observer->spriteRow(*this, _scanline, report);
 }
 
 void NesPpu::clockDot(Cartridge &cartridge) {
@@ -408,6 +418,15 @@ void NesPpu::catchUp() {
 // and advance() do there (shift, fetch, fine Y at 256, pixel), without the
 // per-dot range checks for the other parts of the line.
 void NesPpu::renderVisibleSpan() {
+    if (_captureBackground) {
+        renderVisibleSpanAs<true>();
+    } else {
+        renderVisibleSpanAs<false>();
+    }
+}
+
+template <bool Capture> void NesPpu::renderVisibleSpanAs() {
+    if constexpr (Capture) _lineStartV = _scroll.v;
     _spriteRowUsed = (_mask & maskSprites) && (_lineSpriteCount != 0 || _extraLineCount != 0);
     if (_spriteRowUsed) buildSpriteRow();
     const bool shiftBackground = (_mask & maskBackground) != 0;
@@ -424,8 +443,9 @@ void NesPpu::renderVisibleSpan() {
         }
         fetchBackground();
         if (dot == 256) _scroll.v = incrementFineY(_scroll.v);
-        spanPixel(dot - 1);
+        spanPixel<Capture>(dot - 1);
     }
+    if constexpr (Capture) _observer->backgroundLine(*this, _scanline, _backgroundLine.data(), _lineStartV, _scroll.x);
     _dot = 257;
 }
 
@@ -452,12 +472,17 @@ void NesPpu::buildSpriteRow() {
 }
 
 // outputPixel() for a span (rendering on, sprite row built by renderVisibleSpan).
-inline void NesPpu::spanPixel(int x) {
+template <bool Capture> inline void NesPpu::spanPixel(int x) {
     uint8_t pixel = 0, palette = 0;
-    if ((_mask & maskBackground) && (x >= 8 || (_mask & maskBackgroundLeft))) {
+    const bool background = (_mask & maskBackground) && (x >= 8 || (_mask & maskBackgroundLeft));
+    if (background) {
         const auto bit = static_cast<uint16_t>(0x8000u >> _scroll.x);
         pixel = static_cast<uint8_t>(((_patternHigh & bit) ? 2u : 0u) | ((_patternLow & bit) ? 1u : 0u));
         palette = static_cast<uint8_t>(((_attributeHigh & bit) ? 2u : 0u) | ((_attributeLow & bit) ? 1u : 0u));
+    }
+    if constexpr (Capture) {
+        _backgroundLine[static_cast<std::size_t>(x)] =
+            background ? readPalette(pixel == 0 ? 0x3f00 : static_cast<uint16_t>(0x3f00u + palette * 4u + pixel)) : 0xffu;
     }
     SpriteDot sprite{};
     if (_spriteRowUsed && (x >= 8 || (_mask & maskSpritesLeft))) sprite = _spriteRow[static_cast<std::size_t>(x)];
@@ -483,6 +508,7 @@ void NesPpu::transferLineSprites() {
         const auto row = static_cast<unsigned>(_scanline - p.y);
         const uint16_t address = spritePatternAddress(_control, p.tile, p.attributes, row);
         uint8_t low = peekVram(address), high = peekVram(static_cast<uint16_t>(address + 8u));
+        if (_observer) reportSprite(_extraIndex[i], p.y, p.tile, p.attributes, p.x, row, low, high);
         if (p.attributes & 0x40u) {
             low = reverseBits(low);
             high = reverseBits(high);
@@ -606,6 +632,7 @@ void NesPpu::renderDot() {
 void NesPpu::outputPixel() {
     const int x = _dot - 1;
     uint8_t colour;
+    if (_captureBackground) captureBackgroundPixel(x);
     if (!renderingEnabled()) {
         // Backdrop, or the palette entry v points at ("background palette hack").
         const auto v = static_cast<uint16_t>(_scroll.v & 0x3fffu);
@@ -663,6 +690,20 @@ void NesPpu::outputPixel() {
     _working[offset] = colour; // RGB is produced once per picture in startVblank().
 }
 
+// Slow-path twin of spanPixel's capture, one dot at a time.
+void NesPpu::captureBackgroundPixel(int x) {
+    if (x == 0) _lineStartV = _scroll.v;
+    uint8_t colour = 0xffu;
+    if (renderingEnabled() && (_mask & maskBackground) && (x >= 8 || (_mask & maskBackgroundLeft))) {
+        const auto bit = static_cast<uint16_t>(0x8000u >> _scroll.x);
+        const auto pixel = static_cast<uint8_t>(((_patternHigh & bit) ? 2u : 0u) | ((_patternLow & bit) ? 1u : 0u));
+        const auto palette = static_cast<uint8_t>(((_attributeHigh & bit) ? 2u : 0u) | ((_attributeLow & bit) ? 1u : 0u));
+        colour = readPalette(pixel == 0 ? 0x3f00 : static_cast<uint16_t>(0x3f00u + palette * 4u + pixel));
+    }
+    _backgroundLine[static_cast<std::size_t>(x)] = colour;
+    if (x == 255) _observer->backgroundLine(*this, _scanline, _backgroundLine.data(), _lineStartV, _scroll.x);
+}
+
 void NesPpu::startVblank() {
     if (!_suppressVblank) {
         _status = static_cast<uint8_t>(_status | statusVblank);
@@ -679,6 +720,7 @@ void NesPpu::startVblank() {
         for (std::size_t x = 0; x < ScreenFrames::width; ++x) line[x] = rgb[indices[x] & 0x3fu];
     }
     _frames.publish();
+    if (_observer) _observer->picture(*this);
 }
 
 void NesPpu::advance() {

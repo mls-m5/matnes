@@ -59,3 +59,8 @@ See PI1–PI4 in the [game roadmap](docs/sunsoft-roadmap.md): aarch64 build, GLE
 - [ ] Measure emulation time and frame transfer separately on the Pi Zero 2 W. Aim for stable PAL and NTSC speed respectively (about 20.0 and 16.6 ms per frame) without audio dropouts. Also measure emulated frames per second without video output or speed limiting.
 - [ ] Reuse the frame buffer and texture in the Pi version instead of creating them on every redraw. Then optimize based on the measurements.
 - [ ] Try a separate ESP32-S3 frontend. Measure RAM, display bandwidth and audio on the actual board. Evaluate RGB565 and line buffers if a full frame buffer takes too much RAM.
+
+## Graphics analysis
+
+- [x] Sprite dump: what the PPU really fetched for sprites each line (mid-frame bank switches and flicker included), grouped into composites and saved once per shape and palette as PNG + JSON (`matnes-check sprites`, Shift+F12 in `matnes`). See [docs/graphics-dumps.md](docs/graphics-dumps.md).
+- [x] Level map: the background layer pasted into large maps by following the scroll, with status bars dropped and one map per connected section (`matnes-check map`, Ctrl+F12 in `matnes`).
