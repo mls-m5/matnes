@@ -17,6 +17,11 @@ if(MATNES_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
     check_ipo_supported(RESULT matnes_ipo_supported OUTPUT matnes_ipo_message LANGUAGES CXX)
     if(matnes_ipo_supported)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # GCC's whole-program view reports std::string::push_back in the
+            # savestate writer as a memcpy overflow (a known false positive).
+            add_link_options(-Wno-stringop-overflow)
+        endif()
     else()
         message(STATUS "LTO not supported: ${matnes_ipo_message}")
     endif()
