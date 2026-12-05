@@ -1,0 +1,7 @@
+# Test data compared byte for byte: keep LF on Windows checkouts too.
+*.golden      text eol=lf
+*.checkpoints text eol=lf
+*.mnr         binary
+*.mnss        binary
+*.nes         binary
+*.chr         binary
