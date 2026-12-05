@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -927,6 +928,7 @@ int run(const Options &options) {
     // H: warn when the game does not run at full speed: the emulation is too
     // slow, or the display/presentation is (see the 1 s check below).
     std::string slowWarning;
+    std::string bannerText; // The warning the game renderer shows as its banner.
     int slowSeconds = 0;
     double lastSlowReport = -100;
     double windowEmulateMs = 0;
@@ -1019,8 +1021,11 @@ int run(const Options &options) {
                      static_cast<unsigned long long>(p.presentations), static_cast<unsigned long long>(p.newPictures),
                      static_cast<unsigned long long>(p.repeats), static_cast<unsigned long long>(p.skipped),
                      1.0 / displayInterval);
-        if (renderer->pixelMode() != matnes::PixelMode::Sharp) {
-            std::fprintf(stderr, "matnes: pixels %s, last 2x scaling %.2f ms per picture (CPU)\n",
+        if (renderer->pixelMode() != matnes::PixelMode::Sharp && renderer->gpuScaling()) {
+            std::fprintf(stderr, "matnes: pixels %s, 2x scaling on the GPU once per picture\n",
+                         matnes::pixelModeName(renderer->pixelMode()));
+        } else if (renderer->pixelMode() != matnes::PixelMode::Sharp) {
+            std::fprintf(stderr, "matnes: pixels %s, 2x scaling on the CPU (no GPU support), last %.2f ms per picture\n",
                          matnes::pixelModeName(renderer->pixelMode()), renderer->lastScaleMilliseconds());
         }
     };
@@ -1112,6 +1117,7 @@ int run(const Options &options) {
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
         renderer->setIntegerScale(integerScale);
         renderer->setPixelMode(display.pixels);
+        bannerText.clear();
         audioOut.clear();
         log.reset();
         infoPictures = 0;
@@ -1402,6 +1408,7 @@ int run(const Options &options) {
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
         renderer->setIntegerScale(integerScale);
         renderer->setPixelMode(display.pixels);
+        bannerText.clear();
         audioOut.clear();
         log.reset();
         infoPictures = 0;
@@ -1736,6 +1743,21 @@ int run(const Options &options) {
                     SDL_GL_GetDrawableSize(window.get(), &drawableWidth, &drawableHeight);
                     renderer->draw(drawableWidth, drawableHeight);
                     const auto rgba = matnes::ScreenRenderer::readPixels(drawableWidth, drawableHeight);
+                    if (renderer->pixelMode() != matnes::PixelMode::Sharp) {
+                        // The renderer's 2x picture against the CPU reference (pixel_scaler.h).
+                        const auto &picture = session.frames()->completed();
+                        std::vector<uint32_t> source(picture.size()), reference(4 * picture.size());
+                        std::memcpy(source.data(), picture.data(), source.size() * sizeof(uint32_t));
+                        matnes::scale2x(renderer->pixelMode(), source, matnes::ScreenFrames::width,
+                                        matnes::ScreenFrames::height, reference);
+                        const auto scaled = renderer->readScaled();
+                        std::size_t differ = scaled.size() == reference.size() ? 0 : reference.size();
+                        for (std::size_t i = 0; i < scaled.size() && i < reference.size(); ++i) {
+                            if ((scaled[i] ^ reference[i]) & 0x00ffffffu) ++differ; // RGB (little-endian).
+                        }
+                        std::fprintf(stderr, "matnes: pixels %s, %zu of %zu scaled pixels differ from the CPU reference\n",
+                                     matnes::pixelModeName(renderer->pixelMode()), differ, reference.size());
+                    }
                     std::ofstream out(*options.screenSnapshot, std::ios::binary);
                     out << "P6\n" << drawableWidth << ' ' << drawableHeight << "\n255\n";
                     for (std::size_t i = 0; i < rgba.size(); i += 4) out.write(reinterpret_cast<const char *>(&rgba[i]), 3);
@@ -1762,21 +1784,8 @@ int run(const Options &options) {
         int width = 0, height = 0;
         SDL_GL_GetDrawableSize(window.get(), &width, &height);
         const double drawStart = seconds();
-        if (inLauncher || menu.open() || !slowWarning.empty()) {
-            // The ROM list, the menu, or the game picture with the slowness warning on top.
-            matnes::debugview::Image picture = inLauncher ? composeLauncher() : menu.open() ? composeMenu() : [&] {
-                matnes::debugview::Image game(matnes::ScreenFrames::width, matnes::ScreenFrames::height);
-                const auto &source = session.frames() ? session.frames()->completed() : pattern.frames().completed();
-                for (std::size_t i = 0; i < source.size(); ++i) {
-                    for (std::size_t c = 0; c < 4; ++c) game.rgba[i * 4 + c] = source[i][c];
-                }
-                game.fill(0, 0, 256, 20, {80, 0, 0, 255});
-                std::string upperText;
-                for (char c : slowWarning) upperText += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                matnes::debugview::drawText(game, 3, 2, upperText.substr(0, 42), {255, 220, 220, 255});
-                matnes::debugview::drawText(game, 3, 11, upperText.substr(42, 42), {255, 220, 220, 255});
-                return game;
-            }();
+        if (inLauncher || menu.open()) {
+            const matnes::debugview::Image picture = inLauncher ? composeLauncher() : composeMenu();
             for (std::size_t y = 0; y < matnes::ScreenFrames::height; ++y) {
                 auto line = menuFrames.scanline(y);
                 for (std::size_t x = 0; x < matnes::ScreenFrames::width; ++x) {
@@ -1787,9 +1796,27 @@ int run(const Options &options) {
             menuFrames.publish();
             menuRenderer->draw(width, height);
         } else {
+            // The slowness warning: a small strip over the game picture, drawn
+            // only when its text changes, so showing it costs nothing per refresh.
+            if (slowWarning != bannerText) {
+                matnes::debugview::Image banner(matnes::ScreenFrames::width, 20);
+                if (!slowWarning.empty()) {
+                    banner.fill(0, 0, banner.width, banner.height, {80, 0, 0, 255});
+                    std::string upperText;
+                    for (char c : slowWarning) upperText += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    matnes::debugview::drawText(banner, 3, 2, upperText.substr(0, 42), {255, 220, 220, 255});
+                    if (upperText.size() > 42) {
+                        matnes::debugview::drawText(banner, 3, 11, upperText.substr(42, 42), {255, 220, 220, 255});
+                    }
+                    renderer->setBanner(banner.rgba, banner.width, banner.height);
+                } else {
+                    renderer->setBanner({}, 0, 0);
+                }
+                bannerText = slowWarning;
+            }
             // Slow display (2+ pictures per refresh): mix the last two, so flicker stays visible.
             renderer->setBlend(session.loaded() && session.blendPictures());
-            renderer->draw(width, height); // Uploads the texture only for a new picture.
+            renderer->draw(width, height); // Uploads (and scales) only a new picture.
         }
         const double swapStart = seconds();
         timing.draw.add((swapStart - drawStart) * 1000);
