@@ -245,10 +245,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install mtools, debugfs and xz
+      - name: Install mtools, debugfs, xz and qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mtools e2fsprogs xz-utils openssl
+          sudo apt-get install -y --no-install-recommends mtools e2fsprogs xz-utils openssl qemu-user-static
 
       - name: Fetch the arm64 .deb from the draft release
         env:
@@ -266,7 +266,9 @@ jobs:
         env:
           VERSION: ${{ needs.create.outputs.version }}
         run: |
-          sh tools/pi-image.sh --deb "matnes_${VERSION}_arm64.deb" --out dist --work "$RUNNER_TEMP"
+          # --verify on: the .deb (built on bookworm) must run against the image's
+          # own libraries (trixie) under qemu with LD_BIND_NOW, or the job fails.
+          sh tools/pi-image.sh --deb "matnes_${VERSION}_arm64.deb" --out dist --work "$RUNNER_TEMP" --verify on
           ls -la dist
 
       - name: Attach to the release
