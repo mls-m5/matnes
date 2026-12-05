@@ -79,6 +79,11 @@ log="$HOME/matnes.log"
 status=$?
 [ $status -eq 0 ] && exit 0
 if [ -n "${MATNES_TEST_ROOT:-}" ]; then exit $status; fi
+# The boot splash may have left the console in graphics mode (plymouth quit
+# --retain-splash): back to text (KDSETMODE, KD_TEXT), or nothing shows.
+python3 -c 'import fcntl, os; fcntl.ioctl(os.open("/dev/tty", os.O_RDWR), 0x4B3A, 0)' 2>/dev/null
+clear
+cat "$log" >&2
 echo
 echo "matnes stopped with an error (exit $status). The messages above are also in $log."
 echo "Press Enter for a shell (type 'exit' to try matnes again)."

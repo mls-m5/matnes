@@ -39,7 +39,12 @@ LITE_INDEX = "https://downloads.raspberrypi.com/raspios_lite_arm64/images/"
 # Not pulled in by the Depends chain of libgles2/libsdl2 but needed to draw
 # with KMS/DRM: the Mesa EGL vendor and the V3D/VC4 drivers.
 # SDL dlopens libEGL.so.1 and libasound.so.2, so nothing links them.
-EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1", "libasound2t64"]
+EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1", "libasound2t64",
+                  "plymouth"]  # Boot splash (script plugin; our theme in packaging/rpi/plymouth).
+# Quiet boot with the splash: no kernel or systemd text, no blinking cursor;
+# plymouth ignores the serial console (console=serial0 is in the stock line).
+QUIET_BOOT = ["quiet", "splash", "loglevel=3", "logo.nologo", "vt.global_cursor_default=0",
+              "plymouth.ignore-serial-consoles"]
 
 
 def log(*parts):
@@ -366,6 +371,7 @@ def build_payload(directory, debs, user, password):
         shutil.copy(deb, matnes_dir / "debs" / Path(deb).name)
     for name in ("firstboot.sh", "start.sh", "matnes.conf"):
         shutil.copy(PAYLOAD_SOURCES / name, matnes_dir / name)
+    shutil.copytree(PAYLOAD_SOURCES / "plymouth", matnes_dir / "plymouth")
     (directory / "roms").mkdir()
     shutil.copy(PAYLOAD_SOURCES / "roms-README.txt", directory / "roms" / "README.txt")
     user_data = (PAYLOAD_SOURCES / "user-data.in").read_text()
@@ -374,12 +380,32 @@ def build_payload(directory, debs, user, password):
     shutil.copy(PAYLOAD_SOURCES / "meta-data", directory / "meta-data")
 
 
-def patch_cmdline(text, hdmi):
-    text = text.strip()
-    text = re.sub(r"\s*video=HDMI-A-1:\S+", "", text)
+def patch_cmdline(text, hdmi, quiet=True):
+    words = text.split()
+    words = [w for w in words if not w.startswith("video=HDMI-A-1:") and w not in QUIET_BOOT
+             and not w.startswith("loglevel=")]
+    if quiet:
+        words += QUIET_BOOT
     if hdmi:
-        text += f" video=HDMI-A-1:{hdmi}"
-    return text + "\n"
+        words.append(f"video=HDMI-A-1:{hdmi}")
+    return " ".join(words) + "\n"
+
+
+def patch_config(text, quiet=True):
+    """config.txt: no rainbow square at power on (disable_splash=1, in [all])."""
+    block = ["# matnes: quiet boot", "[all]", "disable_splash=1"]
+    lines = text.splitlines()
+    while "# matnes: quiet boot" in lines:  # Our earlier block (marker, [all], setting).
+        at = lines.index("# matnes: quiet boot")
+        end = at + 1
+        while end < len(lines) and end < at + 3 and lines[end].strip() == block[end - at]:
+            end += 1
+        del lines[at:end]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if quiet:
+        lines += [""] + block
+    return "\n".join(lines) + "\n"
 
 
 def command_image(args):
@@ -446,11 +472,14 @@ def command_image(args):
 
         target = f"{image}@@{boot[1]}"
         cmdline = mtools("mtype", "-i", target, "::/cmdline.txt").stdout
-        (work / "cmdline.txt").write_text(patch_cmdline(cmdline, args.hdmi))
+        (work / "cmdline.txt").write_text(patch_cmdline(cmdline, args.hdmi, args.splash))
+        config = mtools("mtype", "-i", target, "::/config.txt").stdout
+        (work / "config.txt").write_text(patch_config(config, args.splash))
         mtools("mcopy", "-i", target, "-s", "-o", str(payload / "matnes"), str(payload / "roms"), "::/")
         for name in ("user-data", "meta-data"):
             mtools("mcopy", "-i", target, "-o", str(payload / name), f"::/{name}")
         mtools("mcopy", "-i", target, "-o", str(work / "cmdline.txt"), "::/cmdline.txt")
+        mtools("mcopy", "-i", target, "-o", str(work / "config.txt"), "::/config.txt")
         log(mtools("mdir", "-i", target, "-/", "::/matnes").stdout.strip().splitlines()[-2])
 
         # The payload also as a zip for tools/pi-sdcard.sh (cmdline is patched there).
@@ -493,7 +522,9 @@ def command_sdcard(args):
         text = re.sub(r"(firstboot\.sh, )\S+\]", rf"\g<1>{args.user}]", text)
         (boot / "user-data").write_text(text)
     cmdline = boot / "cmdline.txt"
-    cmdline.write_text(patch_cmdline(cmdline.read_text(), args.hdmi))
+    cmdline.write_text(patch_cmdline(cmdline.read_text(), args.hdmi, args.splash))
+    config = boot / "config.txt"
+    config.write_text(patch_config(config.read_text(), args.splash))
     print(f"matnes is on {boot}: put the card in the Pi; the first start installs it and restarts.")
 
 
@@ -517,7 +548,10 @@ def main():
         p.add_argument("--password", default="matnes", help="password (default matnes; SSH stays off)")
         p.add_argument("--hdmi", default="1920x1080@60",
                        help="HDMI mode for the console and kmsdrm, e.g. 1280x720@60; '' keeps the TV's choice")
+        p.add_argument("--splash", choices=["on", "off"], default="on",
+                       help="quiet boot with the matnes splash (off: the usual boot text)")
     args = parser.parse_args()
+    args.splash = args.splash == "on"
     {"image": command_image, "sdcard": command_sdcard}[args.command](args)
 
 

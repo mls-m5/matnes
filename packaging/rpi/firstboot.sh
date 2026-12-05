@@ -6,7 +6,9 @@
 #  2. logs USER in automatically on tty1 (console, no desktop),
 #  3. starts matnes there in direct mode (KMS/DRM) through start.sh,
 #  4. creates ~/roms (games from the boot partition's roms folder are linked
-#     in at every start, see start.sh).
+#     in at every start, see start.sh),
+#  5. sets up the boot splash (Plymouth with the matnes theme; the quiet
+#     kernel options are in cmdline.txt already).
 # Everything is logged to matnes/firstboot.log on the boot partition.
 # MATNES_TEST_ROOT (tests only) prefixes every path written.
 set -u
@@ -41,12 +43,31 @@ fi
 home="$(getent passwd "$user" | cut -d: -f6)"
 home="$root$home"
 
+# Boot splash: our theme as Plymouth's default, then the initramfs again so
+# the splash starts early (the package's own rebuild used the default theme).
+# plymouth quit keeps the last picture (--retain-splash) until matnes takes
+# the screen; start.sh brings the text console back if matnes fails.
+if [ -d "$here/plymouth/matnes" ] && command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    mkdir -p "$root/usr/share/plymouth/themes"
+    rm -rf "$root/usr/share/plymouth/themes/matnes"
+    cp -r "$here/plymouth/matnes" "$root/usr/share/plymouth/themes/matnes"
+    if [ -z "$root" ]; then
+        plymouth-set-default-theme matnes && update-initramfs -u || echo "warning: splash theme not set"
+    fi
+    mkdir -p "$root/etc/systemd/system/plymouth-quit.service.d"
+    cat > "$root/etc/systemd/system/plymouth-quit.service.d/matnes.conf" <<CONF
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/plymouth quit --retain-splash
+CONF
+fi
+
 # Console autologin on tty1, no graphical desktop.
 mkdir -p "$root/etc/systemd/system/getty@tty1.service.d"
 cat > "$root/etc/systemd/system/getty@tty1.service.d/matnes-autologin.conf" <<CONF
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty --autologin $user --noclear %I \$TERM
+ExecStart=-/sbin/agetty --autologin $user --noclear --noissue --nohostname %I \$TERM
 CONF
 systemctl set-default multi-user.target || true
 
@@ -69,6 +90,7 @@ fi
 [ -f "$home/.bashrc" ] || echo '[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc' > "$home/.bashrc"
 
 mkdir -p "$home/roms"
-chown -R "$user:$user" "$home/roms" "$profile" "$home/.bashrc"
+touch "$home/.hushlogin" # No "last login" and message of the day over the splash.
+chown -R "$user:$user" "$home/roms" "$profile" "$home/.bashrc" "$home/.hushlogin"
 touch "$here/firstboot.done"
 echo "== done"
