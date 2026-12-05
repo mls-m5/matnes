@@ -1,5 +1,6 @@
 #!/bin/bash
-# Starts matnes on the TV (tty1, direct KMS/DRM mode), every boot. Reads
+# Starts matnes on the TV (tty1, direct KMS/DRM mode), every boot, from
+# matnes.service (systemd, as the console user). Reads
 # matnes.conf from the boot partition, links the games from its roms folder
 # into ~/roms (save files stay in the home folder: the boot partition is
 # FAT and only root may write there), then runs the ROM list or one game.
@@ -67,15 +68,16 @@ if [ -n "$rom" ]; then
         [ -f "$path" ] && { command=("$matnes" "${args[@]}" "$path"); break; }
     done
     if [ ${#command[@]} -eq 0 ]; then
-        echo "matnes.conf: rom=$rom was not found in the roms folder; showing the ROM list" >&2
+        note="matnes.conf: rom=$rom was not found in the roms folder; showing the ROM list"
         command=("$matnes" --console "${args[@]}")
     fi
 fi
 
-# Not exec: if matnes fails, show why instead of logging in again and again
-# (getty gives up after a few quick restarts and leaves a blinking cursor).
+# Nothing on the TV in normal operation: matnes's messages go to ~/matnes.log
+# only. Not exec: if matnes fails, show why instead of restarting it again
+# and again behind the splash.
 log="$HOME/matnes.log"
-"${command[@]}" 2> >(tee "$log" >&2)
+{ [ -n "${note:-}" ] && echo "$note"; "${command[@]}"; } > "$log" 2>&1
 status=$?
 [ $status -eq 0 ] && exit 0
 if [ -n "${MATNES_TEST_ROOT:-}" ]; then exit $status; fi
@@ -88,4 +90,4 @@ echo
 echo "matnes stopped with an error (exit $status). The messages above are also in $log."
 echo "Press Enter for a shell (type 'exit' to try matnes again)."
 read -r _
-exec bash # Not a login shell: .bash_profile would start matnes again.
+exec bash # When it ends, matnes.service starts matnes again.

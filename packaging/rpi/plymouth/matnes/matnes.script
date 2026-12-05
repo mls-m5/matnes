@@ -50,3 +50,10 @@ fun message_callback(text) {
     message.sprite.SetPosition(centre_x - message.image.GetWidth() / 2, ring_y + radius + 40, 2);
 }
 Plymouth.SetMessageFunction(message_callback);
+
+// Restart and power off show the splash too, with a word on what happens.
+if (Plymouth.GetMode() == "reboot") {
+    message_callback("Restarting");
+} else if (Plymouth.GetMode() == "shutdown") {
+    message_callback("Shutting down");
+}
