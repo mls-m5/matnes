@@ -27,6 +27,13 @@ option(MATNES_STATIC "Link the programs statically" OFF)
 if(MATNES_STATIC)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")
 endif()
+# Windows gives the main thread a 1 MiB stack (Linux 8 MiB); an NesPpu alone
+# is about 600 KiB, so tests that keep one on the stack crashed there.
+if(WIN32 AND (MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--stack,16777216")
+elseif(MSVC)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /STACK:16777216")
+endif()
 
 option(MATNES_BUILD_GUI "Build the native SDL/OpenGL frontend" ON)
 option(MATNES_BUILD_PPU_DEMO "Build the legacy MatGui PPU demo" OFF)
