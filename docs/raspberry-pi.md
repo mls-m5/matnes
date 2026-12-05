@@ -19,11 +19,15 @@ without a desktop, in direct mode (KMS/DRM).
    files there. Rostbit and the test programs are always included.
 3. **Start the Pi** with the card, a TV on HDMI and a controller or keyboard.
    The first start sets everything up (about a minute, no network needed) and
-   restarts once; from then on it starts directly into the game list.
+   restarts once; from then on it starts the first game in `bootfs/roms`
+   (A–Z), or the game list when that folder is empty. *Back to ROM list* in
+   the pause menu shows the others.
 
 Settings are in `bootfs/matnes/matnes.conf`, editable from any computer:
-`rom=Rostbit.nes` starts one game directly instead of the list, and `region`,
-`run_ahead`, `sprite_limit`, `display_mode` and `blend` match the pause menu.
+`rom=Rostbit.nes` starts that game, `rom=list` always shows the list;
+`audio_device` picks the sound output (empty: the HDMI port the TV is on);
+`region`, `run_ahead`, `sprite_limit`, `display_mode` and `blend` match the
+pause menu.
 The HDMI mode is set to 1920×1080 at 60 Hz (`video=` in `bootfs/cmdline.txt`).
 
 - **Login:** user `matnes`, password `matnes` (SSH is off). Ctrl+Alt+F2 gives

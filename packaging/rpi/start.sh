@@ -49,6 +49,15 @@ if [ -n "$audio_device" ]; then
 fi
 command=("$matnes" --console "${args[@]}")
 rom="$(setting rom)"
+if [ -z "$rom" ]; then # Default: the first game on the card (A-Z), else the list.
+    shopt -s nullglob nocaseglob
+    games=("$boot"/roms/*.nes "$boot"/roms/*.zip)
+    shopt -u nocaseglob
+    if [ ${#games[@]} -gt 0 ]; then
+        rom="$(printf '%s\n' "${games[@]##*/}" | LC_ALL=C sort -f | head -n 1)"
+    fi
+fi
+[ "$rom" = list ] && rom=""
 if [ -n "$rom" ]; then
     command=()
     for path in "$HOME/roms/$rom" "/usr/share/matnes/roms/$rom"; do
