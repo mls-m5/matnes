@@ -29,11 +29,28 @@ display_mode="$(setting display_mode)"; [ -n "$display_mode" ] && args+=(--displ
 blend="$(setting blend)";               [ -n "$blend" ] && args+=(--blend "$blend")
 
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
+command=("$matnes" --console "${args[@]}")
 rom="$(setting rom)"
 if [ -n "$rom" ]; then
+    command=()
     for path in "$HOME/roms/$rom" "/usr/share/matnes/roms/$rom"; do
-        [ -f "$path" ] && exec "$matnes" "${args[@]}" "$path"
+        [ -f "$path" ] && { command=("$matnes" "${args[@]}" "$path"); break; }
     done
-    echo "matnes.conf: rom=$rom was not found in the roms folder; showing the ROM list" >&2
+    if [ ${#command[@]} -eq 0 ]; then
+        echo "matnes.conf: rom=$rom was not found in the roms folder; showing the ROM list" >&2
+        command=("$matnes" --console "${args[@]}")
+    fi
 fi
-exec "$matnes" --console "${args[@]}"
+
+# Not exec: if matnes fails, show why instead of logging in again and again
+# (getty gives up after a few quick restarts and leaves a blinking cursor).
+log="$HOME/matnes.log"
+"${command[@]}" 2> >(tee "$log" >&2)
+status=$?
+[ $status -eq 0 ] && exit 0
+if [ -n "${MATNES_TEST_ROOT:-}" ]; then exit $status; fi
+echo
+echo "matnes stopped with an error (exit $status). The messages above are also in $log."
+echo "Press Enter for a shell (type 'exit' to try matnes again)."
+read -r _
+exec bash # Not a login shell: .bash_profile would start matnes again.
