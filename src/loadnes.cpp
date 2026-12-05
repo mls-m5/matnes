@@ -59,8 +59,11 @@ RomData loadRom(std::istream &stream) {
 
 RomData loadRom(std::filesystem::path path) {
     // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes (see rom_file.h).
-    std::istringstream file(romfile::read(path), std::ios::binary);
-    return loadRom(file);
+    auto unpacked = romfile::readUnpacked(path);
+    std::istringstream file(std::move(unpacked.bytes), std::ios::binary);
+    RomData rom = loadRom(file);
+    rom.nameRegion = unpacked.nameRegion;
+    return rom;
 }
 
 bool saveRom(const RomData &rom, std::filesystem::path path) {

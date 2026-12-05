@@ -1,5 +1,7 @@
 #pragma once
 
+#include "loadnes.h"
+
 #include <cstddef>
 #include <filesystem>
 #include <stdexcept>
@@ -29,7 +31,15 @@ private:
 struct Unpacked {
     std::string bytes; // The .nes file.
     std::string entry; // Name inside the zip, empty for a plain file.
+    // From the entry's name, else the file's (see regionFromName).
+    cartrige::NameRegion nameRegion = cartrige::NameRegion::Unknown;
 };
+
+// Region tags in a No-Intro/GoodNES style name, in (...) or [...] groups of
+// comma-separated words: Europe, E, PAL, Australia, Germany, France,
+// Scandinavia, ... mean PAL; USA, Japan, U, J, NTSC, Canada mean NTSC. Both
+// kinds (e.g. "(USA, Europe)", "(World)") or none give Unknown.
+cartrige::NameRegion regionFromName(std::string_view name);
 
 // .nes entries of a zip in archive order (no folders, no __MACOSX/._ files).
 std::vector<std::string> nesEntries(std::string_view zipBytes);
@@ -42,6 +52,8 @@ Unpacked unpack(std::string bytes, std::string_view fileName, std::string_view e
 // Reads a ROM reference from disk: FILE.nes, FILE.zip, or ARCHIVE.zip/ENTRY.nes
 // to name one entry of a zip with several. Throws std::runtime_error.
 std::string read(const std::filesystem::path &reference);
+// The same, with the entry name and the name's region.
+Unpacked readUnpacked(const std::filesystem::path &reference);
 
 // Where files that belong to a ROM go (".slot1.mnss", ".1.mnr"): the reference
 // itself, or for ARCHIVE.zip/ENTRY.nes the path ARCHIVE.zip.ENTRY.nes.

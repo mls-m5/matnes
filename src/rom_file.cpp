@@ -94,7 +94,7 @@ std::vector<std::string> nesEntries(std::string_view zipBytes) {
 Unpacked unpack(std::string bytes, std::string_view fileName, std::string_view entry) {
     if (!zip::looksLikeZip(bytes)) {
         if (!entry.empty()) throw std::invalid_argument(std::string(fileName) + " is not a zip archive");
-        return {std::move(bytes), {}};
+        return {std::move(bytes), {}, regionFromName(fileName)};
     }
     const std::string archive(fileName);
     const auto entries = inArchive(archive, [&] { return zip::list(bytes); });
@@ -129,17 +129,50 @@ Unpacked unpack(std::string bytes, std::string_view fileName, std::string_view e
         chosen = names.front();
     }
     const auto found = std::find_if(entries.begin(), entries.end(), [&](const auto &item) { return item.name == chosen; });
-    return {inArchive(archive, [&] { return zip::extract(bytes, *found, maxRomSize); }), chosen};
+    const auto region = regionFromName(chosen) != cartrige::NameRegion::Unknown ? regionFromName(chosen)
+                                                                                 : regionFromName(fileName);
+    return {inArchive(archive, [&] { return zip::extract(bytes, *found, maxRomSize); }), chosen, region};
 }
 
-std::string read(const std::filesystem::path &reference) {
+Unpacked readUnpacked(const std::filesystem::path &reference) {
     if (isRegularFile(reference)) {
-        return unpack(readWhole(reference), reference.string()).bytes;
+        return unpack(readWhole(reference), reference.string());
     }
     if (const auto member = zipMember(reference)) {
-        return unpack(readWhole(member->first), member->first.string(), member->second).bytes;
+        return unpack(readWhole(member->first), member->first.string(), member->second);
     }
     throw std::runtime_error(reference.string() + " could not be opened");
+}
+
+std::string read(const std::filesystem::path &reference) { return readUnpacked(reference).bytes; }
+
+cartrige::NameRegion regionFromName(std::string_view name) {
+    static constexpr std::string_view pal[] = {"europe", "e", "pal", "australia", "germany", "france", "scandinavia",
+                                               "spain", "italy", "netherlands", "sweden", "uk", "united kingdom"};
+    static constexpr std::string_view ntsc[] = {"usa", "japan", "u", "j", "ntsc", "canada"};
+    // Only the file name, not folders.
+    if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) name.remove_prefix(slash + 1);
+    bool isPal = false, isNtsc = false;
+    // (...) only: [...] holds dump flags such as [!], [a] or [h1].
+    for (std::size_t open = name.find('('); open != std::string_view::npos; open = name.find('(', open + 1)) {
+        const auto close = name.find(')', open);
+        if (close == std::string_view::npos) break;
+        std::string group(name.substr(open + 1, close - open - 1));
+        for (auto &c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::size_t start = 0;
+        while (start <= group.size()) {
+            auto end = group.find(',', start);
+            if (end == std::string::npos) end = group.size();
+            std::string_view word(group.data() + start, end - start);
+            while (!word.empty() && word.front() == ' ') word.remove_prefix(1);
+            while (!word.empty() && word.back() == ' ') word.remove_suffix(1);
+            if (std::find(std::begin(pal), std::end(pal), word) != std::end(pal)) isPal = true;
+            if (std::find(std::begin(ntsc), std::end(ntsc), word) != std::end(ntsc)) isNtsc = true;
+            start = end + 1;
+        }
+    }
+    if (isPal == isNtsc) return cartrige::NameRegion::Unknown;
+    return isPal ? cartrige::NameRegion::Pal : cartrige::NameRegion::Ntsc;
 }
 
 std::string sideFileBase(const std::filesystem::path &reference) {

@@ -64,3 +64,10 @@ came zipped or not.
   USA) and pass `matnes-check state-verify`. Gimmick (Japan) unpacks and then
   asks for an explicit board profile, as its plain `.nes` does. The launcher
   lists them, and the web page plays the zip.
+- Regions (2026-12-05), owner's files: every European ROM loads as PAL and
+  every USA/Japan one as NTSC. Super Mario Bros. 3 (Europe), with an iNES 1.0
+  header, is now a known dump (CRC32 `1ED5C801`); Blaster Master (USA), Mega
+  Man 3 (USA) and Super Mario Bros. (Japan, USA) get NTSC from the filename
+  hint. The file name is read by `cartrige::loadRom(path)`, the window, the
+  web page (`matnes_unpack_rom`'s name and entry) and the libretro core
+  (`game->path`).
