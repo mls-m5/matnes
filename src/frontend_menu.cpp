@@ -9,7 +9,7 @@ namespace {
 // Main page rows.
 enum MainRow : std::size_t {
     Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Display, Blend, Sprites, RunAhead,
-    AudioLatency, Reset, Quit, MainCount
+    AudioLatency, AudioOutput, Reset, Quit, MainCount
 };
 constexpr std::size_t visibleRows = 14; // Longer pages scroll with the cursor.
 // Buttons page rows: device, 8 NES buttons, restore defaults, back.
@@ -68,6 +68,7 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
         if (_page == Page::Main && _cursor == Mode) return {CommandKind::CycleMode};
         if (_page == Page::Main && _cursor == Display) return {CommandKind::CycleDisplayMode, 0, true, 0, step};
         if (_page == Page::Main && _cursor == Blend) return {CommandKind::CycleBlend, 0, true, 0, step};
+        if (_page == Page::Main && _cursor == AudioOutput) return {CommandKind::CycleAudioOutput, 0, true, 0, step};
         if (_page == Page::Buttons && _cursor == deviceRow) _keyboard = !_keyboard;
         return {};
     }
@@ -93,6 +94,7 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
         case Sprites: return {CommandKind::ToggleSpriteLimit};
         case RunAhead: return {CommandKind::CycleRunAhead};
         case AudioLatency: return {CommandKind::ToggleAudioLatency};
+        case AudioOutput: return {CommandKind::CycleAudioOutput, 0, true, 0, 1};
         case Reset: _open = false; return {CommandKind::ResetGame};
         default: return {CommandKind::Quit};
         }
@@ -157,6 +159,7 @@ std::vector<std::string> PauseMenu::lines(const Status &status, const input::Bin
                "RUN-AHEAD: " + (status.runAhead == 0 ? std::string("OFF") : std::to_string(status.runAhead) + " PICTURE" +
                                                                                   (status.runAhead > 1 ? "S" : "")),
                std::string("AUDIO DELAY: ") + (status.lowLatencyAudio ? "25 MS (LOW)" : "50 MS"),
+               "AUDIO OUT: " + upper(status.audioOutput).substr(0, 24),
                "RESET GAME",
                status.console ? "BACK TO ROM LIST" : "QUIT"};
         return out;
@@ -210,6 +213,7 @@ void PauseMenu::draw(debugview::Image &picture, const Status &status, const inpu
         else if (_cursor == Display) note = "FULLSCREEN MODE; AUTO PREFERS 60 HZ";
         else if (_cursor == Blend) note = "MIXES 2 PICTURES ON 30 HZ DISPLAYS";
         else if (_cursor == RunAhead) note = "SHOWS PRESSES EARLIER, COSTS CPU";
+        else if (_cursor == AudioOutput) note = "SWITCHES NOW, SAVED ON THIS COMPUTER";
         else if (status.latencyMs > 0) {
             char line[40];
             std::snprintf(line, sizeof line, "INPUT TO SCREEN %.1f MS + TV", status.latencyMs);

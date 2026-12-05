@@ -2,6 +2,7 @@
 #include "emulator_session.h"
 #include "frontend_menu.h"
 #include "input_config.h"
+#include "audio_devices.h"
 #include "battery_saver.h"
 #include "display_modes.h"
 #include "launcher.h"
@@ -235,7 +236,8 @@ Display and latency (saved):
 
 Audio and video backend (SDL):
   --audio-driver NAME    alsa, pulseaudio, pipewire, ... (sets SDL_AUDIODRIVER)
-  --audio-device NAME    ALSA device, e.g. hw:1,0 or default (sets AUDIODEV)
+  --audio-device NAME    ALSA device, e.g. hw:1,0 or default (sets AUDIODEV);
+                         wins over AUDIO OUT in the pause menu (saved per computer)
   --video-driver NAME    x11, wayland, kmsdrm, ... (sets SDL_VIDEODRIVER);
                          without a desktop SDL uses kmsdrm by itself
 
@@ -270,7 +272,11 @@ void setEnvironment(const char *name, const std::string &value) {
 #ifdef _WIN32
     _putenv_s(name, value.c_str());
 #else
-    setenv(name, value.c_str(), 1);
+    if (value.empty()) {
+        unsetenv(name);
+    } else {
+        setenv(name, value.c_str(), 1);
+    }
 #endif
 }
 
@@ -448,19 +454,30 @@ public:
     static constexpr unsigned rate = 48000;
     std::size_t target = rate / 20; // ~50 ms queued; 25 ms in the low-latency mode.
     void setLowLatency(bool low) { target = low ? rate / 40 : rate / 20; }
-    AudioOut() {
+    AudioOut() = default;
+    AudioOut(const AudioOut &) = delete;
+    AudioOut &operator=(const AudioOut &) = delete;
+    // (Re)opens SDL's default device (nullptr) or the named one; on failure
+    // there is no device (sound is dropped) and error() says why.
+    bool reopen(const char *name) {
+        if (_device) SDL_CloseAudioDevice(_device);
+        _device = 0;
+        _started = false;
         SDL_AudioSpec want{};
         want.freq = rate;
         want.format = AUDIO_F32SYS;
         want.channels = 1;
         want.samples = 512;
-        _device = SDL_OpenAudioDevice(nullptr, 0, &want, &_have, 0);
+        _device = SDL_OpenAudioDevice(name, 0, &want, &_have, 0);
         if (_device == 0) {
-            std::fprintf(stderr, "matnes: no audio (%s)\n", SDL_GetError());
-            return;
+            _error = SDL_GetError();
+            std::fprintf(stderr, "matnes: no audio on %s (%s)\n", name ? name : "the default device", _error.c_str());
+            return false;
         }
         SDL_PauseAudioDevice(_device, 0);
+        return true;
     }
+    const std::string &error() const { return _error; }
     ~AudioOut() {
         if (_device) SDL_CloseAudioDevice(_device);
     }
@@ -498,6 +515,7 @@ private:
     std::vector<float> _buffer;
     bool _started = false;
     uint64_t _starved = 0;
+    std::string _error;
 };
 
 void reportAudio(const matnes::EmulatorSession &session, const AudioOut &out) {
@@ -541,12 +559,18 @@ struct DisplaySettings {
     bool lowLatencyAudio = false;
     std::string displayMode = "auto"; // Fullscreen mode: auto, desktop or WxH@Hz (this computer).
     std::string blend = "auto";       // auto, on, off.
+    std::string audioOutput;          // SDL playback device name; empty = system default (this computer).
 };
 DisplaySettings loadDisplaySettings() {
     DisplaySettings settings;
     std::ifstream in(configFile("display.txt"));
-    std::string key, value;
-    while (in >> key >> value) {
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto space = line.find(' ');
+        if (space == std::string::npos) continue;
+        const std::string key = line.substr(0, space), value = line.substr(space + 1);
+        if (key == "audio-output") settings.audioOutput = value; // Device names contain spaces.
         if (key == "scale") settings.integerScale = value != "fill";
         if (key == "run-ahead") settings.runAhead = std::clamp(std::atoi(value.c_str()), 0, 2);
         if (key == "audio") settings.lowLatencyAudio = value == "low";
@@ -561,7 +585,8 @@ void saveDisplaySettings(const DisplaySettings &settings) {
     saveText("display.txt", std::string("scale ") + (settings.integerScale ? "integer" : "fill") + "\nrun-ahead " +
                                 std::to_string(settings.runAhead) + "\naudio " +
                                 (settings.lowLatencyAudio ? "low" : "normal") + "\ndisplay-mode " + settings.displayMode +
-                                "\nblend " + settings.blend + "\n");
+                                "\nblend " + settings.blend + "\n" +
+                                (settings.audioOutput.empty() ? "" : "audio-output " + settings.audioOutput + "\n"));
 }
 std::map<std::string, std::string> readChoices() {
     std::map<std::string, std::string> choices;
@@ -857,7 +882,51 @@ int run(const Options &options) {
     double lastSlowReport = -100;
     double windowEmulateMs = 0;
     uint64_t windowPictures = 0;
+    // Audio output: AUDIODEV (or --audio-device) wins over the menu's saved
+    // choice; MATNES_AUTO_AUDIODEV (the Pi's start.sh: the HDMI port the TV is
+    // on) is what "default" means when nothing explicit is set.
+    const std::string explicitAudio = std::getenv("AUDIODEV") ? std::getenv("AUDIODEV") : "";
+    const std::string autoAudio =
+        explicitAudio.empty() && std::getenv("MATNES_AUTO_AUDIODEV") ? std::getenv("MATNES_AUTO_AUDIODEV") : "";
+    const std::string defaultAlsa = explicitAudio.empty() ? autoAudio : explicitAudio;
     AudioOut audioOut;
+    std::string audioLabel;
+    std::string audioSaved; // The choice now open (display.txt form).
+    const auto audioChoices = [&] {
+        std::vector<std::string> names;
+        for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; ++i) {
+            if (const char *name = SDL_GetAudioDeviceName(i, 0)) names.emplace_back(name);
+        }
+        const char *driver = SDL_GetCurrentAudioDriver();
+        auto list = matnes::audiodev::choices(names, driver && std::string_view(driver) == "alsa", defaultAlsa);
+        if (!explicitAudio.empty()) list[0].label = "SET: " + matnes::audiodev::label(explicitAudio);
+        return list;
+    };
+    const auto openAudio = [&](const matnes::audiodev::Choice &choice) {
+        // SDL's default device follows AUDIODEV (ALSA); a named device does not.
+        if (choice.sdlName.empty()) setEnvironment("AUDIODEV", choice.alsaName);
+        const bool ok = audioOut.reopen(choice.sdlName.empty() ? nullptr : choice.sdlName.c_str());
+        audioLabel = ok ? choice.label : "NONE";
+        audioSaved = choice.saved;
+        return ok;
+    };
+    {
+        const auto list = audioChoices();
+        int index = 0;
+        if (explicitAudio.empty() && !display.audioOutput.empty()) {
+            index = matnes::audiodev::find(list, display.audioOutput);
+            if (index < 0) {
+                menuMessage = matnes::audiodev::label(display.audioOutput) + " IS GONE: DEFAULT SOUND";
+                std::fprintf(stderr, "matnes: saved audio output \"%s\" is not connected; using the default\n",
+                             display.audioOutput.c_str());
+                index = 0;
+            }
+        }
+        if (!openAudio(list[static_cast<std::size_t>(index)]) && index != 0) {
+            menuMessage = "SOUND FAILED ON " + list[static_cast<std::size_t>(index)].label + ": DEFAULT";
+            openAudio(list[0]);
+        }
+    }
     audioOut.setLowLatency(display.lowLatencyAudio);
     session.setAudioRate(AudioOut::rate);
     double inputPolled = 0;    // When this refresh's input was read (LAT).
@@ -1112,6 +1181,7 @@ int run(const Options &options) {
         status.spriteLimit = session.spriteLimit();
         status.runAhead = session.runAhead();
         status.lowLatencyAudio = display.lowLatencyAudio;
+        status.audioOutput = audioLabel;
         status.latencyMs = latencyMs;
         status.console = options.console;
         status.message = menuMessage;
@@ -1168,6 +1238,26 @@ int run(const Options &options) {
             audioOut.clear();
             saveDisplaySettings(display);
             break;
+        case K::CycleAudioOutput: {
+            const auto list = audioChoices();
+            int index = matnes::audiodev::find(list, audioSaved);
+            const int count = static_cast<int>(list.size());
+            index = ((std::max(index, 0) + command.step) % count + count) % count;
+            const auto &choice = list[static_cast<std::size_t>(index)];
+            if (openAudio(choice)) {
+                menuMessage = "SOUND: " + choice.label;
+            } else {
+                menuMessage = "NO SOUND ON " + choice.label;
+            }
+            audioOut.clear();
+            if (explicitAudio.empty()) {
+                display.audioOutput = audioSaved;
+                saveDisplaySettings(display);
+            } else {
+                menuMessage += " (NOT SAVED: AUDIODEV SET)";
+            }
+            break;
+        }
         case K::SaveSlot: if (session.loaded() && !romPath.empty()) saveSlot(); break;
         case K::LoadSlot: if (session.loaded() && !romPath.empty()) { loadSlot(); session.setPaused(true); } break;
         case K::ResetGame: session.reset(); closeMenu(); break;

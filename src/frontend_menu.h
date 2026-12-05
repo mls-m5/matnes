@@ -20,6 +20,7 @@ enum class CommandKind {
     None, Resume, Quit, CycleMode, ToggleFullscreen, ToggleScale, ToggleSpriteLimit, CycleRunAhead, ToggleAudioLatency,
     CycleDisplayMode, // `step` +1/-1 through the fullscreen display modes (auto, desktop, WxH@Hz).
     CycleBlend,       // `step` +1/-1 through auto, on, off.
+    CycleAudioOutput, // `step` +1/-1 through the playback devices.
     SaveSlot, LoadSlot, ResetGame,
     StartCapture,   // The frontend should capture the next key or joystick input.
     BindingsChanged // `bindings` was edited (reset to defaults); save it.
@@ -29,7 +30,7 @@ struct Command {
     unsigned player = 0;  // StartCapture
     bool keyboard = true; // StartCapture: keyboard key or joystick input
     unsigned button = 0;  // StartCapture: NES button 0..7
-    int step = 1;         // CycleDisplayMode, CycleBlend: direction.
+    int step = 1;         // CycleDisplayMode, CycleBlend, CycleAudioOutput: direction.
 };
 
 // What the menu shows besides its own state (all owned by the frontend).
@@ -45,6 +46,7 @@ struct Status {
     bool spriteLimit = false; // true = hardware 8 per line.
     int runAhead = 0;
     bool lowLatencyAudio = false;
+    std::string audioOutput = "system default"; // e.g. "HDMI 0 (BY POWER)".
     double latencyMs = 0;     // Measured input poll to finished swap.
     bool console = false;     // PI4 console mode: QUIT goes back to the ROM list.
     std::string message;   // One line of feedback ("SAVED IN SLOT 3").

@@ -1,0 +1,52 @@
+// matnes boot splash (Plymouth script plugin): the MATNES logo in the
+// project's pixel font and a ring of eight pixel dots that turns while the
+// Pi starts. Images: tools/rpi-splash.py. Own art.
+
+Window.SetBackgroundTopColor(0.05, 0.05, 0.10);
+Window.SetBackgroundBottomColor(0.05, 0.05, 0.10);
+
+centre_x = Window.GetX() + Window.GetWidth() / 2;
+centre_y = Window.GetY() + Window.GetHeight() / 2;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetPosition(centre_x - logo.image.GetWidth() / 2, centre_y - logo.image.GetHeight() - 40, 1);
+
+on = Image("dot-on.png");
+mid = Image("dot-mid.png");
+off = Image("dot-off.png");
+radius = 48;
+ring_y = centre_y + 40 + radius;
+for (i = 0; i < 8; i++) {
+    angle = i * Math.Pi / 4;
+    dots[i] = Sprite(off);
+    // Snap to the art grid (8 screen pixels), so the ring stays pixel art.
+    x = Math.Int((centre_x + Math.Sin(angle) * radius - on.GetWidth() / 2) / 8) * 8;
+    y = Math.Int((ring_y - Math.Cos(angle) * radius - on.GetHeight() / 2) / 8) * 8;
+    dots[i].SetPosition(x, y, 1);
+}
+
+frame = 0;
+fun refresh_callback() {
+    frame++;
+    head = Math.Int(frame / 6) % 8;
+    for (i = 0; i < 8; i++) {
+        if (i == head) {
+            dots[i].SetImage(on);
+        } else if (i == (head + 7) % 8) {
+            dots[i].SetImage(mid);
+        } else {
+            dots[i].SetImage(off);
+        }
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+// Messages (e.g. a file system check) under the ring, so they stay readable.
+message.sprite = Sprite();
+fun message_callback(text) {
+    message.image = Image.Text(text, 0.9, 0.9, 0.9);
+    message.sprite.SetImage(message.image);
+    message.sprite.SetPosition(centre_x - message.image.GetWidth() / 2, ring_y + radius + 40, 2);
+}
+Plymouth.SetMessageFunction(message_callback);

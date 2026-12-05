@@ -31,21 +31,24 @@ blend="$(setting blend)";               [ -n "$blend" ] && args+=(--blend "$blen
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 
 # Sound: without a desktop SDL talks to ALSA, whose default card on a Pi 4 is
-# the 3.5 mm jack. Use the HDMI port the TV is on (vc4hdmi0/1, through ALSA's
-# hdmi: device, which converts to the IEC958 format the HDMI driver wants).
+# the 3.5 mm jack. audio_device= in matnes.conf is fixed (AUDIODEV, wins over
+# the pause menu). Otherwise the HDMI port the TV is on (vc4hdmi0/1, through
+# ALSA's hdmi: device, which converts to the IEC958 format the HDMI driver
+# wants) is what matnes calls the default; AUDIO OUT in the pause menu can
+# pick another output and remembers it.
+export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-alsa}"
 audio_device="$(setting audio_device)"
-if [ -z "$audio_device" ] && [ -z "${AUDIODEV:-}" ]; then
+if [ -n "$audio_device" ]; then
+    export AUDIODEV="$audio_device"
+elif [ -z "${AUDIODEV:-}" ]; then
     for port in 1 2; do
         for status in "${MATNES_TEST_ROOT:-}"/sys/class/drm/card*-HDMI-A-$port/status; do
             if [ -f "$status" ] && [ "$(cat "$status")" = connected ]; then
-                audio_device="hdmi:CARD=vc4hdmi$((port - 1)),DEV=0"
+                export MATNES_AUTO_AUDIODEV="hdmi:CARD=vc4hdmi$((port - 1)),DEV=0"
                 break 2
             fi
         done
     done
-fi
-if [ -n "$audio_device" ]; then
-    export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-alsa}" AUDIODEV="$audio_device"
 fi
 command=("$matnes" --console "${args[@]}")
 rom="$(setting rom)"
@@ -76,6 +79,11 @@ log="$HOME/matnes.log"
 status=$?
 [ $status -eq 0 ] && exit 0
 if [ -n "${MATNES_TEST_ROOT:-}" ]; then exit $status; fi
+# The boot splash may have left the console in graphics mode (plymouth quit
+# --retain-splash): back to text (KDSETMODE, KD_TEXT), or nothing shows.
+python3 -c 'import fcntl, os; fcntl.ioctl(os.open("/dev/tty", os.O_RDWR), 0x4B3A, 0)' 2>/dev/null
+clear
+cat "$log" >&2
 echo
 echo "matnes stopped with an error (exit $status). The messages above are also in $log."
 echo "Press Enter for a shell (type 'exit' to try matnes again)."

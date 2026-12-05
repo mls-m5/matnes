@@ -58,7 +58,7 @@ can be mapped freely. Other shortcuts, which can never become NES buttons:
 
 | Key | Function |
 |---|---|
-| `Esc` | pause menu (buttons, mode, save slots, fullscreen, scaling, sprites, run-ahead, audio delay, version) |
+| `Esc` | pause menu (buttons, mode, save slots, fullscreen, scaling, sprites, run-ahead, audio delay, audio output, version) |
 | `F` / `Alt`+`Enter` | fullscreen (integer scaling with black borders, or fill in the menu) |
 | `P`, `R` | pause, reset |
 | `M` | picture rate: 60 Hz NTSC / PAL locked / exact PAL (saved per game) |
