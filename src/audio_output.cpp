@@ -92,4 +92,51 @@ void PcmGenerator::reset() {
     _step = _sampleRate / _speed;
     _peak = 0;
 }
+OutputPacer::Step OutputPacer::before(std::size_t reported, double now) {
+    Step step;
+    const double report = static_cast<double>(reported);
+    if (!_anchored) {
+        // Start (or after a reset): fill up to the target once.
+        anchor(now, report);
+        if (reported < _target) {
+            step.silence = _target - reported;
+            ++_pads;
+        }
+        step.backlog = std::max(reported, _target);
+        _lastBacklog = static_cast<double>(step.backlog);
+        return step;
+    }
+    double backlog = estimate(now);
+    // What is unplayed lies between the device's report and the report plus
+    // the device buffer; outside that range the two clocks have drifted.
+    if (report > backlog) {
+        anchor(now, report);
+        backlog = report;
+    } else if (_deviceBuffer != 0 && backlog > report + static_cast<double>(_deviceBuffer)) {
+        backlog = report + static_cast<double>(_deviceBuffer);
+        anchor(now, backlog);
+    }
+    if (backlog <= 0.0) {
+        // The device has played more than it was given: it ran dry and
+        // played silence. Resync with one fill up to the target.
+        ++_underruns;
+        ++_pads;
+        anchor(now, report);
+        step.silence = reported < _target ? _target - reported : 0;
+        backlog = static_cast<double>(std::max(reported, _target));
+    } else if (backlog > static_cast<double>(capTargets * _target) && reported > _target) {
+        // Far too much queued (a stall, then a burst): drop the device queue
+        // and keep what the device itself already holds.
+        ++_clears;
+        step.clear = true;
+        backlog -= report;
+        anchor(now, backlog);
+    }
+    // The follower holds the queue (not counting the device buffer) at the
+    // target, so a whole target of margin stays in front of the device.
+    const double queuedPart = std::max(report, backlog - static_cast<double>(_deviceBuffer));
+    step.backlog = static_cast<std::size_t>(queuedPart + 0.5);
+    _lastBacklog = backlog;
+    return step;
+}
 } // namespace matnes::audio

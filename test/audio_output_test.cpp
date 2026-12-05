@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <deque>
 #include <fstream>
 #include <vector>
 
@@ -25,6 +27,90 @@ uint64_t samplesForOneSecond(double cpuHz, unsigned rate) {
     return pcm.samplesProduced();
 }
 }
+
+namespace {
+// A device as SDL drives it: a queue the app can see (`queue`, what
+// SDL_GetQueuedAudioSize reports) and a driver ring it cannot (`ring`),
+// which the device thread keeps full, with silence when the queue is empty.
+// Samples are marked: 1 = the app's audio, 0 = silence (padding or the
+// device's own).
+struct FakeDevice {
+    double rate = 48000.0;
+    std::size_t ringSize = 1024;
+    std::deque<uint8_t> queue, ring;
+    double owed = 0.0;
+    uint64_t silenceInserted = 0;
+    void refill() {
+        while (ring.size() < ringSize) {
+            if (queue.empty()) {
+                ring.push_back(0);
+                ++silenceInserted;
+            } else {
+                ring.push_back(queue.front());
+                queue.pop_front();
+            }
+        }
+    }
+    void advance(double seconds) {
+        owed += seconds * rate;
+        while (owed >= 1.0) {
+            if (!ring.empty()) ring.pop_front();
+            refill();
+            owed -= 1.0;
+        }
+    }
+    // Samples of the app's audio waiting to be heard (latency).
+    std::size_t pendingAudio() const {
+        std::size_t n = 0;
+        for (const auto s : ring) n += s;
+        for (const auto s : queue) n += s;
+        return n;
+    }
+};
+
+struct PacerRun {
+    uint64_t pads, underruns, clears;
+    std::size_t latency; // Samples of app audio pending at the end.
+    double maxLatency;
+};
+
+// The frontend loop: per picture, the device advances by the frame time,
+// then the pacer plans, the follower sets the production rate, and the
+// picture's samples are queued. `stall` pictures produce nothing first and
+// the device keeps running (a hitch); `burstAt` queues 3 s of extra audio.
+PacerRun runPacer(std::size_t ringSize, double deviceRate, int pictures, int stallAt = -1, int burstAt = -1) {
+    FakeDevice device;
+    device.rate = deviceRate;
+    device.ringSize = ringSize;
+    device.refill();
+    OutputPacer pacer(48000, 2400, ringSize);
+    PcmGenerator pcm(ntscCpuHz, 48000, 1 << 17);
+    uint32_t seed = 7;
+    double now = 0.0, produce = 0.0, maxLatency = 0.0;
+    for (int picture = 0; picture < pictures; ++picture) {
+        seed = seed * 1664525u + 1013904223u;
+        const double dt = 1.0 / 60.0 + (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.004;
+        const double frame = picture == stallAt ? 0.5 : dt;
+        now += frame;
+        device.advance(frame);
+        const auto step = pacer.before(device.queue.size(), now);
+        if (step.clear) device.queue.clear();
+        for (std::size_t k = 0; k < step.silence; ++k) device.queue.push_back(0);
+        pacer.queued(step.silence);
+        pcm.setBacklog(step.backlog, pacer.target());
+        // The frontend emulates the pictures due by now: production follows
+        // elapsed time (at the follower's rate), not a fixed picture size.
+        produce += frame * 48000.0 * pcm.rateAdjust() / pcm.speed();
+        auto samples = static_cast<std::size_t>(produce);
+        produce -= static_cast<double>(samples);
+        if (picture == burstAt) samples += 3 * 48000;
+        for (std::size_t k = 0; k < samples; ++k) device.queue.push_back(1);
+        pacer.queued(samples);
+        if (picture > 600) maxLatency = std::max(maxLatency, static_cast<double>(device.pendingAudio()));
+    }
+    return {pacer.pads(), pacer.underruns(), pacer.clears(), device.pendingAudio(), maxLatency};
+}
+} // namespace
 
 TEST_SUIT_BEGIN(AudioOutput)
 
@@ -216,6 +302,51 @@ TEST_CASE("Start-up hitches do not start the locked music low") {
         if (picture >= 30) worst = std::max(worst, std::abs(session.audio()->speed() / target - 1.0));
     }
     EXPECT_LT(worst, 0.01); // Within 1 % (17 cents) after half a second.
+}
+
+
+TEST_CASE("Output pacer: one start fill, then no padding while audio flows (small device buffer)") {
+    const auto run = runPacer(1024, 48000.0, 3600);
+    EXPECT_EQ(run.pads, 1u);
+    EXPECT_EQ(run.underruns, 0u);
+    EXPECT_EQ(run.clears, 0u);
+    EXPECT_TRUE(run.maxLatency < 2400 + 1024 + 1600); // Target + device buffer + up to two pictures.
+}
+
+TEST_CASE("Output pacer: a 1 s hidden driver ring is not filled with our own silence (the Pi symptom)") {
+    // The old rule (pad whenever the reported queue < target/4) padded on
+    // every picture here: the ring took the queue at once, so the report
+    // stayed near 0 while silence piled up in the ring.
+    const auto run = runPacer(48000, 48000.0, 3600);
+    EXPECT_TRUE(run.pads <= 2u);
+    EXPECT_EQ(run.clears, 0u);
+    // Our audio pending stays near the target; the ring's own start-up
+    // silence is the driver's latency, not something we add to.
+    EXPECT_TRUE(run.maxLatency < 48000 + 2400 + 1600);
+}
+
+TEST_CASE("Output pacer: +-100 ppm clock drift over ten minutes stays bounded without repeated resyncs") {
+    for (const double rate : {48000.0 * 1.0001, 48000.0 * 0.9999}) {
+        const auto run = runPacer(1024, rate, 36000);
+        EXPECT_TRUE(run.pads <= 3u);
+        EXPECT_EQ(run.clears, 0u);
+        EXPECT_TRUE(run.maxLatency < 2400 + 1024 + 1600 + 1200);
+    }
+}
+
+TEST_CASE("Output pacer: a hitch is one underrun, its catch-up burst one clear; latency returns to the target") {
+    // 0.5 s without a picture: the device runs dry (one underrun, one fill),
+    // then the frontend emulates the missed time at once and the burst is
+    // cleared instead of being played half a second late.
+    const auto stalled = runPacer(1024, 48000.0, 1800, 900);
+    EXPECT_EQ(stalled.underruns, 1u);
+    EXPECT_EQ(stalled.pads, 2u);
+    EXPECT_TRUE(stalled.clears <= 1u);
+    EXPECT_TRUE(stalled.latency < 2400 + 1024 + 1600);
+    const auto burst = runPacer(1024, 48000.0, 1800, -1, 900); // 3 s extra at once.
+    EXPECT_EQ(burst.clears, 1u);
+    EXPECT_EQ(burst.underruns, 0u);
+    EXPECT_TRUE(burst.latency < 2400 + 1024 + 1600);
 }
 
 TEST_SUIT_END

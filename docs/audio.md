@@ -119,3 +119,34 @@ full mix, the APU alone (5B muted) or the 5B alone.
 
 Remaining in E: comparison of music and simultaneous effects against a
 PAL reference (D2/G), and the 5B level against hardware.
+
+## Output pacing (native frontend)
+
+`AudioOut` (src/desktop_main.cpp) queues PCM with `SDL_QueueAudio`. The
+device's queue report misses what the driver already holds: an ALSA ring
+with SDL2, and also SDL3's device buffer under sdl2-compat. The old rule,
+"pad silence up to the target whenever the report is below a quarter of
+it", padded on almost every picture when that hidden buffer was large (on
+a Raspberry Pi with ALSA direct): choppy sound, and a lag that kept
+growing.
+
+`audio::OutputPacer` (src/audio_output.h) now decides instead, from its own
+estimate of what is unplayed (samples pushed since an anchor minus elapsed
+time at 48 kHz, clamped between the device report and the report plus the
+device buffer, so clock drift cannot accumulate):
+
+- silence is queued only at start and after a real underrun, never while
+  audio flows;
+- a backlog above four targets (a stall's catch-up burst) clears the queue
+  once and resyncs;
+- the rate follower gets the queued part of the backlog, so a whole target
+  stays in front of the device.
+
+`test/audio_output_test.cpp` drives it against a simulated device with a
+hidden driver ring (1 KiB and 1 s), +-100 ppm clock drift over ten minutes,
+a hitch and a burst. The exit report has a line `audio output driver=...
+sdl=... device-buffer=... backlog-estimate=... pads=... underruns=...
+clears=...`; `MATNES_AUDIO_TRACE=1` prints the device report against the
+estimate once a second. On SDL3 and sdl2-compat the hint
+`SDL_AUDIO_DEVICE_SAMPLE_FRAMES=512` sets the device buffer (SDL2 uses the
+requested 512 samples).

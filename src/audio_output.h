@@ -114,4 +114,69 @@ private:
     uint64_t _produced = 0;
     SampleRing _ring;
 };
+// Feeds an audio device whose own queue report may miss samples: SDL2's
+// SDL_GetQueuedAudioSize does not see what the driver (an ALSA ring) already
+// holds, and under sdl2-compat it counts only SDL3's stream. Trusting that
+// report alone made the old frontend pad silence on every picture whenever
+// the device drained its queue into a larger hidden buffer: choppy sound and
+// latency up to that buffer's size.
+//
+// The pacer keeps its own estimate of what is still unplayed: samples pushed
+// since an anchor minus the time elapsed since then at the device rate. It
+//  - pads silence only at start and after a real underrun (the estimate
+//    says the device has played more than it was given), never while audio
+//    flows;
+//  - keeps the estimate between the device's report and the report plus
+//    the device buffer (when known), so clock drift cannot accumulate;
+//  - clears the device queue once when the backlog exceeds `capTargets`
+//    targets (a stall or a burst), then resyncs;
+//  - hands the rate follower the queued part: max(report, estimate minus
+//    the device buffer), so a whole target stays in front of the device.
+class OutputPacer {
+public:
+    static constexpr unsigned capTargets = 4;
+    // rate in samples per second; deviceBuffer: samples the device holds
+    // beyond its queue (e.g. 2 x the SDL buffer), 0 if unknown.
+    OutputPacer(unsigned rate, std::size_t target, std::size_t deviceBuffer = 0)
+        : _rate(rate), _target(target), _deviceBuffer(deviceBuffer) {}
+    void setTarget(std::size_t target) { _target = target; }
+    std::size_t target() const { return _target; }
+
+    struct Step {
+        std::size_t silence = 0; // Queue this much silence first.
+        bool clear = false;      // Clear the device queue first.
+        std::size_t backlog = 0; // For PcmGenerator::setBacklog (with what is about to be queued).
+    };
+    // Before queueing a picture's samples: `reported` is the device's queue
+    // report in samples, `now` a monotonic time in seconds.
+    Step before(std::size_t reported, double now);
+    // After queueing `samples` (silence included).
+    void queued(std::size_t samples) { _pushed += static_cast<double>(samples); }
+    // Pause, unload or an explicit device clear: start over.
+    void reset() { _anchored = false; }
+
+    double estimate(double now) const { return _anchored ? _pushed - (now - _anchorTime) * _rate : 0.0; }
+    uint64_t pads() const { return _pads; }
+    uint64_t underruns() const { return _underruns; }
+    uint64_t clears() const { return _clears; }
+    double lastBacklog() const { return _lastBacklog; }
+
+private:
+    void anchor(double now, double backlog) {
+        _anchored = true;
+        _anchorTime = now;
+        _pushed = backlog;
+    }
+
+    unsigned _rate;
+    std::size_t _target;
+    std::size_t _deviceBuffer;
+    bool _anchored = false;
+    double _anchorTime = 0.0;
+    double _pushed = 0.0; // Since the anchor, including what was unplayed then.
+    uint64_t _pads = 0;
+    uint64_t _underruns = 0;
+    uint64_t _clears = 0;
+    double _lastBacklog = 0.0;
+};
 } // namespace matnes::audio
