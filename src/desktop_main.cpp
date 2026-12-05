@@ -556,7 +556,9 @@ int run(const Options &options) {
                               std::optional<matnes::ExplicitProfile> profile = std::nullopt) {
         // FILE.nes, FILE.zip or ARCHIVE.zip/ENTRY.nes: always the unpacked .nes,
         // so per-game choices and savestates use the same CRC either way.
-        const std::string bytes = matnes::romfile::read(path);
+        auto unpacked = matnes::romfile::readUnpacked(path);
+        const std::string bytes = std::move(unpacked.bytes);
+        session.setNameRegion(unpacked.nameRegion); // "(Europe)" etc. for headers without a region.
         report(battery.flush()); // The game that was running keeps its save.
         battery.detach();
         romBytes.assign(bytes.begin(), bytes.end());

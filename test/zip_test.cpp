@@ -202,4 +202,27 @@ TEST_CASE("Files on disk: FILE.zip, ARCHIVE.zip/ENTRY.nes and loadRom") {
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("Region tags in file names: (Europe) and friends are PAL, (USA)/(Japan) NTSC, mixed or none unknown") {
+    using R = cartrige::NameRegion;
+    EXPECT_TRUE(romfile::regionFromName("Super Mario Bros. 3 (Europe).nes") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("roms/Game (E) [!].nes") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("Game (Germany) (Rev A).zip") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("Game (Australia).nes") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("Game (PAL).nes") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("Game (Scandinavia, France).nes") == R::Pal);
+    EXPECT_TRUE(romfile::regionFromName("Super Mario Bros. (Japan, USA).zip") == R::Ntsc);
+    EXPECT_TRUE(romfile::regionFromName("Game (U) [a1].nes") == R::Ntsc);
+    EXPECT_TRUE(romfile::regionFromName("Game (J).nes") == R::Ntsc);
+    EXPECT_TRUE(romfile::regionFromName("Game (USA, Europe).nes") == R::Unknown);
+    EXPECT_TRUE(romfile::regionFromName("Game (World).nes") == R::Unknown);
+    EXPECT_TRUE(romfile::regionFromName("Game [a].nes") == R::Unknown); // Dump flags, not a region.
+    EXPECT_TRUE(romfile::regionFromName("Europe Games (Hack)/Game.nes") == R::Unknown); // Folders do not count.
+
+    // The entry's name wins; the archive's name is the fallback.
+    const auto rom = makeRom(5);
+    EXPECT_TRUE(romfile::unpack(makeZip({{"Game (Europe).nes", rom}}), "Game (USA).zip").nameRegion == R::Pal);
+    EXPECT_TRUE(romfile::unpack(makeZip({{"game.nes", rom}}), "Game (Europe).zip").nameRegion == R::Pal);
+    EXPECT_TRUE(romfile::unpack(rom, "Game (U).nes").nameRegion == R::Ntsc);
+}
+
 TEST_SUIT_END

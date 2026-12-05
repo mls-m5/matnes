@@ -257,4 +257,37 @@ TEST_CASE("Both European FME-7 games default to a PAL machine locked to the disp
     EXPECT_TRUE(knownBoardProfile(0x03ec46afu)->presentation == PresentationHint::MachineRate);
 }
 
+TEST_CASE("Without a header region the file name decides, but a known dump wins over it") {
+    // iNES 1.0 MMC3 with no region: the "(Europe)" name gives PAL and says so.
+    cartrige::RomData mmc3;
+    mmc3.header.flags6 = 0x40;
+    mmc3.header.romSize = 2;
+    mmc3.progRomData.assign(32 * 1024, 0);
+    mmc3.charRomData.assign(8 * 1024, 0);
+    EXPECT_TRUE(selectBoardProfile(mmc3).region == Region::Ntsc);
+    mmc3.nameRegion = cartrige::NameRegion::Pal;
+    const auto named = selectBoardProfile(mmc3);
+    EXPECT_TRUE(named.region == Region::Pal);
+    EXPECT_TRUE(named.regionFromName);
+    EXPECT_TRUE(contains(describeBoard(named, mmc3), "region=pal (filename hint)"));
+    // An NES 2.0 timing byte beats the name.
+    mmc3.header.flags7 = 0x08; // NES 2.0, mapper 4.
+    mmc3.header.reserved[4] = 0;
+    EXPECT_TRUE(selectBoardProfile(mmc3).region == Region::Ntsc);
+    EXPECT_TRUE(!selectBoardProfile(mmc3).regionFromName);
+
+    // A known PAL dump stays PAL under a "(USA)" name, and Super Mario Bros. 3
+    // (Europe) is known even without a name.
+    auto smb3 = syntheticDump(256, 128, 0x1ed5c801u);
+    smb3.header.flags6 = 0x40;
+    smb3.header.flags7 = 0x00;
+    smb3.nameRegion = cartrige::NameRegion::Ntsc;
+    const auto known = selectBoardProfile(smb3);
+    EXPECT_TRUE(known.source == ProfileSource::KnownDump);
+    EXPECT_TRUE(known.region == Region::Pal);
+    EXPECT_TRUE(!known.regionFromName);
+    EXPECT_EQ(known.prgRamSize, 8u * 1024u);
+    EXPECT_TRUE(!known.battery);
+}
+
 TEST_SUIT_END

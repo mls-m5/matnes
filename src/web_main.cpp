@@ -189,6 +189,10 @@ EMSCRIPTEN_KEEPALIVE int matnes_step_pictures(unsigned count) {
     return static_cast<int>(done);
 }
 
+// The last unpacked .nes (matnes_unpack_rom) and its file name's region.
+static std::string unpacked; // Kept until the next unpack.
+static matnes::cartrige::NameRegion unpackedRegion = matnes::cartrige::NameRegion::Unknown; // Its file name's region.
+
 // choice: see regionMode().
 EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned choice) {
     ++generation;
@@ -203,6 +207,9 @@ EMSCRIPTEN_KEEPALIVE int matnes_load(const char *data, unsigned size, unsigned c
         return 0;
     }
     session.setSpriteLimit(spriteLimit);
+    // The file name's region applies to the bytes the last unpack produced.
+    const bool fromUnpack = std::string_view(data, size) == unpacked;
+    session.setNameRegion(fromUnpack ? unpackedRegion : matnes::cartrige::NameRegion::Unknown);
     if (!session.load({reinterpret_cast<const uint8_t *>(data), size}, regionMode(choice))) {
         error = session.error();
         return 0;
@@ -230,11 +237,12 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_zip_entries(const char *data, unsigned s
 
 // The .nes bytes of a file (plain, or the named/only entry of a zip). Returns
 // their address (size: matnes_unpacked_size) or 0 with matnes_error().
-static std::string unpacked; // Kept until the next unpack.
 EMSCRIPTEN_KEEPALIVE const char *matnes_unpack_rom(const char *data, unsigned size, const char *name, const char *entry) {
     error.clear();
     try {
-        unpacked = matnes::romfile::unpack(std::string(data, size), name ? name : "the file", entry ? entry : "").bytes;
+        auto result = matnes::romfile::unpack(std::string(data, size), name ? name : "the file", entry ? entry : "");
+        unpacked = std::move(result.bytes);
+        unpackedRegion = result.nameRegion;
         return unpacked.data();
     } catch (const std::exception &e) {
         error = e.what();

@@ -35,6 +35,7 @@ struct BoardProfile {
     ProfileSource source = ProfileSource::Header;
     std::string name;           // Known board/release, or a short description.
     PresentationHint presentation = PresentationHint::MachineRate;
+    bool regionFromName = false; // Region taken from the file name (no header region, unknown dump).
 };
 
 // A manual choice for dumps that cannot be identified (CLI/web selection).

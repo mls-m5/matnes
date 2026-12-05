@@ -6,6 +6,7 @@
 #include "libretro.h"
 
 #include "emulator_session.h"
+#include "rom_file.h"
 #include "loadnes.h"
 #include "savestate.h"
 #include "timing_profile.h"
@@ -244,6 +245,9 @@ RETRO_API bool retro_load_game(const retro_game_info *game) {
     core->rom.assign(bytes, bytes + game->size);
     core->requested = modeOption();
     core->session.setAudioRate(sampleRate);
+    // "(Europe)" etc. in the file name, for headers without a region.
+    core->session.setNameRegion(game->path ? matnes::romfile::regionFromName(game->path)
+                                           : matnes::cartrige::NameRegion::Unknown);
     applyOptions();
     if (!core->session.load(core->rom, core->requested)) {
         log(RETRO_LOG_ERROR, "%s", core->session.error().c_str());
