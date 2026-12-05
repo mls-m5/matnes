@@ -443,12 +443,20 @@ matnes::debugview::Image composeDebug(matnes::EmulatorSession &session, const st
 
 // E4: SDL audio in queue mode, fed from the main loop after each advance().
 // It only consumes PCM; emulation never waits for the audio device.
+// SDL queue-mode audio. The queue report (SDL_GetQueuedAudioSize) misses
+// what the driver already holds: an ALSA ring with SDL2, and also SDL3's
+// device buffer under sdl2-compat. audio::OutputPacer keeps its own
+// estimate from the time elapsed, so silence is queued only at start and
+// after a real underrun, a stall's burst is cleared, and the rate follower
+// sees an honest backlog.
 class AudioOut {
 public:
     static constexpr unsigned rate = 48000;
-    std::size_t target = rate / 20; // ~50 ms queued; 25 ms in the low-latency mode.
-    void setLowLatency(bool low) { target = low ? rate / 40 : rate / 20; }
+    void setLowLatency(bool low) { _pacer.setTarget(low ? rate / 40 : rate / 20); } // 25 or 50 ms queued.
     AudioOut() {
+        // SDL3 / sdl2-compat take the device buffer from this hint; SDL2
+        // uses want.samples and ignores the hint.
+        SDL_SetHint("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "512");
         SDL_AudioSpec want{};
         want.freq = rate;
         want.format = AUDIO_F32SYS;
@@ -459,6 +467,8 @@ public:
             std::fprintf(stderr, "matnes: no audio (%s)\n", SDL_GetError());
             return;
         }
+        // The device side holds about two buffers beyond the queue.
+        _pacer = matnes::audio::OutputPacer(rate, _pacer.target(), 2u * _have.samples);
         SDL_PauseAudioDevice(_device, 0);
     }
     ~AudioOut() {
@@ -471,43 +481,64 @@ public:
             session.readAudio(discard);
             return;
         }
-        std::size_t queued = SDL_GetQueuedAudioSize(_device) / sizeof(float);
-        if (queued == 0 && _started) ++_starved;
-        if (queued < target / 4) {
-            // Start or recover with silence up to the target latency; the
-            // +-0.5 % speed follower then only has to hold the level.
-            const std::vector<float> silence(target - queued, 0.0f);
-            SDL_QueueAudio(_device, silence.data(), static_cast<Uint32>(silence.size() * sizeof(float)));
-            queued = target;
+        const double now = static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(SDL_GetPerformanceFrequency());
+        const std::size_t reported = SDL_GetQueuedAudioSize(_device) / sizeof(float);
+        const auto step = _pacer.before(reported, now);
+        if (_trace && now - _lastTrace >= 1.0) {
+            // MATNES_AUDIO_TRACE=1: once a second, what the device reports
+            // against the pacer's estimate (for reports from real hardware).
+            _lastTrace = now;
+            std::fprintf(stderr, "matnes: audio trace t=%.1f reported=%zu estimate=%.0f follower=%.4f pads=%llu underruns=%llu clears=%llu\n",
+                         now, reported, _pacer.estimate(now), session.audio() ? session.audio()->rateAdjust() : 1.0,
+                         static_cast<unsigned long long>(_pacer.pads()), static_cast<unsigned long long>(_pacer.underruns()),
+                         static_cast<unsigned long long>(_pacer.clears()));
         }
-        session.setAudioBacklog(queued + session.audioAvailable(), target);
+        if (step.clear) SDL_ClearQueuedAudio(_device);
+        if (step.silence > 0) {
+            const std::vector<float> silence(step.silence, 0.0f);
+            SDL_QueueAudio(_device, silence.data(), static_cast<Uint32>(silence.size() * sizeof(float)));
+            _pacer.queued(silence.size());
+        }
+        session.setAudioBacklog(step.backlog + session.audioAvailable(), _pacer.target());
         _buffer.resize(session.audioAvailable());
         if (_buffer.empty()) return;
         session.readAudio(_buffer);
         SDL_QueueAudio(_device, _buffer.data(), static_cast<Uint32>(_buffer.size() * sizeof(float)));
-        _started = true;
+        _pacer.queued(_buffer.size());
     }
     void clear() {
         if (_device) SDL_ClearQueuedAudio(_device);
-        _started = false;
+        _pacer.reset();
     }
-    uint64_t starved() const { return _starved; }
+    const matnes::audio::OutputPacer &pacer() const { return _pacer; }
+    int deviceSamples() const { return _have.samples; }
 private:
     SDL_AudioDeviceID _device = 0;
     SDL_AudioSpec _have{};
     std::vector<float> _buffer;
-    bool _started = false;
-    uint64_t _starved = 0;
+    matnes::audio::OutputPacer _pacer{rate, rate / 20};
+    bool _trace = std::getenv("MATNES_AUDIO_TRACE") != nullptr;
+    double _lastTrace = 0.0;
 };
 
 void reportAudio(const matnes::EmulatorSession &session, const AudioOut &out) {
     if (const auto *pcm = session.audio()) {
-        std::fprintf(stderr, "matnes: audio %u Hz device=%s produced=%llu peak=%.3f rate-adjust=%.4f overflows=%llu "
-                             "device-starved=%llu\n",
+        std::fprintf(stderr, "matnes: audio %u Hz device=%s produced=%llu peak=%.3f rate-adjust=%.4f overflows=%llu\n",
                      pcm->sampleRate(), out.open() ? "open" : "none",
                      static_cast<unsigned long long>(pcm->samplesProduced()), static_cast<double>(pcm->peak()),
-                     pcm->rateAdjust(), static_cast<unsigned long long>(pcm->ring().overflows()),
-                     static_cast<unsigned long long>(out.starved()));
+                     pcm->rateAdjust(), static_cast<unsigned long long>(pcm->ring().overflows()));
+    }
+    if (out.open()) {
+        SDL_version linked;
+        SDL_GetVersion(&linked);
+        const auto &pacer = out.pacer();
+        std::fprintf(stderr,
+                     "matnes: audio output driver=%s sdl=%d.%d.%d device-buffer=%d backlog-estimate=%.0f target=%zu "
+                     "pads=%llu underruns=%llu clears=%llu\n",
+                     SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?", linked.major, linked.minor,
+                     linked.patch, out.deviceSamples(), pacer.lastBacklog(), pacer.target(),
+                     static_cast<unsigned long long>(pacer.pads()), static_cast<unsigned long long>(pacer.underruns()),
+                     static_cast<unsigned long long>(pacer.clears()));
     }
 }
 
