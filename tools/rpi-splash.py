@@ -46,6 +46,23 @@ def dot(colour, size=2):
     return art.resize((size * SCALE, size * SCALE), Image.NEAREST)
 
 
+# Characters of the message font (the splash's own text, no font library on
+# the Pi): file gN.png is CHARS[N]; lower case uses the same images.
+CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-!"
+TEXT = (236, 236, 236, 255)
+TEXT_SCALE = 3
+
+
+def character(font, char):
+    bits = glyph(font, char)
+    art = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    for j in range(8):
+        for i in range(8):
+            if bits[j][i]:
+                art.putpixel((i, j), TEXT)
+    return art.resize((8 * TEXT_SCALE, 8 * TEXT_SCALE), Image.NEAREST)
+
+
 def main():
     font = Image.open(ROOT / "examples/tests/font.png")
     OUT.mkdir(parents=True, exist_ok=True)
@@ -53,6 +70,19 @@ def main():
     dot(GOLD).save(OUT / "dot-on.png", optimize=True)
     dot(SHADOW).save(OUT / "dot-mid.png", optimize=True)
     dot(BLUE).save(OUT / "dot-off.png", optimize=True)
+    lines = []
+    for n, char in enumerate(CHARS):
+        character(font, char).save(OUT / f"g{n}.png", optimize=True)
+        lines.append(f'glyph["{char}"] = Image("g{n}.png");')
+        if char.isalpha():
+            lines.append(f'glyph["{char.lower()}"] = glyph["{char}"];')
+    # The table goes into the script (Plymouth scripts have no include).
+    script = OUT / "matnes.script"
+    text = script.read_text()
+    begin, end = "// >>> glyphs (written by tools/rpi-splash.py) >>>\n", "// <<< glyphs <<<\n"
+    head, rest = text.split(begin)
+    _, tail = rest.split(end)
+    script.write_text(head + begin + "\n".join(lines) + "\n" + end + tail)
 
 
 if __name__ == "__main__":
