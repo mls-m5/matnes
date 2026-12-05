@@ -324,10 +324,11 @@ def verify_binaries(image, rootfs_offset, debs, work, matnes_deb):
         if not (libdir / needed).exists():
             raise RuntimeError(f"{needed} is missing from the image: kmsdrm would fail with 'EGL not initialized'")
     if not (sysroot / "usr" / "share" / "glvnd" / "egl_vendor.d" / "50_mesa.json").exists():
-        raise RuntimeError("Mesa's EGL vendor file is missing from the image")
+        # Only the added packages' /usr/share is unpacked here, not the image's own.
+        log("note: 50_mesa.json is not in the added packages (fine if the image already has libegl-mesa0)")
     if not list(libdir.glob("dri/*_dri.so")) and not list(libdir.glob("libgallium*.so")):
         raise RuntimeError("no Mesa DRI driver in the image")
-    log("found libEGL, Mesa's EGL vendor, GBM and the DRI drivers")
+    log("found libEGL, Mesa's EGL library, GBM and the DRI drivers")
     programs = [line.split()[-1].lstrip(".") for line in subprocess.run(
         ["dpkg-deb", "-c", str(matnes_deb)], check=True, capture_output=True, text=True).stdout.splitlines()
         if line.split()[-1].startswith("./usr/bin/")]
