@@ -65,6 +65,9 @@ for file in "$stage"/deb/usr/bin/* "$stage"/deb/usr/lib/*/libretro/*.so "$stage"
 done
 depends="$(cd "$stage/shlibs" && dpkg-shlibdeps -O $binaries 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
 [ -n "$depends" ] || { echo "package-linux.sh: dpkg-shlibdeps found no dependencies" >&2; exit 1; }
+# SDL opens EGL at run time (dlopen), so dpkg-shlibdeps cannot see it: without
+# libegl1 and Mesa's EGL vendor, kmsdrm and Wayland fail with "EGL not initialized".
+depends="$depends, libegl1, libegl-mesa0"
 size="$(du -sk "$stage/deb/usr" | cut -f1)"
 cat > "$stage/deb/DEBIAN/control" <<CONTROL
 Package: matnes

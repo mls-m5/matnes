@@ -38,7 +38,7 @@ PAYLOAD_SOURCES = HERE.parent / "packaging" / "rpi"
 LITE_INDEX = "https://downloads.raspberrypi.com/raspios_lite_arm64/images/"
 # Not pulled in by the Depends chain of libgles2/libsdl2 but needed to draw
 # with KMS/DRM: the Mesa EGL vendor and the V3D/VC4 drivers.
-EXTRA_PACKAGES = ["libegl-mesa0", "libgl1-mesa-dri", "libgbm1"]
+EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1"]  # libegl1: SDL dlopens libEGL.so.1.
 
 
 def log(*parts):
