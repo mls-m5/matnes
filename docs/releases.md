@@ -61,5 +61,5 @@ arm64 SDL2, MinGW or Windows here). Notes:
 - `ubuntu-24.04-arm` runners are free for public repositories; a private
   repository needs a paid plan or a self-hosted arm64 runner (or change the
   job to qemu).
-- No license file has been chosen yet; the package's `copyright` says so.
+- The license is PolyForm Noncommercial 1.0.0 (`LICENSE`, `THIRD_PARTY_NOTICES.md`); both are installed in `share/doc/matnes`, and the Windows zip also carries the DLLs' license files.
 - Windows has not been tried on a real PC.

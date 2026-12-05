@@ -508,7 +508,7 @@ if(NOT EMSCRIPTEN)
     endif()
     install(FILES "${rostbit_rom}" DESTINATION ${CMAKE_INSTALL_DATADIR}/matnes/roms RENAME "Rostbit.nes")
     install(FILES ${bundled_roms} DESTINATION ${CMAKE_INSTALL_DATADIR}/matnes/roms)
-    install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
     install(DIRECTORY docs/ DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs FILES_MATCHING PATTERN "*.md")
     if(UNIX AND NOT APPLE)
         install(FILES packaging/linux/matnes.desktop packaging/linux/matnes-open.desktop
