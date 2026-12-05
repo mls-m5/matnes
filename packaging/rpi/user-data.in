@@ -1,0 +1,19 @@
+#cloud-config
+# matnes game console: runs once on the first boot (cloud-init NoCloud on the
+# boot partition, Raspberry Pi OS trixie and later). Written by
+# tools/pi-image.sh / tools/pi-sdcard.sh; see docs/raspberry-pi.md.
+hostname: matnes
+users:
+  - name: @USER@
+    gecos: matnes
+    shell: /bin/bash
+    groups: [users, adm, audio, video, render, input, plugdev, dialout, sudo]
+    lock_passwd: false
+    passwd: "@PASSWORD_HASH@"
+ssh_pwauth: false
+runcmd:
+  - [bash, /boot/firmware/matnes/firstboot.sh, @USER@]
+power_state:
+  mode: reboot
+  message: matnes setup done, restarting
+  condition: true
