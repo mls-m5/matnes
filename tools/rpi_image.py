@@ -318,6 +318,16 @@ def verify_binaries(image, rootfs_offset, debs, work, matnes_deb):
     (sysroot / "usr" / "lib" / "ld-linux-aarch64.so.1").symlink_to("aarch64-linux-gnu/ld-linux-aarch64.so.1")
     for deb in debs:
         subprocess.run(["dpkg-deb", "-x", str(deb), str(sysroot)], check=True)
+    # Loaded at run time (dlopen), so running the programs does not prove them.
+    libdir = sysroot / "usr" / "lib" / "aarch64-linux-gnu"
+    for needed in ("libEGL.so.1", "libEGL_mesa.so.0", "libgbm.so.1"):
+        if not (libdir / needed).exists():
+            raise RuntimeError(f"{needed} is missing from the image: kmsdrm would fail with 'EGL not initialized'")
+    if not (sysroot / "usr" / "share" / "glvnd" / "egl_vendor.d" / "50_mesa.json").exists():
+        raise RuntimeError("Mesa's EGL vendor file is missing from the image")
+    if not list(libdir.glob("dri/*_dri.so")) and not list(libdir.glob("libgallium*.so")):
+        raise RuntimeError("no Mesa DRI driver in the image")
+    log("found libEGL, Mesa's EGL vendor, GBM and the DRI drivers")
     programs = [line.split()[-1].lstrip(".") for line in subprocess.run(
         ["dpkg-deb", "-c", str(matnes_deb)], check=True, capture_output=True, text=True).stdout.splitlines()
         if line.split()[-1].startswith("./usr/bin/")]
