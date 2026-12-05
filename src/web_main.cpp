@@ -35,6 +35,7 @@ const matnes::ScreenFrames *rendererSource = nullptr;
 unsigned generation = 0;         // Bumped on every load/unload.
 unsigned rendererGeneration = ~0u;
 bool integerScale = true;
+matnes::PixelMode pixelMode = matnes::PixelMode::Sharp;
 bool spriteLimit = false; // Web default: all sprites drawn (drawing only).
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = 0;
 int screenWidth = 0;
@@ -76,6 +77,7 @@ const char *draw() {
             rendererGeneration = generation;
         }
         renderer->setIntegerScale(integerScale);
+        renderer->setPixelMode(pixelMode);
         // Slow display (2+ pictures per refresh, e.g. a 30 Hz TV): mix the last two.
         renderer->setBlend(session.loaded() && session.blendPictures());
         renderer->draw(screenWidth, screenHeight);
@@ -432,6 +434,10 @@ EMSCRIPTEN_KEEPALIVE const char *matnes_gl_description() {
     return text.c_str();
 }
 EMSCRIPTEN_KEEPALIVE void matnes_set_integer_scale(int integer) { integerScale = integer != 0; }
+// Pixel smoothing: 0 sharp, 1 rounded (MMPX), 2 smooth (2xBR); see pixel_scaler.h.
+EMSCRIPTEN_KEEPALIVE void matnes_set_pixels(int mode) {
+    pixelMode = mode == 1 ? matnes::PixelMode::Rounded : mode == 2 ? matnes::PixelMode::Smooth : matnes::PixelMode::Sharp;
+}
 // 1 = hardware 8 sprites per line, 0 = all sprites (drawing only; CPU-visible
 // behaviour is always the hardware's). Kept for later loads too.
 EMSCRIPTEN_KEEPALIVE void matnes_set_sprite_limit(int hardware) {

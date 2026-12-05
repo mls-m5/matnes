@@ -20,6 +20,7 @@ enum class CommandKind {
     None, Resume, Quit, CycleMode, ToggleFullscreen, ToggleScale, ToggleSpriteLimit, CycleRunAhead, ToggleAudioLatency,
     CycleDisplayMode, // `step` +1/-1 through the fullscreen display modes (auto, desktop, WxH@Hz).
     CycleBlend,       // `step` +1/-1 through auto, on, off.
+    CyclePixels,      // `step` +1/-1 through sharp, rounded, smooth.
     CycleAudioOutput, // `step` +1/-1 through the playback devices.
     SaveSlot, LoadSlot, ResetGame,
     StartCapture,   // The frontend should capture the next key or joystick input.
@@ -30,7 +31,7 @@ struct Command {
     unsigned player = 0;  // StartCapture
     bool keyboard = true; // StartCapture: keyboard key or joystick input
     unsigned button = 0;  // StartCapture: NES button 0..7
-    int step = 1;         // CycleDisplayMode, CycleBlend, CycleAudioOutput: direction.
+    int step = 1;         // CycleDisplayMode, CycleBlend, CyclePixels, CycleAudioOutput: direction.
 };
 
 // What the menu shows besides its own state (all owned by the frontend).
@@ -43,6 +44,7 @@ struct Status {
     bool integerScale = true;
     std::string displayMode = "auto"; // e.g. "AUTO (1920X1080@60)"
     std::string blend = "auto";       // e.g. "AUTO (ON: 2 PER REFRESH)"
+    std::string pixels = "sharp";     // sharp, rounded, smooth
     bool spriteLimit = false; // true = hardware 8 per line.
     int runAhead = 0;
     bool lowLatencyAudio = false;

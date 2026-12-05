@@ -200,6 +200,7 @@ struct Options {
     std::optional<matnes::BoardType> board;   // --board fme7|5b for an unknown mapper 69 dump.
     std::optional<std::string> displayMode;   // --display-mode auto|desktop|WxH@Hz (saved).
     std::optional<std::string> blend;         // --blend auto|on|off (saved).
+    std::optional<matnes::PixelMode> pixels;  // --pixels sharp|rounded|smooth (saved).
     std::optional<std::string> audioDriver;   // --audio-driver: SDL_AUDIODRIVER.
     std::optional<std::string> audioDevice;   // --audio-device: AUDIODEV.
     std::optional<std::string> videoDriver;   // --video-driver: SDL_VIDEODRIVER.
@@ -232,6 +233,9 @@ Display and latency (saved):
   --display-mode auto|desktop|WxH@Hz
                          screen mode for fullscreen / console, e.g. 1920x1080@60
   --blend auto|on|off    mix the last two pictures (auto: only on slow displays)
+  --pixels sharp|rounded|smooth
+                         pixel smoothing: sharp (default), rounded (MMPX),
+                         smooth (2xBR); scaled once per picture at 2x
   --run-ahead 0|1|2      hide 0-2 pictures of the game's own input lag
 
 Audio and video backend (SDL):
@@ -315,6 +319,9 @@ Options parse(int argc, char **argv) {
             const std::string value(argv[++i]);
             if (value != "auto" && value != "on" && value != "off") throw std::invalid_argument("--blend must be auto, on or off");
             options.blend = value;
+        } else if (arg == "--pixels" && i + 1 < argc) {
+            options.pixels = matnes::parsePixelMode(argv[++i]);
+            if (!options.pixels) throw std::invalid_argument("--pixels must be sharp, rounded or smooth");
         } else if (arg == "--help" || arg == "-h") {
             options.help = true;
         } else if (arg == "--audio-driver" && i + 1 < argc) {
@@ -590,6 +597,7 @@ struct DisplaySettings {
     bool lowLatencyAudio = false;
     std::string displayMode = "auto"; // Fullscreen mode: auto, desktop or WxH@Hz (this computer).
     std::string blend = "auto";       // auto, on, off.
+    matnes::PixelMode pixels = matnes::PixelMode::Sharp; // Pixel smoothing (this computer).
     std::string audioOutput;          // SDL playback device name; empty = system default (this computer).
 };
 DisplaySettings loadDisplaySettings() {
@@ -609,6 +617,7 @@ DisplaySettings loadDisplaySettings() {
             settings.displayMode = value;
         }
         if (key == "blend" && (value == "auto" || value == "on" || value == "off")) settings.blend = value;
+        if (key == "pixels") settings.pixels = matnes::parsePixelMode(value).value_or(matnes::PixelMode::Sharp);
     }
     return settings;
 }
@@ -616,7 +625,7 @@ void saveDisplaySettings(const DisplaySettings &settings) {
     saveText("display.txt", std::string("scale ") + (settings.integerScale ? "integer" : "fill") + "\nrun-ahead " +
                                 std::to_string(settings.runAhead) + "\naudio " +
                                 (settings.lowLatencyAudio ? "low" : "normal") + "\ndisplay-mode " + settings.displayMode +
-                                "\nblend " + settings.blend + "\n" +
+                                "\nblend " + settings.blend + "\npixels " + matnes::pixelModeName(settings.pixels) + "\n" +
                                 (settings.audioOutput.empty() ? "" : "audio-output " + settings.audioOutput + "\n"));
 }
 std::map<std::string, std::string> readChoices() {
@@ -898,9 +907,10 @@ int run(const Options &options) {
         display.runAhead = *options.runAhead;
         saveDisplaySettings(display);
     }
-    if (options.displayMode || options.blend) {
+    if (options.displayMode || options.blend || options.pixels) {
         if (options.displayMode) display.displayMode = *options.displayMode;
         if (options.blend) display.blend = *options.blend;
+        if (options.pixels) display.pixels = *options.pixels;
         saveDisplaySettings(display);
     }
     const auto blendMode = [](const std::string &value) {
@@ -910,6 +920,7 @@ int run(const Options &options) {
     bool integerScale = display.integerScale;
     session.setRunAhead(display.runAhead);
     renderer->setIntegerScale(integerScale);
+    renderer->setPixelMode(display.pixels);
     menuRenderer->setIntegerScale(integerScale);
     std::string menuMessage;
     bool menuChord = false;
@@ -1008,6 +1019,10 @@ int run(const Options &options) {
                      static_cast<unsigned long long>(p.presentations), static_cast<unsigned long long>(p.newPictures),
                      static_cast<unsigned long long>(p.repeats), static_cast<unsigned long long>(p.skipped),
                      1.0 / displayInterval);
+        if (renderer->pixelMode() != matnes::PixelMode::Sharp) {
+            std::fprintf(stderr, "matnes: pixels %s, last 2x scaling %.2f ms per picture (CPU)\n",
+                         matnes::pixelModeName(renderer->pixelMode()), renderer->lastScaleMilliseconds());
+        }
     };
     int slot = 1;
     int recordings = 0;
@@ -1096,6 +1111,7 @@ int run(const Options &options) {
         session.setDebugging(debugWindow != nullptr);
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
         renderer->setIntegerScale(integerScale);
+        renderer->setPixelMode(display.pixels);
         audioOut.clear();
         log.reset();
         infoPictures = 0;
@@ -1218,6 +1234,7 @@ int run(const Options &options) {
         status.integerScale = integerScale;
         status.displayMode = displayModeLabel();
         status.blend = blendLabel();
+        status.pixels = matnes::pixelModeName(display.pixels);
         status.spriteLimit = session.spriteLimit();
         status.runAhead = session.runAhead();
         status.lowLatencyAudio = display.lowLatencyAudio;
@@ -1262,6 +1279,15 @@ int run(const Options &options) {
             index = ((index + command.step) % 3 + 3) % 3;
             display.blend = order[index];
             session.setBlend(blendMode(display.blend));
+            saveDisplaySettings(display);
+            break;
+        }
+        case K::CyclePixels: {
+            const matnes::PixelMode order[] = {matnes::PixelMode::Sharp, matnes::PixelMode::Rounded, matnes::PixelMode::Smooth};
+            int index = display.pixels == matnes::PixelMode::Rounded ? 1 : display.pixels == matnes::PixelMode::Smooth ? 2 : 0;
+            index = ((index + command.step) % 3 + 3) % 3;
+            display.pixels = order[index];
+            renderer->setPixelMode(display.pixels);
             saveDisplaySettings(display);
             break;
         }
@@ -1375,6 +1401,7 @@ int run(const Options &options) {
         session.setDebugging(debugWindow != nullptr);
         renderer = std::make_unique<matnes::ScreenRenderer>(*session.frames());
         renderer->setIntegerScale(integerScale);
+        renderer->setPixelMode(display.pixels);
         audioOut.clear();
         log.reset();
         infoPictures = 0;

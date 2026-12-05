@@ -59,6 +59,7 @@ add_library(matnes_core STATIC
     src/mapper_mmc5.cpp
     src/sunsoft5b.cpp
     src/save_ram.cpp
+    src/pixel_scaler.cpp
     src/apu2a03.cpp
     src/machine.cpp
     src/cpu_io_map.cpp
@@ -308,6 +309,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             mapper_mmc5
             sunsoft5b
             save_ram
+            pixel_scaler
             board_profile
             nes2_header
             apu2a03

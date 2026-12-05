@@ -6,6 +6,8 @@
 #include <GLES2/gl2.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -87,21 +89,9 @@ ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
     glBindBuffer(GL_ARRAY_BUFFER, _vertices);
     glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STATIC_DRAW);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    const GLuint units[2] = {GL_TEXTURE0, GL_TEXTURE1};
-    unsigned *textures[2] = {&_texture, &_previousTexture};
-    for (int i = 0; i < 2; ++i) {
-        glGenTextures(1, textures[i]);
-        glActiveTexture(units[i]);
-        glBindTexture(GL_TEXTURE_2D, *textures[i]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        // ES 2.0 has no immutable storage: allocate once, upload with SubImage.
-        // A 256x240 texture is fine without mipmaps and with CLAMP_TO_EDGE.
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    }
-    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &_texture);
+    glGenTextures(1, &_previousTexture);
+    allocateTextures();
     glUseProgram(_program);
     glUniform1i(glGetUniformLocation(_program, "screenTexture"), 0);
     glUniform1i(glGetUniformLocation(_program, "previousTexture"), 1);
@@ -113,6 +103,50 @@ ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
         glDeleteProgram(_program);
         throw std::runtime_error("Could not initialize the screen texture");
     }
+}
+
+// Both textures at the current mode's size and filter. ES 2.0 has no
+// immutable storage: allocate here, upload with SubImage; no mipmaps are
+// needed with CLAMP_TO_EDGE (and 512x480 is fine without NPOT extensions).
+void ScreenRenderer::allocateTextures() {
+    const int scale = _pixelMode == PixelMode::Sharp ? 1 : 2;
+    const GLint filter = _pixelMode == PixelMode::Smooth ? GL_LINEAR : GL_NEAREST;
+    const GLuint units[2] = {GL_TEXTURE0, GL_TEXTURE1};
+    const unsigned textures[2] = {_texture, _previousTexture};
+    for (int i = 0; i < 2; ++i) {
+        glActiveTexture(units[i]);
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, scale * width, scale * height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void ScreenRenderer::setPixelMode(PixelMode mode) {
+    if (mode == _pixelMode) return;
+    _pixelMode = mode;
+    allocateTextures();
+    _uploadedFrame = 0; // Upload (and scale) again at the new size.
+    _previousFor = 0;
+    _scaleMilliseconds = 0.0;
+}
+
+// Uploads a picture into the bound texture, scaled for the current mode.
+void ScreenRenderer::upload(const ScreenFrames::Pixels &picture) {
+    if (_pixelMode == PixelMode::Sharp) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, picture.data());
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    _source.resize(static_cast<std::size_t>(width * height));
+    std::memcpy(_source.data(), picture.data(), _source.size() * sizeof(std::uint32_t));
+    _scaled.resize(4 * _source.size());
+    scale2x(_pixelMode, _source, width, height, _scaled);
+    _scaleMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2 * width, 2 * height, GL_RGBA, GL_UNSIGNED_BYTE, _scaled.data());
 }
 
 ScreenRenderer::~ScreenRenderer() {
@@ -147,14 +181,13 @@ void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _previousTexture);
     if (blend && _previousFor != number) {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, _frames.previous().data());
+        upload(_frames.previous());
         _previousFor = number;
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, _texture);
     if (number != _uploadedFrame) {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,
-                        GL_UNSIGNED_BYTE, _frames.completed().data());
+        upload(_frames.completed());
         _uploadedFrame = number;
         ++_uploadCount;
     }

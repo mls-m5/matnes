@@ -5,12 +5,14 @@
 #include "board_profile.h"
 #include "emulator_session.h"
 #include "matnes_version.h"
+#include "pixel_scaler.h"
 #include "recording.h"
 #include "savestate.h"
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstring>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -190,6 +192,21 @@ int runCommand(const std::vector<std::string> &args, std::ostream &out, std::ost
          << " %), longest run " << longestRun << "\n"
          << "emulated-pictures-per-second " << 1000.0 * static_cast<double>(times.size()) / sum << "\n"
          << "final-hash " << std::hex << std::uppercase << std::setw(16) << std::setfill('0') << hash << std::dec << "\n";
+    // Pixel smoothing (presentation, once per new picture): CPU cost of the
+    // 2x scalers on the last picture, mean of 100 runs.
+    if (const ScreenFrames *frames = session.frames()) {
+        std::vector<uint32_t> source(static_cast<std::size_t>(ScreenFrames::width * ScreenFrames::height));
+        std::memcpy(source.data(), frames->completed().data(), source.size() * sizeof(uint32_t));
+        std::vector<uint32_t> scaled(4 * source.size());
+        text << "pixels-ms-per-picture";
+        for (const auto mode : {PixelMode::Rounded, PixelMode::Smooth}) {
+            const auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < 100; ++i) scale2x(mode, source, ScreenFrames::width, ScreenFrames::height, scaled);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 100.0;
+            text << ' ' << pixelModeName(mode) << ' ' << ms;
+        }
+        text << "\n";
+    }
     out << text.str();
     if (report) {
         std::ofstream file(*report, std::ios::trunc);

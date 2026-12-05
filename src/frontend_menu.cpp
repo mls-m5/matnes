@@ -8,7 +8,7 @@ namespace matnes::menu {
 namespace {
 // Main page rows.
 enum MainRow : std::size_t {
-    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Display, Blend, Sprites, RunAhead,
+    Continue, Mode, Slot, Save, Load, Buttons1, Buttons2, Fullscreen, Scale, Display, Blend, Pixels, Sprites, RunAhead,
     AudioLatency, AudioOutput, Reset, Quit, MainCount
 };
 constexpr std::size_t visibleRows = 14; // Longer pages scroll with the cursor.
@@ -68,6 +68,7 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
         if (_page == Page::Main && _cursor == Mode) return {CommandKind::CycleMode};
         if (_page == Page::Main && _cursor == Display) return {CommandKind::CycleDisplayMode, 0, true, 0, step};
         if (_page == Page::Main && _cursor == Blend) return {CommandKind::CycleBlend, 0, true, 0, step};
+        if (_page == Page::Main && _cursor == Pixels) return {CommandKind::CyclePixels, 0, true, 0, step};
         if (_page == Page::Main && _cursor == AudioOutput) return {CommandKind::CycleAudioOutput, 0, true, 0, step};
         if (_page == Page::Buttons && _cursor == deviceRow) _keyboard = !_keyboard;
         return {};
@@ -91,6 +92,7 @@ Command PauseMenu::handle(MenuInput in, int &slot) {
         case Scale: return {CommandKind::ToggleScale};
         case Display: return {CommandKind::CycleDisplayMode, 0, true, 0, 1};
         case Blend: return {CommandKind::CycleBlend, 0, true, 0, 1};
+        case Pixels: return {CommandKind::CyclePixels, 0, true, 0, 1};
         case Sprites: return {CommandKind::ToggleSpriteLimit};
         case RunAhead: return {CommandKind::CycleRunAhead};
         case AudioLatency: return {CommandKind::ToggleAudioLatency};
@@ -155,6 +157,7 @@ std::vector<std::string> PauseMenu::lines(const Status &status, const input::Bin
                std::string("SCALING: ") + (status.integerScale ? "INTEGER" : "FILL"),
                "DISPLAY: " + upper(status.displayMode),
                "BLEND: " + upper(status.blend),
+               "PIXELS: " + upper(status.pixels),
                std::string("SPRITES: ") + (status.spriteLimit ? "8 PER LINE (HARDWARE)" : "ALL (NO FLICKER)"),
                "RUN-AHEAD: " + (status.runAhead == 0 ? std::string("OFF") : std::to_string(status.runAhead) + " PICTURE" +
                                                                                   (status.runAhead > 1 ? "S" : "")),
