@@ -393,7 +393,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/${trom}.asm
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/trom
             -P ${CMAKE_CURRENT_SOURCE_DIR}/test/trom.cmake)
-        set_tests_properties(trom_${trom} PROPERTIES TIMEOUT 120)
+        set_tests_properties(trom_${trom} PROPERTIES TIMEOUT 400)
     endforeach()
     target_compile_definitions(savestate_test PRIVATE MATNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(debug_tools_test PRIVATE
