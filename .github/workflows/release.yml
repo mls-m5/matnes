@@ -292,6 +292,9 @@ jobs:
 
   publish:
     needs: [create, linux, windows, rpi-image]
+    # The Windows build is a bonus: a failed Windows job leaves its zip out
+    # but does not hold back the Linux packages and the Pi image.
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.rpi-image.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
