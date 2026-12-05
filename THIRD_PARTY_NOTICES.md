@@ -28,13 +28,13 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MMPX (`src/pixel_scaler.cpp`, the "rounded" pixel mode)
+### MMPX (`src/pixel_scaler.cpp`, `src/pixel_scaler_shaders.h`, the "rounded" pixel mode)
 
 The rule set of `mmpx2x` follows MMPX by Morgan McGuire and Mara Gagiu
 ("MMPX Style-Preserving Pixel Art Magnification", Journal of Computer
 Graphics Techniques 10(2), 2021), whose reference implementation is
-published under the MIT license. matnes contains its own C++ code for those
-rules; the MIT notice is kept here because the rules follow the reference:
+published under the MIT license. matnes contains its own C++ and GLSL code
+for those rules; the MIT notice is kept here because the rules follow the reference:
 
 ```text
 Copyright (c) 2020 Morgan McGuire and Mara Gagiu
@@ -58,9 +58,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The "smooth" mode (`xbr2x`) is matnes's own implementation of the 2xBR
-edge rule as described by Hyllian (xBR family); no xBR shader code is
-included.
+The "smooth" mode (`xbr2x` and its GLSL version) is matnes's own
+implementation of the 2xBR edge rule as described by Hyllian (xBR family);
+no xBR shader code is included.
 
 ## Parts of this project under other terms
 

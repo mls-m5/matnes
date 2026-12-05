@@ -1,5 +1,7 @@
 #include "screen_renderer.h"
 
+#include "pixel_scaler_shaders.h"
+
 // PI2: only the OpenGL ES 2.0 subset (GLSL ES 1.00, no VAO, no texture
 // storage, no gl_VertexID), so the same code runs on ES 2.0 (Pi Zero 2 W,
 // WebGL 1) and on ES 3.x / WebGL 2, which accept ES 2.0 programs.
@@ -8,8 +10,11 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace matnes {
 namespace {
@@ -41,10 +46,12 @@ constexpr GLuint cornerAttribute = 0;
 constexpr int width = ScreenFrames::width;
 constexpr int height = ScreenFrames::height;
 
-void attachShader(GLuint program, GLenum kind, const char *source) {
+// A fragment shader may come in parts (the scalers: a shared header and their own code).
+void attachShader(GLuint program, GLenum kind, std::initializer_list<const char *> parts) {
     const auto shader = glCreateShader(kind);
     if (!shader) throw std::runtime_error("Could not create screen shader");
-    glShaderSource(shader, 1, &source, nullptr);
+    const std::vector<const char *> sources(parts);
+    glShaderSource(shader, static_cast<GLsizei>(sources.size()), sources.data(), nullptr);
     glCompileShader(shader);
     GLint ok = GL_FALSE;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
@@ -58,12 +65,12 @@ void attachShader(GLuint program, GLenum kind, const char *source) {
     glDeleteShader(shader);
 }
 
-GLuint createProgram() {
+GLuint createProgram(std::initializer_list<const char *> fragmentParts) {
     const auto program = glCreateProgram();
     if (!program) throw std::runtime_error("Could not create screen program");
     try {
-        attachShader(program, GL_VERTEX_SHADER, vertexSource);
-        attachShader(program, GL_FRAGMENT_SHADER, fragmentSource);
+        attachShader(program, GL_VERTEX_SHADER, {vertexSource});
+        attachShader(program, GL_FRAGMENT_SHADER, fragmentParts);
         glBindAttribLocation(program, cornerAttribute, "corner");
         glLinkProgram(program);
         GLint ok = GL_FALSE;
@@ -81,63 +88,138 @@ GLuint createProgram() {
     }
 }
 
+// A texture of the given size; ES 2.0 has no immutable storage: allocate
+// here, upload with SubImage. No mipmaps are needed with CLAMP_TO_EDGE (and
+// 512x480 is fine without NPOT extensions).
+GLuint createTexture(int textureWidth, int textureHeight) {
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, textureWidth, textureHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    return texture;
+}
+
+// The scalers compute exact integers in floats (pixel_scaler_shaders.h).
+bool fragmentHighpAvailable() {
+    GLint range[2] = {0, 0};
+    GLint precision = 0;
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, &precision);
+    return precision >= 23;
+}
+
 } // namespace
 
 ScreenRenderer::ScreenRenderer(const ScreenFrames &frames)
-    : _frames(frames), _program(createProgram()) {
+    : _frames(frames), _program(createProgram({fragmentSource})) {
     glGenBuffers(1, &_vertices);
     glBindBuffer(GL_ARRAY_BUFFER, _vertices);
     glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STATIC_DRAW);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenTextures(1, &_texture);
-    glGenTextures(1, &_previousTexture);
-    allocateTextures();
+    createLayer(_current);
+    createLayer(_previous);
     glUseProgram(_program);
     glUniform1i(glGetUniformLocation(_program, "screenTexture"), 0);
     glUniform1i(glGetUniformLocation(_program, "previousTexture"), 1);
     _blendLocation = glGetUniformLocation(_program, "blend");
     if (glGetError() != GL_NO_ERROR) {
-        glDeleteTextures(1, &_previousTexture);
-        glDeleteTextures(1, &_texture);
+        deleteLayer(_previous);
+        deleteLayer(_current);
         glDeleteBuffers(1, &_vertices);
         glDeleteProgram(_program);
         throw std::runtime_error("Could not initialize the screen texture");
     }
 }
 
-// Both textures at the current mode's size and filter. ES 2.0 has no
-// immutable storage: allocate here, upload with SubImage; no mipmaps are
-// needed with CLAMP_TO_EDGE (and 512x480 is fine without NPOT extensions).
-void ScreenRenderer::allocateTextures() {
-    const int scale = _pixelMode == PixelMode::Sharp ? 1 : 2;
-    const GLint filter = _pixelMode == PixelMode::Smooth ? GL_LINEAR : GL_NEAREST;
-    const GLuint units[2] = {GL_TEXTURE0, GL_TEXTURE1};
-    const unsigned textures[2] = {_texture, _previousTexture};
-    for (int i = 0; i < 2; ++i) {
-        glActiveTexture(units[i]);
-        glBindTexture(GL_TEXTURE_2D, textures[i]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, scale * width, scale * height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+ScreenRenderer::~ScreenRenderer() {
+    deleteLayer(_previous);
+    deleteLayer(_current);
+    if (_banner) glDeleteTextures(1, &_banner);
+    for (const unsigned program : _scalePrograms) {
+        if (program) glDeleteProgram(program);
     }
-    glActiveTexture(GL_TEXTURE0);
+    glDeleteBuffers(1, &_vertices);
+    glDeleteProgram(_program);
+}
+
+// The source texture now; the scaled one and its framebuffer when a
+// smoothing mode is first chosen (sharp never needs them).
+void ScreenRenderer::createLayer(Layer &layer) { layer.source = createTexture(width, height); }
+
+void ScreenRenderer::deleteLayer(Layer &layer) {
+    if (layer.framebuffer) glDeleteFramebuffers(1, &layer.framebuffer);
+    if (layer.scaled) glDeleteTextures(1, &layer.scaled);
+    glDeleteTextures(1, &layer.source);
+    layer = Layer{};
 }
 
 void ScreenRenderer::setPixelMode(PixelMode mode) {
     if (mode == _pixelMode) return;
     _pixelMode = mode;
-    allocateTextures();
-    _uploadedFrame = 0; // Upload (and scale) again at the new size.
-    _previousFor = 0;
+    _current.number = _previous.number = 0; // Upload (and scale) again.
     _scaleMilliseconds = 0.0;
+    _gpuScaling = false;
+    if (mode == PixelMode::Sharp) return;
+    GLint target = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+    bool framebuffersComplete = true;
+    for (Layer *layer : {&_current, &_previous}) {
+        if (layer->scaled) continue;
+        layer->scaled = createTexture(2 * width, 2 * height);
+        glGenFramebuffers(1, &layer->framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, layer->framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer->scaled, 0);
+        framebuffersComplete = framebuffersComplete && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
+    configureScaled();
+    unsigned &program = _scalePrograms[mode == PixelMode::Rounded ? 0 : 1];
+    if (!program && fragmentHighpAvailable()) {
+        try {
+            program = createProgram({shaders::scalerHeader, mode == PixelMode::Rounded ? shaders::mmpxSource : shaders::xbrSource});
+            glUseProgram(program);
+            glUniform1i(glGetUniformLocation(program, "source"), 0);
+            glUniform2f(glGetUniformLocation(program, "sourceSize"), static_cast<float>(width), static_cast<float>(height));
+        } catch (const std::exception &) {
+            program = 0; // The CPU scales instead.
+        }
+    }
+    _gpuScaling = program != 0 && framebuffersComplete && _current.framebuffer && _previous.framebuffer;
 }
 
-// Uploads a picture into the bound texture, scaled for the current mode.
-void ScreenRenderer::upload(const ScreenFrames::Pixels &picture) {
-    if (_pixelMode == PixelMode::Sharp) {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, picture.data());
+// Smooth is drawn with linear filtering, rounded with nearest (it is palette-exact).
+void ScreenRenderer::configureScaled() {
+    const GLint filter = _pixelMode == PixelMode::Smooth ? GL_LINEAR : GL_NEAREST;
+    for (const Layer *layer : {&_current, &_previous}) {
+        glBindTexture(GL_TEXTURE_2D, layer->scaled);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    }
+}
+
+void ScreenRenderer::bindTriangle() const {
+    // Two renderers (game and menu) share the context: bind our own state.
+    glBindBuffer(GL_ARRAY_BUFFER, _vertices);
+    glEnableVertexAttribArray(cornerAttribute);
+    glVertexAttribPointer(cornerAttribute, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+}
+
+// Uploads a picture into the layer and, for rounded and smooth, scales it
+// once into the layer's 2x texture. Leaves the layer's framebuffer bound.
+void ScreenRenderer::upload(Layer &layer, const ScreenFrames::Pixels &picture, std::uint64_t number) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, layer.source);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, picture.data());
+    layer.number = number;
+    if (_pixelMode == PixelMode::Sharp) return;
+    if (_gpuScaling) {
+        glBindFramebuffer(GL_FRAMEBUFFER, layer.framebuffer);
+        glViewport(0, 0, 2 * width, 2 * height);
+        glUseProgram(_scalePrograms[_pixelMode == PixelMode::Rounded ? 0 : 1]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
         return;
     }
     const auto start = std::chrono::steady_clock::now();
@@ -146,53 +228,81 @@ void ScreenRenderer::upload(const ScreenFrames::Pixels &picture) {
     _scaled.resize(4 * _source.size());
     scale2x(_pixelMode, _source, width, height, _scaled);
     _scaleMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    glBindTexture(GL_TEXTURE_2D, layer.scaled);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2 * width, 2 * height, GL_RGBA, GL_UNSIGNED_BYTE, _scaled.data());
 }
 
-ScreenRenderer::~ScreenRenderer() {
-    glDeleteTextures(1, &_previousTexture);
-    glDeleteTextures(1, &_texture);
-    glDeleteBuffers(1, &_vertices);
-    glDeleteProgram(_program);
+std::vector<std::uint32_t> ScreenRenderer::readScaled() {
+    if (_pixelMode == PixelMode::Sharp || _current.number == 0) return {};
+    if (!_gpuScaling) return _scaled;
+    GLint target = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(4 * width * height));
+    glBindFramebuffer(GL_FRAMEBUFFER, _current.framebuffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    // Framebuffer row 0 holds the top picture row (as in the source texture).
+    glReadPixels(0, 0, 2 * width, 2 * height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
+    return pixels;
+}
+
+void ScreenRenderer::setBanner(const std::vector<std::uint8_t> &rgba, int bannerWidth, int bannerHeight) {
+    if (rgba.empty() || bannerWidth <= 0 || bannerHeight <= 0) {
+        _bannerHeight = 0;
+        return;
+    }
+    if (!_banner) _banner = createTexture(bannerWidth, bannerHeight);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _banner);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bannerWidth, bannerHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    _bannerHeight = bannerHeight;
 }
 
 void ScreenRenderer::draw(int drawableWidth, int drawableHeight) {
     if (drawableWidth <= 0 || drawableHeight <= 0) return;
+    GLint target = 0; // The window's framebuffer (0 on most platforms).
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+    bindTriangle();
+
+    // New pictures: uploaded (and scaled) once each. While blending, the
+    // picture shown so far becomes the previous one without a second upload.
+    const auto number = _frames.number();
+    const bool blend = _blend && number > 1;
+    if (number != 0 && number != _current.number) {
+        if (blend && _current.number == number - 1) std::swap(_current, _previous);
+        upload(_current, _frames.completed(), number);
+        ++_uploadCount;
+    }
+    if (blend && _previous.number != number - 1) upload(_previous, _frames.previous(), number - 1);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
 
     const int scale = _integerScale ? std::min(drawableWidth / width, drawableHeight / height) : 0;
     // Preserve 16:15. Use integer scaling whenever at least 1x fits.
     const int drawWidth = scale > 0 ? scale * width
                                     : std::min(drawableWidth, drawableHeight * 16 / 15);
     const int drawHeight = scale > 0 ? scale * height : drawWidth * 15 / 16;
+    const int left = (drawableWidth - drawWidth) / 2, bottom = (drawableHeight - drawHeight) / 2;
 
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    glViewport((drawableWidth - drawWidth) / 2, (drawableHeight - drawHeight) / 2,
-               drawWidth, drawHeight);
-    glUseProgram(_program);
-    // Two renderers (game and menu) share the context: bind our own state.
-    glBindBuffer(GL_ARRAY_BUFFER, _vertices);
-    glEnableVertexAttribArray(cornerAttribute);
-    glVertexAttribPointer(cornerAttribute, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-    const auto number = _frames.number();
     if (number == 0) return;
-    // The previous picture only while blending, once per new picture.
-    const bool blend = _blend && number > 1;
+    glViewport(left, bottom, drawWidth, drawHeight);
+    glUseProgram(_program);
+    const bool scaled = _pixelMode != PixelMode::Sharp;
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, _previousTexture);
-    if (blend && _previousFor != number) {
-        upload(_frames.previous());
-        _previousFor = number;
-    }
+    glBindTexture(GL_TEXTURE_2D, scaled ? _previous.scaled : _previous.source);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, _texture);
-    if (number != _uploadedFrame) {
-        upload(_frames.completed());
-        _uploadedFrame = number;
-        ++_uploadCount;
-    }
+    glBindTexture(GL_TEXTURE_2D, scaled ? _current.scaled : _current.source);
     glUniform1f(_blendLocation, blend ? 0.5f : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    if (_bannerHeight > 0) { // Over the top rows of the picture.
+        const int bannerHeight = (drawHeight * _bannerHeight + height / 2) / height;
+        glViewport(left, bottom + drawHeight - bannerHeight, drawWidth, bannerHeight);
+        glBindTexture(GL_TEXTURE_2D, _banner);
+        glUniform1f(_blendLocation, 0.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
 }
 
 void ScreenRenderer::finish() { glFinish(); }

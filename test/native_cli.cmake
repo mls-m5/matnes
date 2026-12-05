@@ -156,7 +156,8 @@ if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=5"
    OR NOT err MATCHES "saved audio output \"Gone USB Device, USB Audio\" is not connected")
     message(FATAL_ERROR "missing audio output fallback: ${status}: ${out}${err}")
 endif()
-# Pixel smoothing (presentation only): each mode draws on the ES 2.0 path, the
+# Pixel smoothing (presentation only): each mode draws on the ES 2.0 path with
+# the GPU scaler, matching the CPU reference exactly; the
 # rounded and smooth pictures differ from sharp and from each other, and the
 # choice is saved (so it is set back to sharp at the end).
 set(ENV{MATNES_GLES} 2)
@@ -164,8 +165,12 @@ foreach(pixels rounded smooth)
     execute_process(COMMAND "${MATNES}" "${WORK}/native-controller.nes" --exit-after 30 --pixels ${pixels}
         --screen-snapshot "${WORK}/screen-${pixels}.ppm"
         RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
-    if(NOT status EQUAL 0 OR NOT err MATCHES "matnes: pixels ${pixels}, last 2x scaling")
+    if(NOT status EQUAL 0 OR NOT err MATCHES "matnes: pixels ${pixels}, 2x scaling on the GPU")
         message(FATAL_ERROR "--pixels ${pixels} failed: ${status}: ${out}${err}")
+    endif()
+    # The GPU pass gives exactly the CPU reference's pixels.
+    if(NOT err MATCHES "matnes: pixels ${pixels}, 0 of 245760 scaled pixels differ from the CPU reference")
+        message(FATAL_ERROR "--pixels ${pixels}: the GPU scaling differs from the CPU reference: ${err}")
     endif()
     file(SIZE "${WORK}/screen-${pixels}.ppm" size)
     if(NOT size EQUAL 1658895)
