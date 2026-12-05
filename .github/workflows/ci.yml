@@ -83,9 +83,10 @@ jobs:
           cmake --build build/pi --parallel
           file build/pi/matnes-check | grep -q 'ARM aarch64'
           build/pi/matnes-check --version
-          # rostbit_game (a whole-game replay) is too slow under qemu; the
-          # release workflow runs it natively on arm64.
-          ctest --test-dir build/pi --output-on-failure -j4 --timeout 600 -E rostbit_game
+          # rostbit_game (a whole-game replay) and trom_apu (float audio mixing
+          # every CPU cycle, very slow in this qemu's soft float) do not finish
+          # under qemu; the release workflow runs both natively on arm64.
+          ctest --test-dir build/pi --output-on-failure -j4 --timeout 600 -E "rostbit_game|trom_apu"
 
   wasm:
     runs-on: ubuntu-24.04
