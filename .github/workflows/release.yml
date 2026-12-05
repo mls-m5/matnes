@@ -198,7 +198,14 @@ jobs:
         run: |
           root="matnes-$VERSION-windows-x64"
           cmake --install build --prefix "dist/$root"
-          ls -R "dist/$root/bin"
+          # License files of the DLLs that ship in the zip (SDL2, ANGLE, GCC runtime, winpthreads).
+          mkdir -p "dist/$root/share/doc/matnes/third-party"
+          for pkg in SDL2 angleproject gcc-libs libwinpthread winpthreads; do
+            if [ -d "$MSYSTEM_PREFIX/share/licenses/$pkg" ]; then
+              cp -r "$MSYSTEM_PREFIX/share/licenses/$pkg" "dist/$root/share/doc/matnes/third-party/"
+            fi
+          done
+          ls -R "dist/$root/bin" "dist/$root/share/doc/matnes/third-party"
           # The packaged tools run without MSYS2 on the PATH.
           PATH=/c/Windows/system32 "dist/$root/bin/matnes-check.exe" --version
           (cd dist && zip -qr "$root.zip" "$root" && rm -rf "$root")

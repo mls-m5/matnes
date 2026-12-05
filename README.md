@@ -2,6 +2,18 @@
 
 NES emulator in development. See [TODO.md](TODO.md) for the game goals and the remaining work.
 
+## License
+
+matnes is free for noncommercial use (personal, hobby, study, research and
+noncommercial organizations) under the [PolyForm Noncommercial License
+1.0.0](LICENSE). Commercial use needs a separate license from the copyright
+holder, Mattias Lasersköld. The test programs, the pixel font and a few
+scripts are CC0, Rostbit is all rights reserved, and `libretro.h` is MIT; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Contributions are welcome; they need the [Contributor License Agreement](CLA.md)
+(you keep your copyright). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Installing
 
 Releases on GitHub have a `.deb` for the Raspberry Pi 4/5 (`sudo apt install

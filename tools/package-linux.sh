@@ -37,7 +37,14 @@ Upstream-Name: matnes
 
 Files: *
 Copyright: Mattias Lasersköld
-License: see the project repository (no license file has been chosen yet)
+License: PolyForm-Noncommercial-1.0.0
+ Free for noncommercial use; commercial use needs a separate license from the
+ copyright holder. Full text: /usr/share/doc/matnes/LICENSE
+ (https://polyformproject.org/licenses/noncommercial/1.0.0).
+
+Files: usr/lib/*/libretro/*
+Copyright: Mattias Lasersköld; libretro.h: 2010-2024 The RetroArch team
+License: PolyForm-Noncommercial-1.0.0 and MIT (libretro.h, see THIRD_PARTY_NOTICES.md)
 
 Files: usr/share/matnes/roms/Rostbit.nes
 Copyright: Mattias Lasersköld, all rights reserved
