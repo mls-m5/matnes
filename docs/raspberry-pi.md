@@ -38,7 +38,10 @@ The HDMI mode is set to 1920×1080 at 60 Hz (`video=` in `bootfs/cmdline.txt`).
   `~/matnes.log`). **Ctrl+Alt+F2** gives a text console with a login at any
   time (Ctrl+Alt+F1 back); kernel messages are on Ctrl+Alt+F3, everything in
   `journalctl -b` (`journalctl -u matnes` for the game's service).
-- **Login:** user `matnes`, password `matnes` (SSH is off). Ctrl+Alt+F2 gives
+- **Login:** user `matnes`, password `matnes` (SSH is off).
+- **SSH for testing:** put an `authorized_keys` file (your public key, one
+  per line) at the root of `bootfs`. At the next start matnes turns SSH on
+  with those keys only (never a password); delete the file to turn it off. Ctrl+Alt+F2 gives
   a text console; tty1 always runs matnes.
 - **Save files** (battery saves, slots) are kept on the Pi in
   `/home/matnes/roms`, because the boot partition is FAT and only root may
