@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0c18">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>matnes – NES emulator</title>
   <style>
     /* Own pixel font (CC0, tools/make_pixel_font.py), same shapes as the native menu. */
@@ -104,6 +109,52 @@
     #drawer .cell { min-width: 6.5rem; }
     #drawer table#bindings { font-size: 14px; }
     .table-scroll { overflow-x: auto; }
+    /* Update prompt (pwa.js). */
+    #update-banner { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 20; display: flex;
+      gap: 0.6rem; align-items: center; flex-wrap: wrap; justify-content: center; background: var(--panel);
+      border: 4px solid var(--accent); box-shadow: 4px 4px 0 #000; padding: 0.4rem 0.8rem; max-width: calc(100vw - 3rem); }
+    #update-banner[hidden] { display: none; }
+    /* Touch controls (touch.js). Portrait: under the picture; landscape: on
+       either side of a centred picture. --touch-scale and --touch-opacity
+       come from the settings. */
+    #touch-controls { --pad: calc(9.5rem * var(--touch-scale, 1)); --round: calc(3.6rem * var(--touch-scale, 1));
+      display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "pad . ab" "mid mid mid";
+      align-items: center; gap: 0.4rem 0.5rem; margin: 0.6rem 0 0;
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      opacity: var(--touch-opacity, 0.55); }
+    #touch-controls[hidden] { display: none; }
+    .touch-dpad { position: relative; width: var(--pad); height: var(--pad); }
+    .touch-dpad .arm, .touch-dpad .hub { position: absolute; background: #c8c8d8; box-shadow: inset -4px -4px 0 #808098; }
+    .touch-dpad .up, .touch-dpad .down { left: 33.3%; width: 33.4%; height: 36%; }
+    .touch-dpad .left, .touch-dpad .right { top: 33.3%; height: 33.4%; width: 36%; }
+    .touch-dpad .up { top: 0; } .touch-dpad .down { bottom: 0; } .touch-dpad .left { left: 0; } .touch-dpad .right { right: 0; }
+    .touch-dpad .hub { left: 33.3%; top: 33.3%; width: 33.4%; height: 33.4%; box-shadow: none; }
+    .touch-dpad .arm.on { background: var(--accent); box-shadow: none; }
+    .touch-left { grid-area: pad; } .touch-right { grid-area: ab; }
+    .touch-middle { grid-area: mid; display: flex; gap: 0.6rem; justify-content: center; }
+    .touch-small { font-size: 12px; padding: 0.3rem 0.7rem; background: #c8c8d8; color: #20202c; box-shadow: inset -3px -3px 0 #808098;
+      border-radius: 1rem; }
+    /* B lower left, A upper right, as on the pad. */
+    .touch-ab { display: flex; gap: calc(0.8rem * var(--touch-scale, 1)); align-items: flex-start;
+      padding-bottom: calc(1.6rem * var(--touch-scale, 1)); }
+    .touch-ab [data-mask="2"] { margin-top: calc(1.6rem * var(--touch-scale, 1)); }
+    .touch-round { width: var(--round); height: var(--round); border-radius: 50%; background: #e03030; color: #fff;
+      display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: inset -4px -4px 0 #801818, 3px 3px 0 #000; }
+    .touch-small.on, .touch-round.on { background: var(--accent); color: #000; box-shadow: none; }
+    html.touch-on body { overscroll-behavior: none; }
+    @media (orientation: landscape) {
+      html.touch-on header.bar { display: none; }
+      html.touch-on .stage { margin-top: 0.4rem;
+        width: min(calc(100vw - 2 * (9.5rem * var(--touch-scale, 1) + 2rem)), calc((100vh - 4.2rem) * 16 / 15)); }
+      html.touch-on #touch-controls { display: block; position: fixed; inset: 0; margin: 0; pointer-events: none; z-index: 5; }
+      html.touch-on #touch-controls > * { pointer-events: auto; }
+      html.touch-on .touch-left { position: absolute; left: calc(1rem + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%); }
+      html.touch-on .touch-right { position: absolute; right: calc(1rem + env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); }
+      html.touch-on .touch-middle { position: absolute; right: calc(1rem + env(safe-area-inset-right, 0px)); bottom: 0.8rem; }
+      html.touch-on .controls { margin: 0.3rem 0 0; }
+      html.touch-on .controls button { min-width: 0; padding: 0.1rem 0.6rem; font-size: 14px; }
+      html.touch-on #status { display: none; }
+    }
     @media (max-width: 480px) {
       body { margin: 0 0.5rem; }
       h1 { font-size: 24px; margin: 0.4rem 0 0.2rem; }
@@ -114,6 +165,8 @@
     }
 </style>
   <script defer src="matnes.js"></script>
+  <script defer src="touch.js"></script>
+  <script defer src="pwa.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -160,6 +213,8 @@
     </div>
     <p id="status" class="note" role="status">Loading WebAssembly…</p>
   </main>
+  <div id="update-banner" role="status" hidden>A new version of matnes is ready.
+    <button id="update-reload" type="button">Reload</button> <button id="update-later" type="button">Later</button></div>
   <div class="below">
     <button id="drop-zone" type="button" disabled>Drop a .nes or .zip file here or click to choose
       <small>Read only in this browser, never uploaded.</small></button>
@@ -284,6 +339,8 @@
         <button id="bindings-reset" type="button">Restore defaults</button></p>
       <div class="table-scroll"><table id="bindings" aria-label="Button settings"><thead><tr><th>NES</th><th>Keyboard</th><th>Alternative</th><th>Controller</th></tr></thead><tbody></tbody></table></div>
       <p class="note" id="binding-help">Click a box, then press the key or the controller button. Esc cancels.</p>
+      <h3>Touch controls</h3>
+      <div id="touch-settings"></div>
     </details>
     <details>
       <summary>Help</summary>
@@ -292,6 +349,8 @@
         Player 2: the keypad <kbd>8</kbd><kbd>4</kbd><kbd>2</kbd><kbd>6</kbd>, <kbd>3</kbd> = A,
         <kbd>1</kbd> = B, <kbd>−</kbd> = Select, <kbd>Enter</kbd> = Start. Controllers (USB/Bluetooth) work for
         both players. <kbd>F</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd> = fullscreen, <kbd>Esc</kbd> = this menu.</p>
+      <p>Phones and tablets: on-screen buttons (player 1); Fullscreen turns the phone to landscape where allowed.
+        Add matnes to the home screen to play offline.</p>
       <p>In Rostbit: A jumps, B shoots (hold and release for a charged shot), Start pauses.</p>
       <p class="note">Files: .nes, or a .zip with the .nes inside. Mappers: 0 (NROM), 1 (MMC1), 2 (UxROM),
         3 (CNROM), 4 (MMC3), 7 (AxROM) and 69 (Sunsoft FME-7). Sound starts when you click or press a key

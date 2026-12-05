@@ -221,9 +221,17 @@ if(EMSCRIPTEN)
         "${CMAKE_CURRENT_SOURCE_DIR}/examples/game/*" "${CMAKE_CURRENT_SOURCE_DIR}/examples/lib/*"
         "${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/*")
     set_target_properties(matnes PROPERTIES LINK_DEPENDS "${web_program_files}")
-    foreach(asset IN ITEMS index.html app.js matnes-pixel.ttf examples/ram-smoke.nes)
+    foreach(asset IN ITEMS index.html app.js touch.js pwa.js manifest.json matnes-pixel.ttf examples/ram-smoke.nes
+                           icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
+    # Installable web app: sw.js carries the build's version (a new worker and
+    # cache per version; the page offers the update).
+    add_custom_command(TARGET matnes POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js -DOUTPUT=${site_dir}/sw.js
+                -DVERSION_HEADER=${MATNES_VERSION_HEADER}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/web_service_worker.cmake
+        COMMENT "Writing the versioned service worker")
 elseif(MATNES_BUILD_GUI)
     find_package(SDL2 CONFIG REQUIRED)
     find_path(MATNES_GLES_INCLUDE_DIR NAMES GLES2/gl2.h REQUIRED) # PI2: the ES 2.0 subset
