@@ -32,8 +32,7 @@
 #include <unistd.h>
 #endif
 
-// matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
-//        [--debug-snapshot OUT.ppm] [--screen-snapshot OUT.ppm]
+// matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] [options]; matnes --help lists them (printHelp()).
 // MATNES_GLES=2 forces an OpenGL ES 2.0 context (otherwise ES 3.0, falling back to 2.0).
 // --exit-after quits after N emulated pictures and prints the picture count,
 // RAM $0010..0013 and $6000 (smoke tests through the real frontend loop).
@@ -196,7 +195,76 @@ struct Options {
     std::optional<matnes::BoardType> board;   // --board fme7|5b for an unknown mapper 69 dump.
     std::optional<std::string> displayMode;   // --display-mode auto|desktop|WxH@Hz (saved).
     std::optional<std::string> blend;         // --blend auto|on|off (saved).
+    std::optional<std::string> audioDriver;   // --audio-driver: SDL_AUDIODRIVER.
+    std::optional<std::string> audioDevice;   // --audio-device: AUDIODEV.
+    std::optional<std::string> videoDriver;   // --video-driver: SDL_VIDEODRIVER.
+    bool help = false;
 };
+
+constexpr const char *shortUsage =
+    "usage: matnes [ROM.nes|ROM.zip] | --console [ROM-DIR...]  [options]   (matnes --help lists them)";
+
+void printHelp() {
+    std::printf(R"(matnes %s - NES emulator
+
+Usage:
+  matnes [ROM.nes | ROM.zip | PACK.zip/ENTRY.nes] [options]
+  matnes --console [ROM-DIR...] [options]     fullscreen ROM list (TV / Raspberry Pi)
+  matnes --help | --version
+
+Without a ROM the window shows a test pattern; --console opens a ROM list.
+
+Game options (saved per game when changed in the pause menu):
+  --region auto|60hz|pal-locked|pal|profile
+                         machine and speed: 60hz = NTSC machine at 60 Hz,
+                         pal-locked = PAL machine at the display's rate,
+                         pal = exact PAL 50 Hz (default: auto, from the ROM)
+  --board fme7|5b        board for an unknown mapper 69 dump
+  --sprite-limit on|off  hardware 8-sprites-per-line limit (default off)
+  --play REC.mnr         play an input recording from the start
+
+Display and latency (saved):
+  --display-mode auto|desktop|WxH@Hz
+                         screen mode for fullscreen / console, e.g. 1920x1080@60
+  --blend auto|on|off    mix the last two pictures (auto: only on slow displays)
+  --run-ahead 0|1|2      hide 0-2 pictures of the game's own input lag
+
+Audio and video backend (SDL):
+  --audio-driver NAME    alsa, pulseaudio, pipewire, ... (sets SDL_AUDIODRIVER)
+  --audio-device NAME    ALSA device, e.g. hw:1,0 or default (sets AUDIODEV)
+  --video-driver NAME    x11, wayland, kmsdrm, ... (sets SDL_VIDEODRIVER);
+                         without a desktop SDL uses kmsdrm by itself
+
+Keys (player 1, rebindable in the pause menu):
+  W A S D / arrows  d-pad      K = A   J = B   Enter = Start   Backspace = Select
+  Player 2 on the keypad. Controllers work as plugged in (first two = players 1-2).
+  Escape            pause menu (on a controller: Select+Start or Guide)
+  P  pause          R  reset          F or Alt+Enter  fullscreen
+  M  region mode    L  sprite limit
+  0-9 choose slot   F5 save state     F9 load state   hold Tab  rewind
+  F12 start/stop an input recording
+  F1 debugger window; F2 pause, F3 one instruction, F4 one picture,
+  F6-F11 RAM search (F6 new, F7 up, F8 down, F10 same, F11 lock)
+
+Environment:
+  MATNES_CONFIG_DIR      settings folder (default ~/.config/matnes)
+  SDL_AUDIODRIVER, AUDIODEV, SDL_VIDEODRIVER   as the options above
+  MATNES_GLES=2          force an OpenGL ES 2.0 context
+
+Test options: --exit-after N, --debug-snapshot / --menu-snapshot /
+  --screen-snapshot / --launcher-snapshot OUT.ppm
+)",
+                matnes::version);
+}
+
+// Before SDL_Init: SDL reads these from the environment.
+void setEnvironment(const char *name, const std::string &value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
 
 Options parse(int argc, char **argv) {
     Options options;
@@ -233,6 +301,14 @@ Options parse(int argc, char **argv) {
             const std::string value(argv[++i]);
             if (value != "auto" && value != "on" && value != "off") throw std::invalid_argument("--blend must be auto, on or off");
             options.blend = value;
+        } else if (arg == "--help" || arg == "-h") {
+            options.help = true;
+        } else if (arg == "--audio-driver" && i + 1 < argc) {
+            options.audioDriver = std::string(argv[++i]);
+        } else if (arg == "--audio-device" && i + 1 < argc) {
+            options.audioDevice = std::string(argv[++i]);
+        } else if (arg == "--video-driver" && i + 1 < argc) {
+            options.videoDriver = std::string(argv[++i]);
         } else if (arg == "--launcher-snapshot" && i + 1 < argc) {
             options.launcherSnapshot = std::string(argv[++i]);
         } else if (arg == "--menu-snapshot" && i + 1 < argc) {
@@ -249,9 +325,7 @@ Options parse(int argc, char **argv) {
         } else if (!arg.starts_with("--") && !options.rom) {
             options.rom = std::string(arg);
         } else {
-            throw std::invalid_argument("usage: matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] | --console [ROM-DIR...]  [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] "
-                                        "[--board fme7|5b] [--display-mode auto|desktop|WxH@Hz] [--blend auto|on|off] [--sprite-limit on|off] [--run-ahead 0|1|2] [--exit-after N] [--debug-snapshot OUT.ppm] [--menu-snapshot OUT.ppm] "
-                                        "[--screen-snapshot OUT.ppm]");
+            throw std::invalid_argument("unknown option " + std::string(arg) + "\n" + shortUsage);
         }
     }
     return options;
@@ -1588,7 +1662,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     try {
-        return run(parse(argc, argv));
+        const Options options = parse(argc, argv);
+        if (options.help) {
+            printHelp();
+            return 0;
+        }
+        if (options.audioDriver) setEnvironment("SDL_AUDIODRIVER", *options.audioDriver);
+        if (options.audioDevice) setEnvironment("AUDIODEV", *options.audioDevice);
+        if (options.videoDriver) setEnvironment("SDL_VIDEODRIVER", *options.videoDriver);
+        return run(options);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "matnes: %s\n", error.what());
         return 1;

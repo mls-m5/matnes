@@ -176,8 +176,9 @@ matnes --console /media/pi/GAMES   # or any folders
   `MATNES_SHUTDOWN_COMMAND`). Save first if you want to keep your progress.
 - **Audio:** goes to the system's default output, usually HDMI. For USB audio,
   choose the device in the Raspberry Pi OS sound settings (or `raspi-config` →
-  System Options → Audio), or start with `SDL_AUDIODRIVER=alsa
-  AUDIODEV=hw:1,0 matnes --console`.
+  System Options → Audio), or start with `matnes --console
+  --audio-driver alsa --audio-device hw:1,0`. `matnes --help` lists every
+  option and key.
 
 ### Starting directly without a desktop
 
