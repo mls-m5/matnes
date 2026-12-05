@@ -1,0 +1,5 @@
+# cloud-init meta-data for the matnes game console image (see user-data).
+# A new instance_id makes cloud-init run user-data again, also on a card that
+# has booted before (tools/pi-sdcard.sh).
+dsmode: local
+instance_id: matnes-console-1
