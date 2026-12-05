@@ -28,6 +28,10 @@
 #include <string_view>
 #include <vector>
 
+#ifdef __linux__
+#include <unistd.h>
+#endif
+
 // matnes [ROM.nes|ROM.zip|PACK.zip/ENTRY.nes] [--region auto|60hz|pal-locked|pal|profile] [--play REC.mnr] [--exit-after N]
 //        [--debug-snapshot OUT.ppm] [--screen-snapshot OUT.ppm]
 // MATNES_GLES=2 forces an OpenGL ES 2.0 context (otherwise ES 3.0, falling back to 2.0).
@@ -68,8 +72,31 @@ class Sdl {
 public:
     Sdl() {
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) throw std::runtime_error(SDL_GetError());
+        warnIfInputUnreadable();
     }
     ~Sdl() { SDL_Quit(); }
+
+private:
+    // Without a desktop (kmsdrm) SDL reads keyboards and pads straight from
+    // /dev/input, which needs the "input" group. Ubuntu desktops do not put
+    // users in it, so the game would start without any input: say why.
+    static void warnIfInputUnreadable() {
+#ifdef __linux__
+        const char *driver = SDL_GetCurrentVideoDriver();
+        if (!driver || std::string_view(driver) != "KMSDRM") return;
+        std::error_code error;
+        bool found = false;
+        for (const auto &entry : std::filesystem::directory_iterator("/dev/input", error)) {
+            if (entry.path().filename().string().rfind("event", 0) != 0) continue;
+            found = true;
+            if (::access(entry.path().c_str(), R_OK) == 0) return;
+        }
+        if (found) {
+            std::fprintf(stderr, "matnes: warning: cannot read /dev/input/event*, so keyboards and controllers will not work "
+                                 "without a desktop. Fix: sudo usermod -aG input $USER, then log out and in again.\n");
+        }
+#endif
+    }
 };
 
 void setAttribute(SDL_GLattr attribute, int value) {

@@ -195,6 +195,12 @@ desktop.
 3. Reboot. After *Shut down* the Pi powers off. With *Quit to desktop* you
    end up in the terminal.
 
+Without a desktop SDL reads keyboards and controllers from `/dev/input`, which
+needs the `input` group. Raspberry Pi OS puts its first user there; Ubuntu and
+other desktop distributions do not, and the game then starts without input
+(matnes prints a warning). Fix: `sudo usermod -aG input $USER`, then log out
+and in again.
+
 With a desktop, `matnes --console` works as an ordinary program, for example
 via an autostart entry.
 
