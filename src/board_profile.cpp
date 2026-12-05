@@ -48,7 +48,14 @@ struct KnownDump {
 // for its PAL timing). 8 KiB work RAM as the MMC1 default; the game ignores it.
 // Gimmick! (Japan): Sunsoft 5B, NTSC, the owner's dump (nesdir.github.io/
 // 0D65E7C7_Japan.html); 8 KiB work RAM assumed.
-constexpr std::array<KnownDump, 6> knownDumps = {{
+// Header-region-less European dumps and their USA counterparts, the owner's
+// files, checked against NES Directory (nesdir.github.io/<CRC>_<region>.html):
+// Super Mario Bros. 3 Europe 1ED5C801 (Germany, Scandinavia, Spain, UK) and
+// USA 2E6301ED (NES-TSROM: 8 KiB WRAM, no battery); Blaster Master Europe
+// 8106E694 (NES-SLROM, no WRAM); DuckTales Europe D029F841 / USA EFB09075 and
+// Mega Man Europe 94476A70 / USA 6EE4BB0A (NES-UNROM). Super Mario Bros.
+// D445F698 is shared by the Japan, USA and UK releases, so it has no entry.
+constexpr std::array<KnownDump, 13> knownDumps = {{
     {0x03ec46afu, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Ntsc, 8 * 1024, false,
      "Batman: Return of the Joker (USA), NES-BTR", PresentationHint::MachineRate},
     {0xba327fd9u, 69, 128 * 1024, 256 * 1024, BoardType::Fme7, Region::Pal, 8 * 1024, false,
@@ -60,6 +67,20 @@ constexpr std::array<KnownDump, 6> knownDumps = {{
     {0xa6638cbau, 1, 256 * 1024, 0, BoardType::Mmc1, Region::Pal, 8 * 1024, false, "Mega Man 2 (Europe), MMC1",
      PresentationHint::MachineRate},
     {0x0fcfc04du, 1, 256 * 1024, 0, BoardType::Mmc1, Region::Ntsc, 8 * 1024, false, "Mega Man 2 (USA), MMC1",
+     PresentationHint::MachineRate},
+    {0x1ed5c801u, 4, 256 * 1024, 128 * 1024, BoardType::Mmc3, Region::Pal, 8 * 1024, false,
+     "Super Mario Bros. 3 (Europe), NES-TSROM", PresentationHint::MachineRate},
+    {0x2e6301edu, 4, 256 * 1024, 128 * 1024, BoardType::Mmc3, Region::Ntsc, 8 * 1024, false,
+     "Super Mario Bros. 3 (USA), NES-TSROM", PresentationHint::MachineRate},
+    {0x8106e694u, 1, 128 * 1024, 128 * 1024, BoardType::Mmc1, Region::Pal, 0, false,
+     "Blaster Master (Europe), NES-SLROM", PresentationHint::MachineRate},
+    {0xd029f841u, 2, 128 * 1024, 0, BoardType::Uxrom, Region::Pal, 0, false, "DuckTales (Europe), NES-UNROM",
+     PresentationHint::MachineRate},
+    {0xefb09075u, 2, 128 * 1024, 0, BoardType::Uxrom, Region::Ntsc, 0, false, "DuckTales (USA), NES-UNROM",
+     PresentationHint::MachineRate},
+    {0x94476a70u, 2, 128 * 1024, 0, BoardType::Uxrom, Region::Pal, 0, false, "Mega Man (Europe), NES-UNROM",
+     PresentationHint::MachineRate},
+    {0x6ee4bb0au, 2, 128 * 1024, 0, BoardType::Uxrom, Region::Ntsc, 0, false, "Mega Man (USA), NES-UNROM",
      PresentationHint::MachineRate},
 }};
 
@@ -192,12 +213,20 @@ BoardProfile selectBoardProfile(const cartrige::RomData &rom, const std::optiona
     if (mapper != 69) {
         const BoardType type = *headerBoard(mapper);
         if (const auto known = knownBoardProfile(crc); known && known->type == type) return *known;
-        // NTSC unless an NES 2.0 header declares PAL (iNES 1.0 has no region).
+        // The NES 2.0 header's region; iNES 1.0 has none, so the file name's
+        // "(Europe)"/"(USA)" tag decides, and NTSC without one.
         const bool battery = type == BoardType::Nrom ? false
                              : rom.header.isNes2() ? rom.header.prgNvramSize() != 0
                                                    : (rom.header.flags6 & 0x02u) != 0;
-        return BoardProfile{type, headerRegion(rom).value_or(Region::Ntsc), headerPrgRam(type, rom), battery,
-                            ProfileSource::Header, type == BoardType::Nrom ? "NROM" : boardTypeName(type)};
+        BoardProfile profile{type, Region::Ntsc, headerPrgRam(type, rom), battery, ProfileSource::Header,
+                             type == BoardType::Nrom ? "NROM" : boardTypeName(type)};
+        if (const auto region = headerRegion(rom)) {
+            profile.region = *region;
+        } else if (rom.nameRegion != cartrige::NameRegion::Unknown) {
+            profile.region = rom.nameRegion == cartrige::NameRegion::Pal ? Region::Pal : Region::Ntsc;
+            profile.regionFromName = true;
+        }
+        return profile;
     }
     for (const auto &dump : knownDumps) {
         if (dump.crc != crc) continue;
@@ -286,7 +315,7 @@ const char *profileSourceName(ProfileSource source) {
 std::string describeBoard(const BoardProfile &profile, const cartrige::RomData &rom) {
     std::ostringstream out;
     out << "board=" << boardTypeName(profile.type) << " (" << profile.name << ", " << profileSourceName(profile.source)
-        << ") region=" << regionName(profile.region);
+        << ") region=" << regionName(profile.region) << (profile.regionFromName ? " (filename hint)" : "");
     if (profile.type != BoardType::Fme7 && profile.type != BoardType::Sunsoft5b) {
         out << " prg=" << rom.progRomData.size() / 1024 << "KiB chr=" << rom.charRomData.size() / 1024 << "KiB";
     } else {

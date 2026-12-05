@@ -102,7 +102,9 @@ bool EmulatorSession::load(std::span<const uint8_t> nesFile, RegionMode mode) {
     try {
         std::istringstream input(std::string(reinterpret_cast<const char *>(nesFile.data()), nesFile.size()),
                                  std::ios::binary);
-        return load(cartrige::loadRom(input), mode);
+        auto rom = cartrige::loadRom(input);
+        rom.nameRegion = _nameRegion;
+        return load(std::move(rom), mode);
     } catch (const std::exception &e) {
         _error = e.what();
         return false;

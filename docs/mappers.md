@@ -19,8 +19,15 @@
 | 69 | Sunsoft FME-7 / 5B | `src/mapper69.*`, `src/sunsoft5b.*` | Needs a known dump or `--board fme7` / `--board 5b` (they share the number). The 5B adds the PSG at `$C000`/`$E000` (see [audio](audio.md#sunsoft-5b-e3)); Gimmick! (Japan) is a known 5B dump. |
 | 71 | Camerica BF909x | `src/mapper_discrete.*` | `$C000-$FFFF` selects 16 KiB at `$8000` (last fixed); a write to `$9000-$9FFF` (BF9097, Fire Hawk) switches to one-screen mirroring from bit 4. |
 
-Every mapper but 69 loads from the header alone: region from an NES 2.0 header or
-a known-dump CRC (Mega Man 2 Europe is PAL), otherwise NTSC. `--board`
+Every mapper but 69 loads from the header alone. Region, first match wins:
+a known-dump PRG+CHR CRC (`knownDumps` in `src/board_profile.cpp`: Mega Man 2,
+Super Mario Bros. 3, Blaster Master Europe, DuckTales and Mega Man, Europe and
+USA, checked against NES Directory), the NES 2.0 header's timing, a region tag
+in the file name, otherwise NTSC. Name tags are read from `(...)` groups of the
+zip entry, else of the file (`romfile::regionFromName`): Europe, E, PAL,
+Australia, Germany, France, Scandinavia, Spain, Italy, Netherlands, Sweden, UK
+mean PAL; USA, Japan, U, J, NTSC, Canada mean NTSC; both kinds or none mean no
+hint. The load line then says `region=pal (filename hint)`. `--board`
 also accepts `mmc1`, `uxrom`, `cnrom`, `axrom`, `mmc3`, `mmc2`, `mmc4`,
 `colordreams`, `bnrom` (mapper 34), `gxrom`, `camerica`, `vrc`, `mmc5` and `action53`.
 

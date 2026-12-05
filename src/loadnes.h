@@ -15,6 +15,8 @@ constexpr std::size_t chRomUnits = 8 * 1024;
 // NES 2.0 byte 12 timing. A hint for the machine profile, not a mapper property.
 enum class HeaderTiming : uint8_t { Ntsc = 0, Pal = 1, Multi = 2, Dendy = 3 };
 
+enum class NameRegion : uint8_t { Unknown, Ntsc, Pal };
+
 struct RomData {
     // iNES 1.0 or NES 2.0 header, stored raw. Bytes 8..15 (`reserved`) are
     // only interpreted when isNes2(); iNES 1.0 dumps often carry junk there.
@@ -59,6 +61,10 @@ struct RomData {
     };
 
     Header header;
+    // Region named by the file ("Game (Europe).zip"), set by loaders that know
+    // the name (see romfile::regionFromName). Only a fallback for headers
+    // without a region; a known PRG+CHR CRC wins over it.
+    NameRegion nameRegion = NameRegion::Unknown;
     std::string trainerData;
     std::string progRomData;
     std::string charRomData;

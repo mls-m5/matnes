@@ -129,6 +129,10 @@ public:
     // error() explains why. The ROM bytes are not kept beyond the machine.
     bool load(std::span<const uint8_t> nesFile, RegionMode mode = RegionMode::Auto);
     bool load(cartrige::RomData rom, RegionMode mode = RegionMode::Auto);
+    // The file name's region (romfile::regionFromName) for the .nes bytes given
+    // to load(span) from now on; used only when the header and the known-dump
+    // table give none.
+    void setNameRegion(cartrige::NameRegion region) { _nameRegion = region; }
     // Explicit board profile for dumps that cannot be identified (e.g. own
     // FME-7 programs); the machine runs the profile's region at its own rate.
     bool load(cartrige::RomData rom, const ExplicitProfile &profile);
@@ -267,6 +271,7 @@ private:
     double lockedAudioSpeed();
     PictureHook _betweenPictures;
     RegionMode _mode = RegionMode::Hz60;
+    cartrige::NameRegion _nameRegion = cartrige::NameRegion::Unknown;
     int _runAhead = 0;
     ScreenFrames _presented;
     void present();
