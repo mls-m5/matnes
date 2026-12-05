@@ -1,5 +1,7 @@
 #include "chr_tiles.h"
+#include "matnes_version.h"
 
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -8,6 +10,10 @@
 #include <string_view>
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        std::printf("matnes-png2chr %s (%s)\n", matnes::version, matnes::buildType);
+        return 0;
+    }
     try {
         if (argc != 4 || std::string_view(argv[2]) != "-o") {
             throw std::invalid_argument("usage: matnes-png2chr IMAGE.png -o TILES.chr");
