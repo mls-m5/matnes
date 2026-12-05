@@ -44,7 +44,7 @@ EXTRA_PACKAGES = ["libegl1", "libegl-mesa0", "libgl1-mesa-dri", "libgbm1", "liba
 # Quiet boot with the splash: no kernel or systemd text, no blinking cursor;
 # plymouth ignores the serial console (console=serial0 is in the stock line).
 QUIET_BOOT = ["quiet", "splash", "loglevel=3", "logo.nologo", "vt.global_cursor_default=0",
-              "plymouth.ignore-serial-consoles"]
+              "plymouth.ignore-serial-consoles", "systemd.show_status=false"]
 
 
 def log(*parts):
@@ -369,7 +369,7 @@ def build_payload(directory, debs, user, password):
     (matnes_dir / "debs").mkdir(parents=True)
     for deb in debs:
         shutil.copy(deb, matnes_dir / "debs" / Path(deb).name)
-    for name in ("firstboot.sh", "start.sh", "matnes.conf"):
+    for name in ("firstboot.sh", "start.sh", "prestart.sh", "matnes.service.in", "matnes.conf"):
         shutil.copy(PAYLOAD_SOURCES / name, matnes_dir / name)
     shutil.copytree(PAYLOAD_SOURCES / "plymouth", matnes_dir / "plymouth")
     (directory / "roms").mkdir()
@@ -384,6 +384,9 @@ def patch_cmdline(text, hdmi, quiet=True):
     words = text.split()
     words = [w for w in words if not w.startswith("video=HDMI-A-1:") and w not in QUIET_BOOT
              and not w.startswith("loglevel=")]
+    # Kernel and boot messages to tty3 (Ctrl+Alt+F3), never over the game on tty1.
+    words = [("console=tty3" if quiet else "console=tty1") if w in ("console=tty1", "console=tty3") else w
+             for w in words]
     if quiet:
         words += QUIET_BOOT
     if hdmi:
