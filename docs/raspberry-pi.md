@@ -4,7 +4,88 @@ The target is a **Raspberry Pi 4** (or 5) with 64-bit Raspberry Pi OS
 (bookworm), connected to a TV. The Pi Zero 2 W works the same way but is
 slower (see [performance](performance.md)).
 
-## Install a release (easiest)
+## Ready-made SD card (easiest)
+
+Each release has `matnes-VERSION-rpi-arm64.img.xz`: the official Raspberry Pi
+OS Lite (64-bit, the newest at release time, currently trixie) with matnes and
+everything it needs added. It boots straight into the game list on the TV,
+without a desktop, in direct mode (KMS/DRM).
+
+1. **Flash it** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
+   *Choose OS* → *Use custom* → the `.img.xz` file, choose the card, and answer
+   **No** to "apply OS customisation settings" (the image brings its own).
+2. **Add games:** put the card back in the computer. The drive called
+   **bootfs** (any PC can open it) has a `roms` folder: copy `.nes` or `.zip`
+   files there. Rostbit and the test programs are always included.
+3. **Start the Pi** with the card, a TV on HDMI and a controller or keyboard.
+   The first start sets everything up (about a minute, no network needed) and
+   restarts once; from then on it starts directly into the game list.
+
+Settings are in `bootfs/matnes/matnes.conf`, editable from any computer:
+`rom=Rostbit.nes` starts one game directly instead of the list, and `region`,
+`run_ahead`, `sprite_limit`, `display_mode` and `blend` match the pause menu.
+The HDMI mode is set to 1920×1080 at 60 Hz (`video=` in `bootfs/cmdline.txt`).
+
+- **Login:** user `matnes`, password `matnes` (SSH is off). Ctrl+Alt+F2 gives
+  a text console; tty1 always runs matnes.
+- **Save files** (battery saves, slots) are kept on the Pi in
+  `/home/matnes/roms`, because the boot partition is FAT and only root may
+  write there; the games themselves are linked in from `bootfs/roms` at every
+  start, so removing a game from the card removes it from the list.
+- **Logs:** `bootfs/matnes/firstboot.log`.
+
+**A card that already runs Raspberry Pi OS Lite (trixie or later):** copy
+the release's `matnes-VERSION-rpi-boot.zip` onto its boot partition with
+
+```sh
+tools/pi-sdcard.sh /media/$USER/bootfs --payload matnes-VERSION-rpi-boot.zip    # Linux
+python3 tools/rpi_image.py sdcard /Volumes/bootfs --payload matnes-…-rpi-boot.zip  # macOS
+python tools\rpi_image.py sdcard E:\ --payload matnes-…-rpi-boot.zip             # Windows
+```
+
+(`--user`, `--password` and `--hdmi 1280x720@60` or `--hdmi ''` change the
+defaults). Games already in `roms` are kept. The next start installs matnes
+and restarts into it.
+
+**Building the image yourself** (Linux, no root; needs python3, mtools,
+debugfs from e2fsprogs, xz and openssl, and about 4 GB of free space):
+
+```sh
+tools/pi-image.sh --deb matnes_VERSION_arm64.deb --out dist   # downloads the newest Lite image
+tools/pi-image.sh --deb … --image 2026-12-05-raspios-trixie-arm64-lite.img.xz
+```
+
+How it works (`tools/rpi_image.py`):
+
+- Only the FAT boot partition is changed, with mtools at its offset; the root
+  partition is only read (`debugfs`) for the installed package list and the
+  apt sources.
+- The libraries matnes needs that Lite lacks (SDL2, GLES/EGL, Mesa with the
+  V3D driver, about 40 packages, 50 MB) are resolved against that list from
+  the image's own sources (Debian and archive.raspberrypi.com, the newest
+  version, Debian version rules), checked against their SHA256 and put in
+  `bootfs/matnes/debs` for an offline `dpkg -i`. `matnes/packages.txt` lists
+  them.
+- The first boot is Raspberry Pi OS's own **cloud-init** (`user-data`,
+  `meta-data` on the boot partition): it creates the user, runs
+  `matnes/firstboot.sh` (install, console autologin on tty1, `~/roms`,
+  autostart of `matnes/start.sh` in `~/.bash_profile`) and restarts. A new
+  `instance_id` makes it run once, also on a card that booted before.
+- The release workflow builds the image from the release's arm64 `.deb`.
+
+Checked here (2026-12-05) with the official 2026-12-05 trixie Lite image and
+a stand-in `.deb` with the real package's dependencies: the partition layout,
+the boot partition contents (mdir), `user-data` parsed with the image's own
+PyYAML, `apt-get --simulate` with the image's dpkg status and no repositories
+accepting all 42 packages (and refusing without SDL2), and `firstboot.sh` /
+`start.sh` run against a stand-in file tree (install, autologin, profile
+block written once, games linked and unlinked, `matnes.conf` with Windows
+line endings, `rom=` found and not found). **Only a real boot can confirm**
+that cloud-init runs the setup and restarts, the offline `dpkg -i` and
+maintainer scripts, autologin and kmsdrm on tty1, the 1080p60 mode on the TV,
+and the time the first start takes.
+
+## Install a release
 
 Download `matnes_VERSION_arm64.deb` from the project's GitHub Releases on the
 Pi (64-bit Raspberry Pi OS bookworm, Pi 4 or 5) and install it:

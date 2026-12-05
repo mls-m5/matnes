@@ -9,6 +9,9 @@ name: Release
 #   matnes_VERSION_amd64.deb            x86_64 Debian 12 / Ubuntu 23.04 and later
 #   matnes-VERSION-linux-amd64.tar.gz
 #   matnes-VERSION-windows-x64.zip      MinGW-w64 build with SDL2 and ANGLE
+#   matnes-VERSION-rpi-arm64.img.xz     SD card image: Raspberry Pi OS Lite that
+#                                       boots straight into matnes (Pi 4/5)
+#   matnes-VERSION-rpi-boot.zip         the same files for an already flashed card
 #   SHA256SUMS
 #
 # Only the project's own programs are bundled (Rostbit and the CC0 TROMs).
@@ -62,6 +65,10 @@ jobs:
         run: |
           cat > notes.md <<EOF
           matnes $VERSION
+
+          **Raspberry Pi 4/5, ready to play:** flash \`matnes-${VERSION}-rpi-arm64.img.xz\` with
+          Raspberry Pi Imager ("Use custom", no OS customisation), put games in the card's
+          \`roms\` folder, start the Pi: it sets itself up once and then opens the game list.
 
           **Raspberry Pi 4/5 (64-bit Raspberry Pi OS bookworm):**
           \`sudo apt install ./matnes_${VERSION}_arm64.deb\`, then \`matnes --console\`
@@ -224,8 +231,60 @@ jobs:
             echo "attached $name"
           done
 
+  rpi-image:
+    # A Raspberry Pi OS Lite (newest, arm64) SD card image that boots straight
+    # into matnes, made from the arm64 .deb attached above (tools/pi-image.sh).
+    needs: [create, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install mtools, debugfs and xz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mtools e2fsprogs xz-utils openssl
+
+      - name: Fetch the arm64 .deb from the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create.outputs.id }}
+          VERSION: ${{ needs.create.outputs.version }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --paginate \
+            --jq ".[] | select(.name == \"matnes_${VERSION}_arm64.deb\") | .id")"
+          [ -n "$id" ] || { echo "arm64 .deb not attached"; exit 1; }
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" \
+            > "matnes_${VERSION}_arm64.deb"
+
+      - name: Build the image and the boot payload
+        env:
+          VERSION: ${{ needs.create.outputs.version }}
+        run: |
+          sh tools/pi-image.sh --deb "matnes_${VERSION}_arm64.deb" --out dist --work "$RUNNER_TEMP"
+          ls -la dist
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create.outputs.id }}
+        run: |
+          for file in dist/*; do
+            name="$(basename "$file")"
+            curl --fail --silent --show-error -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$name" > /dev/null
+            echo "attached $name"
+          done
+
   publish:
-    needs: [create, linux, windows]
+    needs: [create, linux, windows, rpi-image]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
