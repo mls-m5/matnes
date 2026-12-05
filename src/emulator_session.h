@@ -267,6 +267,8 @@ private:
     // than the pacer's estimate and snapped to standard refresh rates, so
     // frame-time jitter never reaches the pitch (see lockedAudioSpeed()).
     double _audioDisplayHz = 0.0;
+    std::deque<double> _recentIntervals; // Raw refresh intervals (audio warm-up).
+    std::optional<double> _lastAdvance;
     uint32_t _audioSamples = 0;
     double lockedAudioSpeed();
     PictureHook _betweenPictures;

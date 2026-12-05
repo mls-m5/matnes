@@ -199,4 +199,23 @@ TEST_CASE("Display frame-time jitter does not reach the pitch (PAL locked and 60
     }
 }
 
+TEST_CASE("Start-up hitches do not start the locked music low") {
+    // Regression: the first slow pictures (window, mode set) went into the
+    // display average, so PAL-locked music started low and slid up to pitch.
+    EmulatorSession session;
+    session.setAudioRate(48000);
+    ASSERT_TRUE(session.load(buildNromAssembly(assembleFile(MATNES_TROM_APU)), RegionMode::PalLocked));
+    const double target = 60.0 / 50.007;
+    double now = 0.0;
+    double worst = 0.0;
+    for (int picture = 0; picture < 600; ++picture) {
+        now += picture < 3 ? 0.15 : picture < 6 ? 0.05 : 1.0 / 60.0; // Hitches, then a steady 60 Hz.
+        session.advance(now);
+        std::vector<float> samples(session.audioAvailable());
+        session.readAudio(samples);
+        if (picture >= 30) worst = std::max(worst, std::abs(session.audio()->speed() / target - 1.0));
+    }
+    EXPECT_LT(worst, 0.01); // Within 1 % (17 cents) after half a second.
+}
+
 TEST_SUIT_END

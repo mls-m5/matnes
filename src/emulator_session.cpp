@@ -9,6 +9,7 @@
 #include <cmath>
 #include <exception>
 #include <sstream>
+#include <vector>
 
 namespace matnes {
 double picturesPerSecond(const TimingProfile &timing) {
@@ -402,28 +403,57 @@ void EmulatorSession::setDebugging(bool enabled) {
     }
 }
 
+namespace {
+// The nearest standard refresh rate within `tolerance`, or 0.
+double standardRefreshRate(double hz, double tolerance) {
+    static constexpr double standard[] = {24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
+    double best = 0.0;
+    for (const double rate : standard) {
+        if (std::abs(hz / rate - 1.0) < tolerance && (best == 0.0 || std::abs(hz - rate) < std::abs(hz - best))) best = rate;
+    }
+    return best;
+}
+} // namespace
+
 // The pacer's display-rate estimate follows frame-time jitter (it must, to
 // pace pictures); used directly as the audio speed it wobbled the pitch by up
 // to a whole tone. Audio takes a slow average instead, snapped to a standard
 // refresh rate when within 1 %; the +-0.5 % backlog follower absorbs the rest.
+//
+// The average is taken over the median of the last raw refresh intervals,
+// not the pacer's estimate: that one carries the start-up hitches (window,
+// mode set, first pictures) for a second, and averaging it made the music
+// start low and slide up like a record getting up to speed.
 double EmulatorSession::lockedAudioSpeed() {
-    const double measured = _pacer.displayHz();
-    // Running mean for the first 500 pictures, then a slow average.
-    if (_audioDisplayHz == 0.0) _audioSamples = 0;
-    _audioSamples = std::min<uint32_t>(_audioSamples + 1, 500);
-    _audioDisplayHz += (measured - _audioDisplayHz) / _audioSamples;
-    double hz = _audioDisplayHz;
-    static constexpr double standard[] = {24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 70.0, 72.0, 75.0, 85.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0, 240.0};
-    double best = 0.0;
-    for (const double rate : standard) {
-        if (std::abs(hz / rate - 1.0) < 0.01 && (best == 0.0 || std::abs(hz - rate) < std::abs(hz - best))) best = rate;
+    // The median of the last refresh intervals: hitches do not move it.
+    double hz = 60.0; // Until a few refreshes are known.
+    if (_recentIntervals.size() >= 5) {
+        std::vector<double> sorted(_recentIntervals.begin(), _recentIntervals.end());
+        const auto middle = sorted.begin() + static_cast<std::ptrdiff_t>(sorted.size() / 2);
+        std::nth_element(sorted.begin(), middle, sorted.end());
+        const double measured = 1.0 / *middle;
+        // Running mean for the first 500 pictures, then a slow average.
+        // Restart it when the median moves away for real: the first medians
+        // can still be start-up hitches, or the display mode changed.
+        if (_audioDisplayHz == 0.0 || std::abs(measured / _audioDisplayHz - 1.0) > 0.12) _audioSamples = 0;
+        _audioSamples = std::min<uint32_t>(_audioSamples + 1, 500);
+        _audioDisplayHz += (measured - _audioDisplayHz) / _audioSamples;
+        hz = _audioDisplayHz;
+        if (const double best = standardRefreshRate(hz, 0.01); best != 0.0) hz = best;
     }
-    if (best != 0.0) hz = best;
     return hz * FramePacer::lockedPicturesPerRefresh(hz) / matnes::picturesPerSecond(_machine->timing());
 }
 
 int EmulatorSession::advance(double nowSeconds, int limit) {
     if (!_machine || _paused) return 0;
+    if (_lastAdvance) {
+        const double elapsed = nowSeconds - *_lastAdvance;
+        if (elapsed > 0.002 && elapsed < 0.2) {
+            _recentIntervals.push_back(elapsed);
+            if (_recentIntervals.size() > 15) _recentIntervals.pop_front();
+        }
+    }
+    _lastAdvance = nowSeconds;
     const int due = _pacer.picturesFor(nowSeconds);
     // Locked mode runs emulated time at the display's pace: resample audio
     // to that speed so it neither starves nor piles up.
