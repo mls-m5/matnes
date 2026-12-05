@@ -25,7 +25,8 @@ without a desktop, in direct mode (KMS/DRM).
 
 Settings are in `bootfs/matnes/matnes.conf`, editable from any computer:
 `rom=Rostbit.nes` starts that game, `rom=list` always shows the list;
-`audio_device` picks the sound output (empty: the HDMI port the TV is on);
+`audio_device` fixes the sound output (empty: the HDMI port the TV is on, or
+what you picked under *Audio out* in the pause menu);
 `region`, `run_ahead`, `sprite_limit`, `display_mode` and `blend` match the
 pause menu.
 The HDMI mode is set to 1920×1080 at 60 Hz (`video=` in `bootfs/cmdline.txt`).
@@ -178,11 +179,14 @@ matnes --console /media/pi/GAMES   # or any folders
 - **Safe shutdown:** *Shut down* in the list, then A once more as
   confirmation. Runs `systemctl poweroff` (can be changed with
   `MATNES_SHUTDOWN_COMMAND`). Save first if you want to keep your progress.
-- **Audio:** goes to the system's default output, usually HDMI. For USB audio,
-  choose the device in the Raspberry Pi OS sound settings (or `raspi-config` →
-  System Options → Audio), or start with `matnes --console
-  --audio-driver alsa --audio-device hw:1,0`. `matnes --help` lists every
-  option and key.
+- **Audio:** *Audio out* in the pause menu lists the outputs (HDMI 0 is the
+  port next to the power socket, HDMI 1, the headphone jack, USB sound cards)
+  and switches at once; the choice is saved on this computer
+  (`~/.config/matnes/display.txt`). If that output is gone at the next start,
+  matnes uses the default and says so in the pause menu. `--audio-device NAME`
+  (or `AUDIODEV`, `audio_device=` in matnes.conf) always wins; e.g.
+  `matnes --console --audio-driver alsa --audio-device hw:1,0`. `matnes --help`
+  lists every option and key.
 
 ### Starting directly without a desktop
 

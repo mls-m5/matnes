@@ -69,6 +69,7 @@ add_library(matnes_core STATIC
     src/checkpoints.cpp
     src/input_config.cpp
     src/frontend_menu.cpp
+    src/audio_devices.cpp
     src/launcher.cpp
     src/debug_view.cpp
     src/screen_frames.cpp

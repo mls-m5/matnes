@@ -147,3 +147,12 @@ string(REGEX MATCH "presentations ([0-9]+) new" match "${err}")
 if(CMAKE_MATCH_1 GREATER 36)
     message(FATAL_ERROR "30 Hz display: ${CMAKE_MATCH_1} presentations for 60 pictures (expected about 30)")
 endif()
+
+# A saved audio output that is not connected: default sound, said on stderr.
+file(WRITE "${WORK}/native-config/display.txt" "scale fill\naudio-output Gone USB Device, USB Audio\n")
+execute_process(COMMAND "${MATNES}" "${SMOKE}" --exit-after 5
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 20)
+if(NOT status EQUAL 0 OR NOT out MATCHES "pictures=5"
+   OR NOT err MATCHES "saved audio output \"Gone USB Device, USB Audio\" is not connected")
+    message(FATAL_ERROR "missing audio output fallback: ${status}: ${out}${err}")
+endif()

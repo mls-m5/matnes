@@ -1,3 +1,4 @@
+#include "audio_devices.h"
 #include "frontend_menu.h"
 #include "mls-unit-test/unittest.h"
 
@@ -25,6 +26,7 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_EQ(rows[11], "SPRITES: ALL (NO FLICKER)");
     EXPECT_EQ(rows[12], "RUN-AHEAD: OFF");
     EXPECT_EQ(rows[13], "AUDIO DELAY: 50 MS");
+    EXPECT_EQ(rows[14], "AUDIO OUT: SYSTEM DEFAULT");
     menu.handle(MenuInput::Down, slot);
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleMode);
     menu.handle(MenuInput::Down, slot);
@@ -41,11 +43,16 @@ TEST_CASE("The main page lists the settings and its commands come back to the fr
     EXPECT_TRUE(back.kind == CommandKind::CycleDisplayMode && back.step == -1);
     menu.handle(MenuInput::Down, slot); // BLEND
     EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleBlend);
-    // The 16 rows scroll: the last one (QUIT) is drawn when selected.
-    for (int i = 0; i < 5; ++i) menu.handle(MenuInput::Down, slot);
+    // AUDIO OUT: Left/Right and Select step through the devices.
+    for (int i = 0; i < 4; ++i) menu.handle(MenuInput::Down, slot);
+    const Command audio = menu.handle(MenuInput::Left, slot);
+    EXPECT_TRUE(audio.kind == CommandKind::CycleAudioOutput && audio.step == -1);
+    EXPECT_TRUE(menu.handle(MenuInput::Select, slot).kind == CommandKind::CycleAudioOutput);
+    // The 17 rows scroll: the last one (QUIT) is drawn when selected.
+    for (int i = 0; i < 2; ++i) menu.handle(MenuInput::Down, slot);
     debugview::Image picture(256, 240);
     menu.draw(picture, status, input::defaults(), name);
-    EXPECT_EQ(menu.cursor(), 15u);
+    EXPECT_EQ(menu.cursor(), 16u);
     EXPECT_TRUE(menu.handle(MenuInput::Back, slot).kind == CommandKind::Resume);
     EXPECT_TRUE(!menu.open());
 }
@@ -97,6 +104,31 @@ TEST_CASE("Rebinding a controller button makes the player's controller layout cu
     status.message = "SAVED";
     menu.draw(picture, status, bindings, name);
     EXPECT_TRUE(picture.rgba[(8 * 256 + 8) * 4] == 252); // Frame colour drawn.
+}
+
+TEST_CASE("Audio outputs: Raspberry Pi ports get plain names and open through their HDMI device") {
+    using namespace matnes::audiodev;
+    EXPECT_EQ(label("vc4-hdmi-0, MAI PCM i2s-hifi-0"), "HDMI 0 (BY POWER)");
+    EXPECT_EQ(label("vc4-hdmi-1, MAI PCM i2s-hifi-0"), "HDMI 1");
+    EXPECT_EQ(label("bcm2835 Headphones, bcm2835 Headphones"), "HEADPHONE JACK");
+    EXPECT_EQ(label("USB Audio Device, USB Audio"), "USB AUDIO DEVICE");
+    EXPECT_EQ(label("hdmi:CARD=vc4hdmi1,DEV=0"), "HDMI 1");
+    const auto list = choices({"vc4-hdmi-0, MAI PCM i2s-hifi-0", "bcm2835 Headphones, bcm2835 Headphones"}, true,
+                              "hdmi:CARD=vc4hdmi1,DEV=0");
+    ASSERT_EQ(list.size(), 3u);
+    EXPECT_EQ(list[0].label, "AUTO: HDMI 1");
+    EXPECT_EQ(list[0].alsaName, "hdmi:CARD=vc4hdmi1,DEV=0");
+    EXPECT_TRUE(list[1].sdlName.empty());
+    EXPECT_EQ(list[1].alsaName, "hdmi:CARD=vc4hdmi0,DEV=0");
+    EXPECT_EQ(list[1].saved, "vc4-hdmi-0, MAI PCM i2s-hifi-0");
+    EXPECT_EQ(list[2].sdlName, "bcm2835 Headphones, bcm2835 Headphones");
+    EXPECT_EQ(find(list, "bcm2835 Headphones, bcm2835 Headphones"), 2);
+    EXPECT_EQ(find(list, ""), 0);
+    EXPECT_EQ(find(list, "gone"), -1);
+    // Not ALSA (PulseAudio, Windows): every device by its SDL name.
+    const auto desktop = choices({"vc4-hdmi-0"}, false, "");
+    EXPECT_EQ(desktop[0].label, "SYSTEM DEFAULT");
+    EXPECT_EQ(desktop[1].sdlName, "vc4-hdmi-0");
 }
 
 TEST_SUIT_END
