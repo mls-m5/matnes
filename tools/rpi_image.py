@@ -301,6 +301,41 @@ def newest_lite_image():
     raise RuntimeError("no Raspberry Pi OS Lite arm64 image found")
 
 
+def verify_binaries(image, rootfs_offset, debs, work, matnes_deb):
+    """Run matnes' programs under qemu-aarch64 against the image's libraries
+    plus the added packages, with LD_BIND_NOW=1: every symbol of every linked
+    library (SDL2, GLES, libstdc++ ...) must resolve, as on the Pi."""
+    qemu = shutil.which("qemu-aarch64-static") or shutil.which("qemu-aarch64")
+    if not qemu:
+        log("qemu-aarch64 not found: the programs were not run against the image's libraries")
+        return False
+    sysroot = work / "sysroot"
+    (sysroot / "usr" / "lib").mkdir(parents=True)
+    subprocess.run(["debugfs", "-R", f"rdump /usr/lib/aarch64-linux-gnu {sysroot / 'usr' / 'lib'}",
+                    f"{image}?offset={rootfs_offset}"], check=True, capture_output=True)
+    (sysroot / "lib").symlink_to("usr/lib")  # Debian's merged /usr.
+    # The program interpreter /lib/ld-linux-aarch64.so.1, as on the Pi.
+    (sysroot / "usr" / "lib" / "ld-linux-aarch64.so.1").symlink_to("aarch64-linux-gnu/ld-linux-aarch64.so.1")
+    for deb in debs:
+        subprocess.run(["dpkg-deb", "-x", str(deb), str(sysroot)], check=True)
+    programs = [line.split()[-1].lstrip(".") for line in subprocess.run(
+        ["dpkg-deb", "-c", str(matnes_deb)], check=True, capture_output=True, text=True).stdout.splitlines()
+        if line.split()[-1].startswith("./usr/bin/")]
+    env = dict(os.environ, LD_BIND_NOW="1", QEMU_LD_PREFIX=str(sysroot))
+    checked = 0
+    for program in programs:
+        path = sysroot / program.lstrip("/")
+        if not path.is_file() or path.is_symlink() or path.read_bytes()[:4] != b"\x7fELF":
+            continue  # matnes-autostart is a shell script.
+        result = subprocess.run([qemu, "-L", str(sysroot), str(path), "--version"], env=env,
+                                capture_output=True, text=True, timeout=120)
+        if result.returncode != 0:
+            raise RuntimeError(f"{program} does not run against the image's libraries:\n{result.stdout}{result.stderr}")
+        log(f"ran {program} under qemu with the image's libraries: {result.stdout.strip().splitlines()[0]}")
+        checked += 1
+    return checked > 0
+
+
 def mtools(*args, check=True):
     env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
     return subprocess.run(list(args), check=check, env=env, capture_output=True, text=True)
@@ -386,6 +421,10 @@ def command_image(args):
             debs.append(target)
             log(f"  + {name} {fields['Version']}")
         log(f"{len(chosen)} library packages, {total >> 20} MiB")
+        if args.verify != "off":
+            ok = verify_binaries(image, rootfs[1], debs, work, args.deb)
+            if not ok and args.verify == "on":
+                raise RuntimeError("--verify on: the programs could not be run (qemu-aarch64 missing?)")
 
         payload = work / "payload"
         payload.mkdir()
@@ -455,6 +494,9 @@ def main():
     image.add_argument("--out", default=".", help="output folder")
     image.add_argument("--work", help="folder for temporary files (needs about 4 GB)")
     image.add_argument("--keep", action="store_true", help="keep the temporary files")
+    image.add_argument("--verify", choices=["auto", "on", "off"], default="auto",
+                       help="run the .deb's programs under qemu-aarch64 against the image's libraries "
+                            "(auto: when qemu is installed)")
     card = sub.add_parser("sdcard", help="put the payload on a flashed card's boot partition")
     card.add_argument("boot", help="the mounted boot partition (bootfs), e.g. /media/$USER/bootfs or E:\\")
     card.add_argument("--payload", required=True, help="matnes-VERSION-rpi-boot.zip")

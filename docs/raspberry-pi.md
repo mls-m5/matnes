@@ -71,7 +71,19 @@ How it works (`tools/rpi_image.py`):
   `matnes/firstboot.sh` (install, console autologin on tty1, `~/roms`,
   autostart of `matnes/start.sh` in `~/.bash_profile`) and restarts. A new
   `instance_id` makes it run once, also on a card that booted before.
-- The release workflow builds the image from the release's arm64 `.deb`.
+- The release workflow builds the image from the release's arm64 `.deb`,
+  which is built on Debian 12 (bookworm) for the bookworm `.deb`. Raspberry
+  Pi OS trixie runs it with its own, newer libraries (real SDL 2.32, not
+  sdl2-compat; Mesa 26 from archive.raspberrypi.com). Building a second
+  `.deb` on trixie would not change that: the SDL, GLES and Mesa that run are
+  always the image's. So the image job instead checks exactly that: with
+  `--verify on` every program of the `.deb` is started under qemu-aarch64
+  against the image's own libraries plus the added packages, with
+  `LD_BIND_NOW=1` so every symbol must resolve, and the job fails otherwise.
+  (Locally with a probe program linked against SDL2, GLES and libstdc++: it
+  ran and reported SDL 2.32.4, and it was refused when SDL2 was left out.)
+  What the check cannot show is behaviour, e.g. kmsdrm under SDL 2.32 on the
+  real display: that needs a real boot.
 
 Checked here (2026-12-05) with the official 2026-12-05 trixie Lite image and
 a stand-in `.deb` with the real package's dependencies: the partition layout,
