@@ -18,8 +18,8 @@ without a desktop, in direct mode (KMS/DRM).
    **bootfs** (any PC can open it) has a `roms` folder: copy `.nes` or `.zip`
    files there. Rostbit and the test programs are always included.
 3. **Start the Pi** with the card, a TV on HDMI and a controller or keyboard.
-   The first start sets everything up (about a minute, no network needed) and
-   restarts once; from then on it starts the first game in `bootfs/roms`
+   The first start sets everything up (a few minutes, no network needed; the
+   TV shows which step it is on) and restarts once; from then on it starts the first game in `bootfs/roms`
    (A–Z), or the game list when that folder is empty. *Back to ROM list* in
    the pause menu shows the others.
 
@@ -36,7 +36,8 @@ The HDMI mode is set to 1920×1080 at 60 Hz (`video=` in `bootfs/cmdline.txt`).
   start on; the first start installs it). If matnes stops with an error, the
   splash goes away and the error text stays on screen (also in
   `~/matnes.log`). **Ctrl+Alt+F2** gives a text console with a login at any
-  time (Ctrl+Alt+F1 back); the boot messages are in `journalctl -b`.
+  time (Ctrl+Alt+F1 back); kernel messages are on Ctrl+Alt+F3, everything in
+  `journalctl -b` (`journalctl -u matnes` for the game's service).
 - **Login:** user `matnes`, password `matnes` (SSH is off). Ctrl+Alt+F2 gives
   a text console; tty1 always runs matnes.
 - **Save files** (battery saves, slots) are kept on the Pi in
@@ -79,22 +80,36 @@ How it works (`tools/rpi_image.py`):
   them.
 - The first boot is Raspberry Pi OS's own **cloud-init** (`user-data`,
   `meta-data` on the boot partition): it creates the user, runs
-  `matnes/firstboot.sh` (install, console autologin on tty1, `~/roms`,
-  autostart of `matnes/start.sh` in `~/.bash_profile`) and restarts. A new
-  `instance_id` makes it run once, also on a card that booted before.
+  `matnes/firstboot.sh` (install, boot splash, `matnes.service`, `~/roms`)
+  and restarts. Progress is shown on the TV: as text until Plymouth is
+  installed, then on the splash. Afterwards cloud-init is switched off
+  (`/etc/cloud/cloud-init.disabled`, it cost about 3 s per boot); a new
+  `instance_id` (tools/pi-sdcard.sh) is noticed by `matnes/prestart.sh`,
+  which switches it back on and restarts, so the setup runs again.
+- **Start:** `matnes.service` (from `matnes/matnes.service.in`) runs
+  `matnes/start.sh` as the user on tty1 right after the devices and sound
+  are up, not after the network or a getty login (getty@tty1 is masked;
+  Ctrl+Alt+F2 still has a login). Its `ExecStartPre` (`prestart.sh`, as
+  root) waits at most 5 s for the HDMI connectors and lets Plymouth quit with
+  `--retain-splash`, so the splash stays until matnes draws. matnes's output
+  goes to `~/matnes.log` only; the service restarts matnes when it ends.
+  Kernel messages go to tty3 (`console=tty3`), systemd's status lines are
+  off (`systemd.show_status=false`). Under KMS/DRM matnes opens fullscreen in
+  the screen's current mode (the `video=` mode) instead of a window, which
+  SDL would have shown in the mode closest to the window size (1024x768).
 - **Boot splash:** `cmdline.txt` gets `quiet splash loglevel=3 logo.nologo
-  vt.global_cursor_default=0 plymouth.ignore-serial-consoles` and
+  vt.global_cursor_default=0 plymouth.ignore-serial-consoles
+  systemd.show_status=false` and
   `config.txt` `disable_splash=1` (no rainbow square). Plymouth (3 packages,
   about 280 KB) is installed with the libraries; `firstboot.sh` copies our
   theme (`packaging/rpi/plymouth/matnes`: Plymouth's script plugin, images
   drawn by `tools/rpi-splash.py` from the project font) and makes it the
-  default, then rebuilds the initramfs so the splash starts early.
-  `plymouth quit --retain-splash` (a drop-in for `plymouth-quit.service`)
-  keeps the last picture while getty logs in on tty1; getty waits for
-  Plymouth to finish (`plymouth-quit-wait.service`), so matnes gets DRM
-  master on its own. Autologin prints nothing (`--noissue --nohostname`,
-  `~/.hushlogin`). If matnes fails, `start.sh` switches the console back to
-  text mode and shows the messages.
+  default, then rebuilds the initramfs once (the package's own rebuild is
+  skipped) so the splash starts early. Restart and power off show it too,
+  with "Restarting" / "Shutting down". Text on the splash is drawn from
+  the theme's own glyph images (the project font), so Plymouth's label plugin
+  (Pango, cairo and a font: 13 packages, 2 MB) is not needed. If matnes fails, `start.sh` switches
+  the console back to text mode and shows the messages.
 - The release workflow builds the image from the release's arm64 `.deb`,
   which is built on Debian 12 (bookworm) for the bookworm `.deb`. Raspberry
   Pi OS trixie runs it with its own, newer libraries (real SDL 2.32, not
@@ -124,10 +139,10 @@ and the time the first start takes.
 The boot splash (2026-12-05): the image builds with Plymouth resolved from
 trixie (plymouth, libplymouth5, libevdev2: 278 KiB in the boot zip), the
 patched `cmdline.txt` / `config.txt` are idempotent, and `firstboot.sh` with a
-stand-in tree installs the theme, the quit drop-in and `~/.hushlogin`. Not
-checked without a Pi: the theme script itself (Plymouth has no offline
-renderer here), the splash in the initramfs, the hand-over from the retained
-splash to matnes, and the text console coming back after an error.
+stand-in tree installs the theme, `matnes.service`, the getty mask and the
+cloud-init switch; `prestart.sh` notices a new `instance_id`. The splash and
+its hand-over were then seen on a real Pi 4; the service start, boot time,
+first-boot progress and the error path need a real boot each time they change.
 
 ## Install a release
 

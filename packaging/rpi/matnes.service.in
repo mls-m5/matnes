@@ -1,0 +1,28 @@
+# matnes on the TV (tty1), started by systemd as soon as the disks, devices
+# and sound are there: not after the network, not through getty and a login.
+# Installed by firstboot.sh (getty@tty1 is masked; Ctrl+Alt+F2 still gives a
+# login prompt on tty2).
+[Unit]
+Description=matnes game console on tty1
+After=systemd-udev-trigger.service sound.target local-fs.target plymouth-start.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+WorkingDirectory=~
+TTYPath=/dev/tty1
+# No TTYReset: it switches the console to text mode, which would end the
+# splash Plymouth keeps on screen (start.sh does that only on an error).
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+# As root: a new matnes on the card (pi-sdcard), the TV's DRM device, then
+# Plymouth's splash handed over (kept on screen until matnes draws).
+ExecStartPre=+/bin/bash /boot/firmware/matnes/prestart.sh
+ExecStart=/bin/bash /boot/firmware/matnes/start.sh
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

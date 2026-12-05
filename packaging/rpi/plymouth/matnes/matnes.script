@@ -42,11 +42,113 @@ fun refresh_callback() {
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 
-// Messages (e.g. a file system check) under the ring, so they stay readable.
-message.sprite = Sprite();
+// Messages (first-boot progress, a file system check) under the ring, in
+// the project's pixel font from images (one gN.png per character; Image.Text would
+// need the label plugin with Pango and a font, 2 MB more on the card).
+// >>> glyphs (written by tools/rpi-splash.py) >>>
+glyph["A"] = Image("g0.png");
+glyph["a"] = glyph["A"];
+glyph["B"] = Image("g1.png");
+glyph["b"] = glyph["B"];
+glyph["C"] = Image("g2.png");
+glyph["c"] = glyph["C"];
+glyph["D"] = Image("g3.png");
+glyph["d"] = glyph["D"];
+glyph["E"] = Image("g4.png");
+glyph["e"] = glyph["E"];
+glyph["F"] = Image("g5.png");
+glyph["f"] = glyph["F"];
+glyph["G"] = Image("g6.png");
+glyph["g"] = glyph["G"];
+glyph["H"] = Image("g7.png");
+glyph["h"] = glyph["H"];
+glyph["I"] = Image("g8.png");
+glyph["i"] = glyph["I"];
+glyph["J"] = Image("g9.png");
+glyph["j"] = glyph["J"];
+glyph["K"] = Image("g10.png");
+glyph["k"] = glyph["K"];
+glyph["L"] = Image("g11.png");
+glyph["l"] = glyph["L"];
+glyph["M"] = Image("g12.png");
+glyph["m"] = glyph["M"];
+glyph["N"] = Image("g13.png");
+glyph["n"] = glyph["N"];
+glyph["O"] = Image("g14.png");
+glyph["o"] = glyph["O"];
+glyph["P"] = Image("g15.png");
+glyph["p"] = glyph["P"];
+glyph["Q"] = Image("g16.png");
+glyph["q"] = glyph["Q"];
+glyph["R"] = Image("g17.png");
+glyph["r"] = glyph["R"];
+glyph["S"] = Image("g18.png");
+glyph["s"] = glyph["S"];
+glyph["T"] = Image("g19.png");
+glyph["t"] = glyph["T"];
+glyph["U"] = Image("g20.png");
+glyph["u"] = glyph["U"];
+glyph["V"] = Image("g21.png");
+glyph["v"] = glyph["V"];
+glyph["W"] = Image("g22.png");
+glyph["w"] = glyph["W"];
+glyph["X"] = Image("g23.png");
+glyph["x"] = glyph["X"];
+glyph["Y"] = Image("g24.png");
+glyph["y"] = glyph["Y"];
+glyph["Z"] = Image("g25.png");
+glyph["z"] = glyph["Z"];
+glyph["0"] = Image("g26.png");
+glyph["1"] = Image("g27.png");
+glyph["2"] = Image("g28.png");
+glyph["3"] = Image("g29.png");
+glyph["4"] = Image("g30.png");
+glyph["5"] = Image("g31.png");
+glyph["6"] = Image("g32.png");
+glyph["7"] = Image("g33.png");
+glyph["8"] = Image("g34.png");
+glyph["9"] = Image("g35.png");
+glyph[":"] = Image("g36.png");
+glyph["/"] = Image("g37.png");
+glyph["."] = Image("g38.png");
+glyph["-"] = Image("g39.png");
+glyph["!"] = Image("g40.png");
+// <<< glyphs <<<
+advance = 18; // 6-pixel cells (5x7 glyphs) at 3x.
 fun message_callback(text) {
-    message.image = Image.Text(text, 0.9, 0.9, 0.9);
-    message.sprite.SetImage(message.image);
-    message.sprite.SetPosition(centre_x - message.image.GetWidth() / 2, ring_y + radius + 40, 2);
+    for (i = 0; i < message.count; i++) {
+        message.sprites[i].SetOpacity(0);
+    }
+    // CharAt gives "" at the end of the text.
+    length = 0;
+    while (text.CharAt(length) != "" && length < 70) {
+        length++;
+    }
+    x = Math.Int((centre_x - length * advance / 2) / 8) * 8;
+    y = ring_y + radius + 48;
+    for (i = 0; i < length; i++) {
+        c = text.CharAt(i);
+        if (!message.sprites[i]) {
+            message.sprites[i] = Sprite();
+        }
+        if (glyph[c]) {
+            message.sprites[i].SetImage(glyph[c]);
+            message.sprites[i].SetPosition(x + i * advance, y, 2);
+            message.sprites[i].SetOpacity(1);
+        } else {
+            message.sprites[i].SetOpacity(0);
+        }
+    }
+    if (length > message.count) {
+        message.count = length;
+    }
 }
+message.count = 0;
 Plymouth.SetMessageFunction(message_callback);
+
+// Restart and power off show the splash too, with a word on what happens.
+if (Plymouth.GetMode() == "reboot") {
+    message_callback("Restarting");
+} else if (Plymouth.GetMode() == "shutdown") {
+    message_callback("Shutting down");
+}

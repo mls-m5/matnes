@@ -860,10 +860,17 @@ int run(const Options &options) {
     setAttribute(SDL_GL_DOUBLEBUFFER, 1);
     std::string title = std::string("matnes ") + matnes::version + " – " +
                         (options.rom ? *options.rom : options.console ? "console" : "screen test");
+    // Without a desktop (KMS/DRM) the window is the screen: fullscreen from the
+    // start in the screen's current mode (cmdline video=, e.g. 1080p60). A
+    // windowed KMSDRM window would make SDL switch the TV to the mode closest
+    // to the window's size (768x720 -> 1024x768) when a game starts directly.
+    const char *videoDriver = SDL_GetCurrentVideoDriver();
+    const bool kmsdrmVideo = videoDriver && std::string_view(videoDriver) == "KMSDRM";
     const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                          3 * matnes::ScreenFrames::width, 3 * matnes::ScreenFrames::height,
-                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI),
+                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                             (kmsdrmVideo ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)),
         SDL_DestroyWindow);
     if (!window) throw std::runtime_error(SDL_GetError());
     std::unique_ptr<void, decltype(&SDL_GL_DeleteContext)> context(SDL_GL_CreateContext(window.get()),
@@ -894,7 +901,7 @@ int run(const Options &options) {
     matnes::menu::PauseMenu menu;
     matnes::ScreenFrames menuFrames;
     auto menuRenderer = std::make_unique<matnes::ScreenRenderer>(menuFrames);
-    bool fullscreen = false;
+    bool fullscreen = kmsdrmVideo;
     DisplaySettings display = loadDisplaySettings();
     if (options.runAhead) {
         display.runAhead = *options.runAhead;
@@ -1178,7 +1185,7 @@ int run(const Options &options) {
         SDL_ShowCursor(fullscreen || kmsdrm ? SDL_DISABLE : SDL_ENABLE);
     };
     const auto toggleFullscreen = [&] {
-        fullscreen = !fullscreen;
+        fullscreen = !fullscreen || kmsdrmVideo; // KMS/DRM has no windows to go back to.
         applyFullscreen();
     };
     const auto blendLabel = [&] {
@@ -1376,8 +1383,11 @@ int run(const Options &options) {
         }
         launcher.emplace(directories, true);
         inLauncher = !session.loaded();
-        if (!options.launcherSnapshot && !options.exitAfter) toggleFullscreen();
+        if (!options.launcherSnapshot && !options.exitAfter && !fullscreen) toggleFullscreen();
     }
+    // KMS/DRM: already fullscreen; apply the chosen display mode (auto keeps a
+    // 50-60 Hz screen mode up to 1080p, see display::autoMode).
+    if (kmsdrmVideo) applyFullscreen();
     const auto startGame = [&](const std::filesystem::path &path, std::optional<matnes::ExplicitProfile> profile) {
         try {
             loadGame(path.string(), false, profile);
