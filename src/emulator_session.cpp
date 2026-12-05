@@ -150,6 +150,7 @@ bool EmulatorSession::start(std::unique_ptr<Cartridge> cartridge, RegionMode mod
         _pacer = FramePacer(matnes::picturesPerSecond(_machine->timing()));
         _pacer.setLocked(mode == RegionMode::PalLocked);
         setSpriteLimit(_spriteLimit);
+        setPpuObserver(_ppuObserver);
         _ramSearch = {};
         startAudio();
         _debugPort = DebugPort{};
@@ -198,6 +199,7 @@ bool EmulatorSession::stepPicture() {
             const std::string state = saveMachineState(*_machine);
             _machine->setCycleListener(nullptr); // No audio from the future.
             _machine->observeBus(nullptr);       // No debug port output twice.
+            if (auto *ppu = _ppuObserver ? nesPpu() : nullptr) ppu->setObserver(nullptr);
             for (int i = 0; i < _runAhead; ++i) {
                 if (!_machine->runUntilFrame(2 * 33248)) throw std::runtime_error("run-ahead: no picture");
             }
@@ -205,6 +207,7 @@ bool EmulatorSession::stepPicture() {
             loadMachineState(*_machine, state);
             if (_audio) _machine->setCycleListener(&_audioTap);
             if (_debugging) _machine->observeBus(&_debugPort);
+            if (auto *ppu = _ppuObserver ? nesPpu() : nullptr) ppu->setObserver(_ppuObserver);
             return true;
         }
         _error = "no picture within the cycle budget";
@@ -463,10 +466,18 @@ int EmulatorSession::advance(double nowSeconds, int limit) {
     return done;
 }
 
+NesPpu *EmulatorSession::nesPpu() {
+    return _machine ? dynamic_cast<NesPpu *>(const_cast<IPpu *>(&_machine->ppuClock())) : nullptr;
+}
+
 void EmulatorSession::setSpriteLimit(bool hardware) {
     _spriteLimit = hardware;
-    if (!_machine) return;
-    if (auto *ppu = dynamic_cast<NesPpu *>(const_cast<IPpu *>(&_machine->ppuClock()))) ppu->setSpriteLimit(hardware);
+    if (auto *ppu = nesPpu()) ppu->setSpriteLimit(hardware);
+}
+
+void EmulatorSession::setPpuObserver(PpuObserver *observer) {
+    _ppuObserver = observer;
+    if (auto *ppu = nesPpu()) ppu->setObserver(observer);
 }
 
 void EmulatorSession::setPaused(bool paused) {

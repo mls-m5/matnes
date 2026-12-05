@@ -3,6 +3,7 @@
 #include "diagnostics.h"
 #include "matnes_version.h"
 #include "state_tools.h"
+#include "graphics_tools.h"
 #include "nes_ppu.h"
 #include "apu2a03.h"
 #include "board_profile.h"
@@ -367,6 +368,12 @@ int main(int argc, char **argv) {
         if (argc >= 2 && std::string_view(argv[1]) == "replay") {
             return matnes::checkpoints::runCommand(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "sprites") {
+            return matnes::graphics::runSpritesCommand(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);
+        }
+        if (argc >= 2 && std::string_view(argv[1]) == "map") {
+            return matnes::graphics::runMapCommand(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);
+        }
         if (argc >= 2 && std::string_view(argv[1]) == "state") {
             return matnes::statetools::run(std::vector<std::string>(argv + 2, argv + argc), std::cout, std::cerr);
         }
@@ -383,6 +390,8 @@ int main(int argc, char **argv) {
                                         "[--ppm OUT.ppm] [--board ...]\n"
                                         "       frames: [--hold F1-F2:BUTTONS | --play IN.mnr] [--record OUT.mnr [--record-start F]] "
                                         "[--wav OUT.wav [--wav-mix all|apu|5b] [--exp-level 0-2]] [--sav FILE.sav]\n"
+                                        "       matnes-check sprites --rom PATH --play IN.mnr --out DIR [--frames N] [--sprite-limit on|off]\n"
+                                        "       matnes-check map --rom PATH --play IN.mnr --out FILE.png [--frames N] [--keep first|last] [--min-pictures N]\n"
                                         "       matnes-check state-verify --rom PATH --frames N --more M [--board ...]\n"
                                         "       any command: [--debug-port] prints CPU writes to $401B on stderr");
         }

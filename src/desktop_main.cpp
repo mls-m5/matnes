@@ -9,6 +9,8 @@
 #include "matnes_version.h"
 #include "nes_ppu.h"
 #include "screen_renderer.h"
+#include "level_map.h"
+#include "sprite_dump.h"
 
 #include <SDL.h>
 #include <algorithm>
@@ -55,6 +57,8 @@
 // States (ST3): 0-9 choose the slot, F5 save, F9 load (also kept as
 // ROM.slotN.mnss next to the ROM), hold Tab to rewind, F12 start/stop an
 // input recording (ROM.N.mnr). --play REC.mnr plays a recording.
+// Graphics analysis: Shift+F12 toggles the sprite dump (ROM.sprites/),
+// Ctrl+F12 the level map (ROM.map-NNN.png).
 // Console (PI4): matnes --console [ROM-DIR...] starts fullscreen in a ROM list
 // (~/roms, USB sticks under /media/$USER and /mnt by default) driven by the
 // controller, with rescan and a confirmed shut down (MATNES_SHUTDOWN_COMMAND,
@@ -243,6 +247,10 @@ Keys (player 1, rebindable in the pause menu):
   M  region mode    L  sprite limit
   0-9 choose slot   F5 save state     F9 load state   hold Tab  rewind
   F12 start/stop an input recording
+  Shift+F12 sprite dump on/off: every new sprite composite as PNG + JSON
+            in ROM.sprites/ next to the ROM (see docs/graphics-dumps.md)
+  Ctrl+F12  level map on/off: the background pasted along the scroll,
+            one ROM.map-NNN.png per connected section
   F1 debugger window; F2 pause, F3 one instruction, F4 one picture,
   F6-F11 RAM search (F6 new, F7 up, F8 down, F10 same, F11 lock)
 
@@ -641,6 +649,44 @@ int run(const Options &options) {
     const auto report = [](const std::string &message) {
         if (!message.empty()) std::fprintf(stderr, "matnes: %s\n", message.c_str());
     };
+    // Graphics analysis, off by default: Shift+F12 sprite dump into ROM.sprites/,
+    // Ctrl+F12 level map into ROM.map-NNN.png (docs/graphics-dumps.md).
+    std::unique_ptr<matnes::SpriteDumper> spriteDump;
+    std::unique_ptr<matnes::LevelMapper> levelMap;
+    std::unique_ptr<matnes::PpuObserverPair> dumpPair;
+    const auto attachDumps = [&] {
+        auto previousPair = std::move(dumpPair); // Detached below before it goes.
+        matnes::PpuObserver *observer = nullptr;
+        if (spriteDump && levelMap) {
+            dumpPair = std::make_unique<matnes::PpuObserverPair>(spriteDump.get(), levelMap.get());
+            observer = dumpPair.get();
+        } else if (spriteDump) {
+            observer = spriteDump.get();
+        } else if (levelMap) {
+            observer = levelMap.get();
+        }
+        session.setPpuObserver(observer);
+    };
+    const auto stopSpriteDump = [&]() -> std::string {
+        if (!spriteDump) return {};
+        auto dump = std::move(spriteDump);
+        attachDumps();
+        const auto &stats = dump->stats();
+        report("sprite dump off: " + std::to_string(stats.saved) + " new files in " + dump->folder().string() +
+               (dump->error().empty() ? "" : "; " + dump->error()));
+        return dump->error().empty() ? "sprite dump off, " + std::to_string(stats.saved) + " new files"
+                                     : "sprite dump FAILED: " + dump->error();
+    };
+    const auto stopLevelMap = [&]() -> std::string {
+        if (!levelMap) return {};
+        auto map = std::move(levelMap);
+        attachDumps();
+        map->finish();
+        report("level map off: " + std::to_string(map->sections().size()) + " sections" +
+               (map->error().empty() ? "" : "; " + map->error()));
+        return map->error().empty() ? "level map off, " + std::to_string(map->sections().size()) + " sections"
+                                    : "level map FAILED: " + map->error();
+    };
     struct FlushOnExit {
         std::function<void()> flush;
         ~FlushOnExit() {
@@ -650,7 +696,11 @@ int run(const Options &options) {
                 // Never throw from a destructor; the message was printed already.
             }
         }
-    } flushOnExit{[&] { report(battery.flush()); }};
+    } flushOnExit{[&] {
+        stopSpriteDump();
+        stopLevelMap();
+        report(battery.flush());
+    }};
     // Loads a game; command-line choices (--region, --sprite-limit, --play)
     // apply to the first game only, later ones use what is saved per game.
     const auto loadGame = [&](const std::string &path, bool useFlags,
@@ -715,6 +765,8 @@ int run(const Options &options) {
         }
         session.setSpriteLimit(hardwareLimit);
         mode = session.mode();
+        stopSpriteDump(); // A dump belongs to one game.
+        stopLevelMap();
         romPath = matnes::romfile::sideFileBase(path); // Slots and recordings go next to the ROM or zip.
         report(battery.attach(romPath, seconds()));
         if (useFlags && options.play) {
@@ -861,6 +913,8 @@ int run(const Options &options) {
         if (!info.empty()) text += "  " + info;
         if (session.recording()) text += "  REC";
         if (session.playing()) text += "  PLAY";
+        if (spriteDump) text += "  SPRITE DUMP";
+        if (levelMap) text += "  LEVEL MAP";
         if (!note.empty()) text += "  " + note;
         SDL_SetWindowTitle(window.get(), text.c_str());
     };
@@ -892,6 +946,20 @@ int run(const Options &options) {
         out << *text;
         std::fprintf(stderr, "matnes: wrote %s\n", path.c_str());
         setTitle(out ? "recording saved" : "recording NOT saved");
+    };
+    const auto toggleSpriteDump = [&] {
+        if (spriteDump) return setTitle(stopSpriteDump());
+        spriteDump = std::make_unique<matnes::SpriteDumper>(std::filesystem::path(romPath + ".sprites"));
+        attachDumps();
+        report("sprite dump on: " + spriteDump->folder().string());
+        setTitle("");
+    };
+    const auto toggleLevelMap = [&] {
+        if (levelMap) return setTitle(stopLevelMap());
+        levelMap = std::make_unique<matnes::LevelMapper>(std::filesystem::path(romPath + ".map"));
+        attachDumps();
+        report("level map on: " + romPath + ".map-NNN.png");
+        setTitle("");
     };
     const auto filterRam = [&](matnes::debugview::RamSearch::Filter filter, const char *name) {
         if (!session.machine()) return;
@@ -1336,7 +1404,13 @@ int run(const Options &options) {
                     }
                     if (key == SDLK_F5) saveSlot();
                     if (key == SDLK_F9) loadSlot();
-                    if (key == SDLK_F12) toggleRecording();
+                    if (key == SDLK_F12 && (event.key.keysym.mod & KMOD_SHIFT)) {
+                        toggleSpriteDump();
+                    } else if (key == SDLK_F12 && (event.key.keysym.mod & KMOD_CTRL)) {
+                        toggleLevelMap();
+                    } else if (key == SDLK_F12) {
+                        toggleRecording();
+                    }
                     if (key == SDLK_TAB) rewinding = true;
                     if (key == SDLK_m) cycleMode();
                     if (key == SDLK_l) toggleSpriteLimit();

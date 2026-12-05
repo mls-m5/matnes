@@ -53,3 +53,8 @@ CPU: PC:$C018 (IDLE) A:2A X:C0 Y:05 P:24 SP:FF
 Tests: `test/debug_tools_test.cpp` (the port's text, that observation does not
 change timing/open bus, the breakpoint's cycle against independent stepping, the watch's
 PC, the symbol file) and `test/dbg_cli.cmake` (the whole chain with `examples/tests/debug.asm`).
+
+## Graphics dumps
+
+`matnes-check sprites` (and Shift+F12 in `matnes`) dumps every sprite
+composite a game draws as PNG + JSON. See [graphics-dumps.md](graphics-dumps.md).

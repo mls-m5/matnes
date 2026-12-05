@@ -1,0 +1,56 @@
+# matnes-check sprites (and map) over the start of the Rostbit game replay.
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}")
+execute_process(COMMAND "${CHECK}" frames --rom "${ROM}" --frames 1 --ppm "${WORK}/crc.ppm"
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 60)
+if(NOT "${stdout}${stderr}" MATCHES "crc32=([0-9A-F]+)")
+    message(FATAL_ERROR "No ROM CRC: ${stdout}${stderr}")
+endif()
+file(READ "${RECORDING}" game)
+string(REPLACE "rom-crc 00000000" "rom-crc ${CMAKE_MATCH_1}" game "${game}")
+file(WRITE "${WORK}/game.mnr" "${game}")
+
+function(sprites expect_new)
+    execute_process(COMMAND "${CHECK}" sprites --rom "${ROM}" --play "${WORK}/game.mnr" --frames 2400
+        --out "${WORK}/sprites"
+        RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 300)
+    if(NOT status EQUAL 0 OR NOT stderr MATCHES "sprites: 2400 pictures, [0-9]+ composites, ([0-9]+) distinct, ([0-9]+) new files")
+        message(FATAL_ERROR "sprites failed ${status}: ${stdout}${stderr}")
+    endif()
+    if(expect_new STREQUAL "all")
+        set(expect_new ${CMAKE_MATCH_1})
+    endif()
+    if(CMAKE_MATCH_1 LESS 10 OR NOT CMAKE_MATCH_2 EQUAL expect_new)
+        message(FATAL_ERROR "unexpected sprite counts: ${stderr}")
+    endif()
+    set(distinct ${CMAKE_MATCH_1} PARENT_SCOPE)
+endfunction()
+sprites(all)
+file(GLOB pngs "${WORK}/sprites/*.png")
+file(GLOB jsons "${WORK}/sprites/*.json")
+list(LENGTH pngs png_count)
+list(LENGTH jsons json_count)
+if(NOT png_count EQUAL distinct OR NOT json_count EQUAL distinct)
+    message(FATAL_ERROR "expected ${distinct} PNG and JSON files, got ${png_count} and ${json_count}")
+endif()
+list(GET pngs 0 first)
+file(READ "${first}" magic LIMIT 8 HEX)
+if(NOT magic STREQUAL "89504e470d0a1a0a")
+    message(FATAL_ERROR "not a PNG: ${first}")
+endif()
+sprites(0) # A second run over the same folder adds nothing.
+
+# Level map: the start of level 1 (it scrolls past two screens) is one section.
+execute_process(COMMAND "${CHECK}" map --rom "${ROM}" --play "${WORK}/game.mnr" --frames 2400
+    --out "${WORK}/map/level.png"
+    RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr TIMEOUT 300)
+if(NOT status EQUAL 0 OR NOT stderr MATCHES "map: 2400 pictures, 1 sections\n  [^\n]*level-001.png ([0-9]+)x240 ")
+    message(FATAL_ERROR "map failed ${status}: ${stdout}${stderr}")
+endif()
+if(CMAKE_MATCH_1 LESS 1024)
+    message(FATAL_ERROR "level map too narrow: ${stderr}")
+endif()
+file(READ "${WORK}/map/level.json" index)
+if(NOT index MATCHES "\"file\": \"level-001.png\"" OR NOT EXISTS "${WORK}/map/level-001.png")
+    message(FATAL_ERROR "map index or image missing: ${index}")
+endif()

@@ -111,6 +111,35 @@ constexpr uint8_t reverseBits(uint8_t value) {
     return static_cast<uint8_t>(((value & 0xaau) >> 1) | ((value & 0x55u) << 1));
 }
 
+class NesPpu;
+
+// Opt-in graphics analysis (matnes-check sprites/map, frontend dumps). With no
+// observer attached the PPU only tests a null pointer per sprite fetch, per
+// visible line and per picture; an observer never changes emulation.
+class PpuObserver {
+public:
+    virtual ~PpuObserver() = default;
+    // One sprite pattern row as fetched for the next line (scanline + 1):
+    // `row` counts from the sprite's top as stored (before vertical flip);
+    // low/high are the bytes read from CHR, before horizontal flip.
+    struct SpriteRow {
+        uint8_t index;      // OAM entry 0-63.
+        uint8_t y, tile, attributes, x;
+        uint8_t row;
+        uint8_t height;     // 8 or 16.
+        uint8_t low, high;
+    };
+    virtual void spriteRow(const NesPpu &, int /*scanline*/, const SpriteRow &) {}
+    // Wanted background line: colour indices of the background layer only
+    // (backdrop for transparent pixels, 0xFF where the background is hidden),
+    // plus v and fine X as they were at dot 1 of that line.
+    virtual bool wantsBackground() const { return false; }
+    virtual void backgroundLine(const NesPpu &, int /*scanline*/, const uint8_t * /*colours256*/, uint16_t /*v*/,
+                                uint8_t /*fineX*/) {}
+    // A picture was completed (start of vblank).
+    virtual void picture(const NesPpu &) {}
+};
+
 // The NES picture processing unit (2C02 NTSC / 2C07 PAL).
 // C1: memory and CPU registers. C2: raster clock, vblank/NMI, background.
 // C3: sprite evaluation, fetches, priority and sprite-0 hit.
@@ -187,6 +216,14 @@ public:
     // Pending dots are drawn first, with the limit they were run under.
     void setSpriteLimit(bool hardware) { sync(); _spriteLimit = hardware; }
     bool spriteLimit() const { return _spriteLimit; }
+    // Graphics analysis hook (not state; nullptr detaches). The caller keeps
+    // the observer alive while attached.
+    void setObserver(PpuObserver *observer) {
+        sync();
+        _observer = observer;
+        _captureBackground = observer && observer->wantsBackground();
+    }
+    PpuObserver *observer() const { return _observer; }
     // Sprites the current scanline is drawing (evaluated on the line before).
     std::span<const LineSprite> lineSprites() const { syncView(); return {_lineSprites.data(), _lineSpriteCount}; }
     // Dot (scanline * 341 + dot) of this frame's sprite-0 hit, if any.
@@ -198,6 +235,7 @@ private:
     void catchUp();
     void stepDot();
     void renderVisibleSpan();
+    template <bool Capture> void renderVisibleSpanAs();
     void renderLineTail();
     struct SpriteDot {
         uint8_t value = 0; // 0: transparent.
@@ -206,7 +244,7 @@ private:
         bool zero = false;
     };
     void buildSpriteRow();
-    void spanPixel(int x);
+    template <bool Capture> void spanPixel(int x);
     std::array<SpriteDot, ScreenFrames::width> _spriteRow{};
     bool _spriteRowUsed = false;
     void useCartridge(Cartridge &cartridge);
@@ -240,6 +278,7 @@ private:
     void fetchBackground();
     void loadShifters();
     void outputPixel();
+    void captureBackgroundPixel(int x);
     void startVblank();
     void advance();
 
@@ -281,6 +320,13 @@ private:
         bool zero;
     };
     std::array<Pending, 8> _pending{};
+    std::array<uint8_t, 8> _pendingIndex{}; // OAM entry per slot (observer only, not state).
+    PpuObserver *_observer = nullptr;
+    bool _captureBackground = false;
+    std::array<uint8_t, 256> _backgroundLine{};
+    uint16_t _lineStartV = 0;
+    void reportSprite(uint8_t index, uint8_t y, uint8_t tile, uint8_t attributes, uint8_t x, unsigned row,
+                      uint8_t low, uint8_t high) const;
     std::size_t _pendingCount = 0;
     std::array<LineSprite, 8> _nextSprites{};
     std::array<LineSprite, 8> _lineSprites{};
@@ -292,6 +338,7 @@ private:
     // Their patterns come from side-effect-free peeks: the mapper never sees
     // fetches the hardware would not make.
     std::array<Pending, 56> _extraPending{};
+    std::array<uint8_t, 56> _extraIndex{}; // Observer only, not state.
     std::size_t _extraPendingCount = 0;
     std::array<LineSprite, 56> _extraLine{};
     std::size_t _extraLineCount = 0;

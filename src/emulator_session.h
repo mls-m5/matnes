@@ -4,6 +4,7 @@
 #include "debug_tools.h"
 #include "debug_view.h"
 #include "machine.h"
+#include "nes_ppu.h"
 #include "recording.h"
 #include "screen_frames.h"
 
@@ -207,6 +208,12 @@ public:
     void setSpriteLimit(bool hardware);
     bool spriteLimit() const { return _spriteLimit; }
 
+    // Graphics analysis (sprite dump, level map): attached to the NES PPU now
+    // and after every load; detached while run-ahead looks into the future,
+    // so it only sees the pictures that really happen. nullptr detaches.
+    void setPpuObserver(PpuObserver *observer);
+    PpuObserver *ppuObserver() const { return _ppuObserver; }
+
     // Slow displays: mix the last two pictures (see BlendMode). The frontend
     // asks after advance() and draws ScreenFrames::previous() with completed().
     void setBlend(BlendMode mode) { _blend = mode; }
@@ -278,6 +285,8 @@ private:
     ScreenFrames _presented;
     void present();
     bool _spriteLimit = true;
+    PpuObserver *_ppuObserver = nullptr;
+    NesPpu *nesPpu();
     bool _debugging = false;
     debugview::Ram _previousRam{};
     debugview::RamSearch _ramSearch;

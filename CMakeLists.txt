@@ -84,6 +84,10 @@ add_library(matnes_core STATIC
     src/battery_saver.cpp
     src/display_modes.cpp
     src/chr_tiles.cpp
+    src/png_writer.cpp
+    src/sprite_dump.cpp
+    src/level_map.cpp
+    src/graphics_tools.cpp
     src/savestate.cpp
     src/recording.cpp
 )
@@ -333,6 +337,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             zip
             battery_saver
             display_modes
+            graphics_dump
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matnes_core matnes_test_main)
@@ -445,6 +450,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         -DCHECK=${matnes_check_tool} -DROM=${rostbit_rom} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/rostbit-game-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit_game.cmake)
     set_tests_properties(rostbit_game PROPERTIES TIMEOUT 600)
+    add_test(NAME graphics_cli COMMAND ${CMAKE_COMMAND}
+        -DCHECK=${matnes_check_tool} -DROM=${rostbit_rom} -DRECORDING=${CMAKE_CURRENT_SOURCE_DIR}/test/rostbit-game.mnr
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/graphics-cli -P ${CMAKE_CURRENT_SOURCE_DIR}/test/graphics_cli.cmake)
+    set_tests_properties(graphics_cli PROPERTIES TIMEOUT 600)
     add_test(NAME dbg_cli COMMAND ${CMAKE_COMMAND}
         -DASM=${matnes_asm_tool} -DCHECK=${matnes_check_tool}
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/tests/debug.asm
