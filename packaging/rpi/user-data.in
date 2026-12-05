@@ -3,6 +3,7 @@
 # boot partition, Raspberry Pi OS trixie and later). Written by
 # tools/pi-image.sh / tools/pi-sdcard.sh; see docs/raspberry-pi.md.
 hostname: matnes
+manage_etc_hosts: true # sudo: no "unable to resolve host matnes"
 users:
   - name: @USER@
     gecos: matnes

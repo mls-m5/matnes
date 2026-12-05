@@ -14,7 +14,12 @@ user="${1:-matnes}"
 root="${MATNES_TEST_ROOT:-}"
 boot="$root/boot/firmware"
 here="$boot/matnes"
-exec >> "$here/firstboot.log" 2>&1
+# To the log on the boot partition, and to the screen when run by hand.
+if [ -t 1 ]; then
+    exec > >(tee -a "$here/firstboot.log") 2>&1
+else
+    exec >> "$here/firstboot.log" 2>&1
+fi
 echo "== matnes first boot $(date) for user $user"
 
 if ! command -v matnes >/dev/null 2>&1; then
