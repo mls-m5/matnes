@@ -58,6 +58,7 @@ See PI1–PI4 in the [game roadmap](docs/sunsoft-roadmap.md): aarch64 build, GLE
 
 - [ ] Measure emulation time and frame transfer separately on the Pi Zero 2 W. Aim for stable PAL and NTSC speed respectively (about 20.0 and 16.6 ms per frame) without audio dropouts. Also measure emulated frames per second without video output or speed limiting.
 - [ ] Reuse the frame buffer and texture in the Pi version instead of creating them on every redraw. Then optimize based on the measurements.
+- [ ] Volume control (owner wish 2026-12-05): a VOLUME row in the pause menu (and keys/controller shortcut), saved per computer; scale the PCM before queueing, no clipping.
 - [ ] Try a separate ESP32-S3 frontend. Measure RAM, display bandwidth and audio on the actual board. Evaluate RGB565 and line buffers if a full frame buffer takes too much RAM.
 
 ## Graphics analysis
